@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+  <title>師大 3D 校園導覽｜和平校區</title>
+  <link rel="stylesheet" href="./src/style.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three/three.module.js",
+        "three/addons/": "./vendor/three/addons/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="app" aria-label="3D 校園場景"></div>
+
+  <div id="loading" class="loading" role="status">
+    <div class="loading__title">師大 3D 校園導覽</div>
+    <div class="loading__text">正在載入和平校區…</div>
+  </div>
+
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand__mark">師</span>
+      <div>
+        <div class="brand__title">師大 3D 校園導覽</div>
+        <div class="brand__sub">和平校區 · 新生版</div>
+      </div>
+    </div>
+    <div class="search">
+      <input id="search" type="search" placeholder="搜尋建築，例如：圖書館、H202" autocomplete="off" aria-label="搜尋建築">
+      <ul id="search-results" class="search__results" role="listbox" hidden></ul>
+    </div>
+  </header>
+
+  <aside id="quests" class="panel quests" aria-label="新生任務">
+    <div class="panel__head">
+      <span>新生任務</span>
+      <span id="quest-count" class="pill">0 / 0</span>
+    </div>
+    <div class="progress"><div id="quest-bar" class="progress__bar"></div></div>
+    <ol id="quest-list" class="quest-list"></ol>
+  </aside>
+
+  <section id="info" class="panel info" hidden aria-live="polite">
+    <button id="info-close" class="icon-btn info__close" aria-label="關閉">✕</button>
+    <div class="info__meta">
+      <span id="info-ref" class="pill pill--ghost"></span>
+      <span id="info-cat" class="pill"></span>
+      <span id="info-verified" class="pill pill--warn" title="內容尚未向學校官方資料確認">介紹待確認</span>
+    </div>
+    <h2 id="info-name" class="info__name"></h2>
+    <p id="info-summary" class="info__summary"></p>
+    <p id="info-distance" class="info__distance"></p>
+    <div class="info__actions">
+      <button id="btn-route" class="btn btn--primary">顯示路線</button>
+      <button id="btn-walk" class="btn">自動走過去</button>
+    </div>
+  </section>
+
+  <div class="toolbar">
+    <div id="compass" class="compass" title="北方"><span>N</span></div>
+    <button id="btn-view" class="btn btn--tool" title="切換視角 (V)">俯瞰</button>
+    <button id="btn-quality" class="btn btn--tool" title="切換畫質">高畫質</button>
+    <button id="btn-help" class="btn btn--tool" title="操作說明 (H)">說明</button>
+    <button id="btn-reset" class="btn btn--tool" title="清除進度">重新開始</button>
+  </div>
+
+  <div id="toast" class="toast" role="status" hidden></div>
+
+  <div id="help" class="modal" hidden>
+    <div class="modal__card" role="dialog" aria-labelledby="help-title">
+      <h2 id="help-title">歡迎來到師大和平校區</h2>
+      <p>你站在和平東路上。南邊是校本部，北邊是圖書館和美術館。完成右邊的新生任務，先把校園走熟。</p>
+      <table class="keys">
+        <tr><th>移動</th><td>W A S D 或方向鍵；按住 Shift 跑步</td></tr>
+        <tr><th>走到某處</th><td>點擊地面（手機：輕點）</td></tr>
+        <tr><th>看建築介紹</th><td>點擊紅磚建築，或用上方搜尋</td></tr>
+        <tr><th>轉動視角</th><td>拖曳畫面；滾輪縮放</td></tr>
+        <tr><th>切換俯瞰</th><td>V 鍵或右下角「俯瞰」</td></tr>
+      </table>
+      <p class="modal__note">建築位置來自 OpenStreetMap，介紹文字仍在確認中，實際以學校公告為準。進度只存在這台裝置的瀏覽器。</p>
+      <button id="help-close" class="btn btn--primary">開始探索</button>
+    </div>
+  </div>
+
+  <div id="fallback" class="fallback" hidden>
+    <h1>你的瀏覽器無法顯示 3D 畫面</h1>
+    <p>可能是裝置不支援 WebGL，或已在瀏覽器設定中關閉。下面是和平校區的建築清單：</p>
+    <ul id="fallback-list"></ul>
+  </div>
+
+  <footer class="credit">地圖資料 © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> 貢獻者</footer>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>

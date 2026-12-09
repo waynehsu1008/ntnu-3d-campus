@@ -1,0 +1,9 @@
+[
+  { "id": "q-admin", "title": "找到行政大樓", "hint": "從和平東路進校門，行政大樓就在附近。", "targets": ["H101"], "mode": "all" },
+  { "id": "q-motto", "title": "走訪校訓大樓「誠正勤樸」", "hint": "四棟大樓的名字合起來就是師大校訓，全部走一遍。", "targets": ["H108", "H107", "H109", "H110"], "mode": "all" },
+  { "id": "q-library", "title": "過馬路找到圖書館", "hint": "圖書館在和平東路北側，記得走斑馬線。", "targets": ["H202"], "mode": "all" },
+  { "id": "q-gym", "title": "找到體育館", "hint": "體育課會用到的室內場館。", "targets": ["H112"], "mode": "all" },
+  { "id": "q-health", "title": "知道健康中心在哪裡", "hint": "受傷或身體不舒服時要找得到。", "targets": ["H104"], "mode": "all" },
+  { "id": "q-dorm", "title": "看看校本部的宿舍", "hint": "男一舍或女一舍，去其中一棟就算完成。", "targets": ["H127", "H128"], "mode": "any" },
+  { "id": "q-museum", "title": "參觀師大美術館", "hint": "也在和平東路北側，離圖書館不遠。", "targets": ["H206"], "mode": "all" }
+]

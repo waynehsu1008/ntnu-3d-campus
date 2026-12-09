@@ -1,0 +1,735 @@
+// 師大 3D 校園導覽：場景、操作與介面。遊戲規則放在 src/logic/（可單獨測試）。
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/OrbitControls.js';
+import { CSS2DRenderer, CSS2DObject } from 'three/addons/CSS2DRenderer.js';
+import { createGrid, findPath, findPathTo, isWalkable, pathLength, NAV_CELL_SIZE } from './logic/nav.js';
+import { buildPlaces, placesInReach, distanceToPlace, findPathToPlace } from './logic/places.js';
+import { searchPlaces } from './logic/search.js';
+import { isQuestComplete, questProgress, visitPlace, nextQuest } from './logic/quests.js';
+import { loadSave, writeSave, clearSave } from './logic/save.js';
+
+const $ = (id) => document.getElementById(id);
+const WALK_SPEED = 6; // 公尺/秒
+const RUN_SPEED = 14;
+const PLAYER_RADIUS = 0.6;
+const LABEL_RANGE = 260; // 超過這個距離的建築標籤隱藏
+
+const COLORS = {
+  ground: 0xdfe5d8,
+  campusGround: 0xeadfd2,
+  campusBuilding: 0xb5543c,
+  campusVisited: 0xc9785f,
+  otherBuilding: 0xd6d3cd,
+  road: 0x8d939b,
+  path: 0xf1ede6,
+  pitch: 0x7fb069,
+  track: 0xc4623e,
+  park: 0x9cc58a,
+  forest: 0x5f9a59,
+  plaza: 0xe8dcc8,
+  route: 0xe8792b,
+};
+
+main().catch((err) => {
+  console.error(err);
+  $('loading').querySelector('.loading__text').textContent = '載入失敗，請重新整理頁面。';
+});
+
+async function main() {
+  const [campus, guide, quests] = await Promise.all(
+    ['campus.json', 'guide.json', 'quests.json'].map((f) =>
+      fetch(new URL(`./data/${f}`, import.meta.url)).then((r) => {
+        if (!r.ok) throw new Error(`無法載入 ${f}`);
+        return r.json();
+      }),
+    ),
+  );
+  const places = buildPlaces(campus, guide);
+
+  if (!webglAvailable()) {
+    showFallback(places);
+    return;
+  }
+
+  const grid = createGrid(campus.meta.bounds, NAV_CELL_SIZE, campus.buildings.map((b) => b.poly));
+  const { save, status } = loadSave(safeStorage());
+  const state = {
+    visited: new Set(save.visited.filter((id) => places.some((p) => p.id === id))),
+    selected: null,
+    route: null, // 路線點（世界座標）
+    autoWalk: false,
+    overview: false,
+    highQuality: !matchMedia('(max-width: 720px)').matches,
+    keys: new Set(),
+  };
+
+  // ---------- 場景 ----------
+  const app = $('app');
+  const renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  renderer.setSize(innerWidth, innerHeight);
+  renderer.shadowMap.enabled = state.highQuality;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  app.appendChild(renderer.domElement);
+
+  const labelRenderer = new CSS2DRenderer();
+  labelRenderer.setSize(innerWidth, innerHeight);
+  Object.assign(labelRenderer.domElement.style, { position: 'fixed', inset: '0', pointerEvents: 'none' });
+  app.appendChild(labelRenderer.domElement);
+
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0xcfe3ef);
+  scene.fog = new THREE.Fog(0xcfe3ef, 380, 900);
+
+  const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.5, 3000);
+  const controls = new OrbitControls(camera, renderer.domElement);
+  controls.enableDamping = true;
+  controls.maxPolarAngle = Math.PI * 0.47;
+  controls.minDistance = 12;
+  controls.maxDistance = 700;
+
+  scene.add(new THREE.HemisphereLight(0xffffff, 0xb9a48f, 1.6));
+  const sun = new THREE.DirectionalLight(0xfff2df, 2.2);
+  sun.position.set(-180, 260, 140);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048);
+  Object.assign(sun.shadow.camera, { left: -380, right: 380, top: 380, bottom: -380, near: 10, far: 900 });
+  sun.shadow.bias = -0.0005;
+  scene.add(sun);
+
+  const b = campus.meta.bounds;
+  const ground = new THREE.Mesh(
+    new THREE.PlaneGeometry(b.maxX - b.minX + 400, b.maxZ - b.minZ + 400),
+    new THREE.MeshLambertMaterial({ color: COLORS.ground }),
+  );
+  ground.rotation.x = -Math.PI / 2;
+  ground.receiveShadow = true;
+  scene.add(ground);
+
+  for (const ring of campus.meta.campusRings) addFlat(scene, ring, COLORS.campusGround, 0.02);
+  for (const area of campus.areas) addFlat(scene, area.poly, COLORS[area.kind] ?? COLORS.plaza, area.kind === 'track' ? 0.08 : 0.05);
+  addRoads(scene, campus.roads);
+
+  // 校外建築合併成一個網格，減少繪製次數
+  const others = campus.buildings.filter((x) => !(x.campus && x.ref));
+  const otherMesh = new THREE.Mesh(
+    mergeGeometries(others.map((x) => extrude(x.poly, x.height))),
+    new THREE.MeshLambertMaterial({ color: COLORS.otherBuilding }),
+  );
+  otherMesh.castShadow = otherMesh.receiveShadow = true;
+  scene.add(otherMesh);
+
+  // 校內建築：每個地點一個網格，可點選、可變色
+  const placeMeshes = [];
+  const placeById = new Map(places.map((p) => [p.id, p]));
+  const labels = new Map();
+  for (const place of places) {
+    const material = new THREE.MeshLambertMaterial({ color: COLORS.campusBuilding });
+    const mesh = new THREE.Mesh(mergeGeometries(place.polys.map((poly) => extrude(poly, place.height))), material);
+    mesh.castShadow = mesh.receiveShadow = true;
+    mesh.userData.placeId = place.id;
+    scene.add(mesh);
+    placeMeshes.push(mesh);
+    place.mesh = mesh;
+
+    const el = document.createElement('div');
+    el.className = 'label';
+    el.textContent = place.name;
+    const label = new CSS2DObject(el);
+    label.position.set(place.center[0], place.height + 4, place.center[1]);
+    scene.add(label);
+    labels.set(place.id, { el, label });
+  }
+
+  // 玩家
+  const player = makePlayer();
+  const start = save.player && isWalkable(grid, save.player) ? save.player : campus.meta.spawn;
+  player.position.set(start[0], 0, start[1]);
+  scene.add(player);
+
+  // 路線與目的地標記
+  let routeMesh = null;
+  const marker = new THREE.Mesh(
+    new THREE.ConeGeometry(2.2, 5, 4),
+    new THREE.MeshLambertMaterial({ color: COLORS.route, emissive: 0x6b2a00 }),
+  );
+  marker.rotation.x = Math.PI;
+  marker.visible = false;
+  scene.add(marker);
+
+  setFollowCamera(true);
+
+  // ---------- 介面 ----------
+  renderQuests();
+  refreshLabels();
+  $('loading').hidden = true;
+  if (status === 'new') $('help').hidden = false;
+  if (status === 'corrupt') toast('存檔損毀，已從頭開始');
+  if (status === 'unavailable') toast('瀏覽器不允許儲存，進度不會保留');
+  if (status === 'loaded' && state.visited.size) toast(`歡迎回來！已走過 ${state.visited.size} 棟建築`);
+  setQuality(state.highQuality);
+
+  $('help-close').onclick = () => ($('help').hidden = true);
+  $('btn-help').onclick = () => ($('help').hidden = false);
+  $('btn-view').onclick = () => setFollowCamera(state.overview);
+  $('btn-quality').onclick = () => setQuality(!state.highQuality);
+  $('btn-reset').onclick = () => {
+    if (!confirm('確定要清除任務進度並回到起點嗎？')) return;
+    clearSave(safeStorage());
+    state.visited.clear();
+    player.position.set(campus.meta.spawn[0], 0, campus.meta.spawn[1]);
+    clearRoute();
+    closeInfo();
+    renderQuests();
+    refreshLabels();
+    setFollowCamera(true);
+    toast('已重新開始');
+  };
+  $('info-close').onclick = closeInfo;
+  $('btn-route').onclick = () => state.selected && routeToPlace(state.selected, false);
+  $('btn-walk').onclick = () => state.selected && routeToPlace(state.selected, true);
+
+  // 搜尋
+  const searchInput = $('search');
+  const resultsEl = $('search-results');
+  let results = [];
+  let active = -1;
+  searchInput.addEventListener('input', () => {
+    results = searchPlaces(places, searchInput.value);
+    active = results.length ? 0 : -1;
+    renderResults();
+  });
+  searchInput.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (!results.length) return;
+      active = (active + (e.key === 'ArrowDown' ? 1 : -1) + results.length) % results.length;
+      renderResults();
+    } else if (e.key === 'Enter' && active >= 0) {
+      choose(results[active]);
+    } else if (e.key === 'Escape') {
+      resultsEl.hidden = true;
+      searchInput.blur();
+    }
+  });
+  searchInput.addEventListener('blur', () => setTimeout(() => (resultsEl.hidden = true), 150));
+  function renderResults() {
+    resultsEl.innerHTML = '';
+    if (!searchInput.value.trim()) {
+      resultsEl.hidden = true;
+      return;
+    }
+    if (!results.length) {
+      resultsEl.innerHTML = '<li class="empty">找不到這個地點</li>';
+    }
+    results.forEach((p, i) => {
+      const li = document.createElement('li');
+      li.setAttribute('role', 'option');
+      li.setAttribute('aria-selected', String(i === active));
+      li.innerHTML = `<span></span><span class="ref"></span>`;
+      li.children[0].textContent = p.name;
+      li.children[1].textContent = `${p.ref} · ${p.category}`;
+      li.onmousedown = () => choose(p);
+      resultsEl.appendChild(li);
+    });
+    resultsEl.hidden = false;
+  }
+  function choose(place) {
+    searchInput.value = '';
+    resultsEl.hidden = true;
+    searchInput.blur();
+    selectPlace(place, true);
+  }
+
+  // 鍵盤
+  addEventListener('keydown', (e) => {
+    if (e.target instanceof HTMLInputElement) return;
+    const k = e.key.toLowerCase();
+    if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'shift'].includes(k)) {
+      state.keys.add(k);
+      if (k !== 'shift') state.autoWalk = false;
+      if (k.startsWith('arrow')) e.preventDefault();
+    }
+    if (k === 'v') setFollowCamera(state.overview);
+    if (k === 'h') $('help').hidden = !$('help').hidden;
+    if (k === 'escape') {
+      closeInfo();
+      $('help').hidden = true;
+    }
+  });
+  addEventListener('keyup', (e) => state.keys.delete(e.key.toLowerCase()));
+  addEventListener('blur', () => state.keys.clear());
+
+  // 點擊：區分「點一下」與「拖曳轉視角」
+  const raycaster = new THREE.Raycaster();
+  let downAt = null;
+  renderer.domElement.addEventListener('pointerdown', (e) => (downAt = [e.clientX, e.clientY]));
+  renderer.domElement.addEventListener('pointerup', (e) => {
+    if (!downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 6) return;
+    const ndc = new THREE.Vector2((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+    raycaster.setFromCamera(ndc, camera);
+    const hit = raycaster.intersectObjects([...placeMeshes, otherMesh, ground], false)[0];
+    if (!hit) return;
+    const id = hit.object.userData.placeId;
+    if (id) {
+      selectPlace(placeById.get(id), false);
+    } else {
+      const target = [hit.point.x, hit.point.z];
+      const path = findPath(grid, playerPos(), target);
+      if (path) setRoute(path, true);
+      else toast('那裡走不到');
+    }
+  });
+
+  addEventListener('resize', () => {
+    camera.aspect = innerWidth / innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(innerWidth, innerHeight);
+    labelRenderer.setSize(innerWidth, innerHeight);
+  });
+
+  // ---------- 主迴圈 ----------
+  const clock = new THREE.Clock();
+  let reachTimer = 0;
+  let saveTimer = 0;
+  // 效能偵測：開場 4 秒平均 FPS 太低就自動改成省電模式
+  const perf = { frames: 0, time: 0, checked: false };
+  renderer.setAnimationLoop(() => {
+    const dt = Math.min(clock.getDelta(), 0.2); // 分頁切回來時不要一次暴衝
+    const before = player.position.clone();
+    // 低幀率時分段移動，每段最多 0.05 秒，避免一步跨過牆
+    for (let left = dt; left > 1e-6; left -= 0.05) updateMovement(Math.min(left, 0.05));
+    if (!perf.checked) {
+      perf.frames++;
+      perf.time += dt;
+      if (perf.time > 4) {
+        perf.checked = true;
+        if (perf.frames / perf.time < 24 && state.highQuality) {
+          setQuality(false);
+          toast('畫面較不順，已自動切換為省電模式');
+        }
+      }
+    }
+    // 跟隨視角：相機與玩家同步平移
+    if (!state.overview) {
+      const delta = player.position.clone().sub(before);
+      camera.position.add(delta);
+      controls.target.add(delta);
+    }
+    controls.update();
+
+    if (marker.visible) {
+      marker.position.y = (marker.userData.baseY ?? 10) + Math.sin(clock.elapsedTime * 3) * 1.2;
+      marker.rotation.y += dt * 1.5;
+    }
+    reachTimer += dt;
+    if (reachTimer > 0.25) {
+      reachTimer = 0;
+      checkArrival();
+      refreshLabels();
+      if (state.selected) updateDistance();
+    }
+    saveTimer += dt;
+    if (saveTimer > 3) {
+      saveTimer = 0;
+      persist();
+    }
+    const azimuth = controls.getAzimuthalAngle();
+    $('compass').style.transform = `rotate(${azimuth}rad)`;
+    renderer.render(scene, camera);
+    labelRenderer.render(scene, camera);
+  });
+  addEventListener('pagehide', persist);
+
+  // 測試與除錯用（E2E 測試透過它讀取狀態）
+  window.__campus = { state, player, grid, places, quests, isWalkable: (p) => isWalkable(grid, p) };
+
+  // ---------- 函式 ----------
+  function playerPos() {
+    return [player.position.x, player.position.z];
+  }
+
+  function updateMovement(dt) {
+    const k = state.keys;
+    let mx = 0;
+    let mz = 0;
+    if (k.has('w') || k.has('arrowup')) mz += 1;
+    if (k.has('s') || k.has('arrowdown')) mz -= 1;
+    if (k.has('a') || k.has('arrowleft')) mx -= 1;
+    if (k.has('d') || k.has('arrowright')) mx += 1;
+    const speed = (k.has('shift') ? RUN_SPEED : WALK_SPEED) * dt;
+
+    let dir = null;
+    if (mx || mz) {
+      // 依相機朝向換算成世界方向
+      const forward = new THREE.Vector3();
+      camera.getWorldDirection(forward);
+      forward.y = 0;
+      forward.normalize();
+      const right = new THREE.Vector3(-forward.z, 0, forward.x);
+      dir = forward.multiplyScalar(mz).add(right.multiplyScalar(mx)).normalize();
+    } else if (state.autoWalk && state.route?.length) {
+      const next = state.route[0];
+      const dx = next[0] - player.position.x;
+      const dz = next[1] - player.position.z;
+      const d = Math.hypot(dx, dz);
+      if (d < 0.8) {
+        state.route.shift();
+        if (!state.route.length) {
+          state.autoWalk = false;
+          clearRoute(true);
+        }
+        return;
+      }
+      dir = new THREE.Vector3(dx / d, 0, dz / d);
+    }
+    if (!dir) {
+      player.userData.walk = 0;
+      return;
+    }
+    tryMove(dir.x * speed, dir.z * speed);
+    player.rotation.y = Math.atan2(dir.x, dir.z);
+    player.userData.walk = (player.userData.walk ?? 0) + dt * 12;
+    player.children[0].position.y = 1.1 + Math.abs(Math.sin(player.userData.walk)) * 0.15;
+  }
+
+  // 碰撞：先試整步，失敗就沿牆滑動（分 x、z 兩軸）
+  function tryMove(dx, dz) {
+    const p = player.position;
+    const ok = (x, z) =>
+      [[0, 0], [PLAYER_RADIUS, 0], [-PLAYER_RADIUS, 0], [0, PLAYER_RADIUS], [0, -PLAYER_RADIUS]].every(([ox, oz]) =>
+        isWalkable(grid, [x + ox, z + oz]),
+      );
+    if (ok(p.x + dx, p.z + dz)) p.set(p.x + dx, 0, p.z + dz);
+    else if (ok(p.x + dx, p.z)) p.x += dx;
+    else if (ok(p.x, p.z + dz)) p.z += dz;
+  }
+
+  function checkArrival() {
+    for (const place of placesInReach(playerPos(), places)) {
+      if (state.visited.has(place.id)) continue;
+      const { visited, newlyCompleted } = visitPlace(quests, state.visited, place.id);
+      state.visited = visited;
+      place.mesh.material.color.setHex(COLORS.campusVisited);
+      if (newlyCompleted.length) {
+        toast(`任務完成：${newlyCompleted.map((q) => q.title).join('、')}`);
+        if (!nextQuest(quests, state.visited)) setTimeout(() => toast('🎉 新生任務全部完成！你已經認識和平校區了'), 2200);
+      } else {
+        toast(`抵達 ${place.name}`);
+      }
+      if (state.route && state.selected?.id === place.id) clearRoute();
+      renderQuests();
+      persist();
+    }
+  }
+
+  function selectPlace(place, focus) {
+    state.selected = place;
+    $('info').hidden = false;
+    $('info-name').textContent = place.name;
+    $('info-ref').textContent = place.ref;
+    $('info-cat').textContent = place.category;
+    $('info-summary').textContent = place.summary;
+    $('info-verified').hidden = place.verified;
+    updateDistance();
+    for (const p of places) p.mesh.material.emissive.setHex(p === place ? 0x4a1a0c : 0x000000);
+    refreshLabels();
+    if (focus) {
+      const target = new THREE.Vector3(place.center[0], 0, place.center[1]);
+      if (state.overview) controls.target.copy(target);
+      else lookToward(target);
+    }
+  }
+
+  function closeInfo() {
+    state.selected = null;
+    $('info').hidden = true;
+    for (const p of places) p.mesh.material.emissive.setHex(0x000000);
+    refreshLabels();
+  }
+
+  function updateDistance() {
+    const d = distanceToPlace(playerPos(), state.selected);
+    $('info-distance').textContent = d === 0 || state.visited.has(state.selected.id) && d < 8
+      ? '你就在這裡附近。'
+      : `直線距離約 ${Math.round(d)} 公尺`;
+  }
+
+  function routeToPlace(place, walk) {
+    const path = findPathToPlace(grid, playerPos(), place, findPathTo);
+    if (!path) {
+      toast('找不到可以走過去的路');
+      return;
+    }
+    if (path.length < 2) {
+      toast(`你已經在 ${place.name} 附近了`);
+      return;
+    }
+    setRoute(path, walk);
+    toast(`路線約 ${Math.round(pathLength(path))} 公尺`);
+  }
+
+  function setRoute(path, walk) {
+    clearRoute();
+    state.route = path.slice(1);
+    state.autoWalk = walk;
+    routeMesh = new THREE.Mesh(
+      ribbonGeometry([playerPos(), ...state.route], 1.4, 0.3),
+      new THREE.MeshBasicMaterial({ color: COLORS.route, transparent: true, opacity: 0.85, side: THREE.DoubleSide }),
+    );
+    scene.add(routeMesh);
+    const end = path.at(-1);
+    marker.position.set(end[0], 8, end[1]);
+    marker.userData.baseY = 8;
+    marker.visible = true;
+  }
+
+  function clearRoute(keepMarker = false) {
+    state.route = null;
+    state.autoWalk = false;
+    if (routeMesh) {
+      scene.remove(routeMesh);
+      routeMesh.geometry.dispose();
+      routeMesh = null;
+    }
+    if (!keepMarker) marker.visible = false;
+    else setTimeout(() => (marker.visible = false), 1500);
+  }
+
+  function renderQuests() {
+    const list = $('quest-list');
+    list.innerHTML = '';
+    const current = nextQuest(quests, state.visited);
+    let done = 0;
+    for (const q of quests) {
+      const complete = isQuestComplete(q, state.visited);
+      if (complete) done++;
+      const li = document.createElement('li');
+      li.className = `quest${complete ? ' quest--done' : ''}${q === current ? ' quest--current' : ''}`;
+      const prog = questProgress(q, state.visited);
+      li.innerHTML = `<span class="quest__check">${complete ? '✓' : ''}</span>
+        <div><div class="quest__title"></div><div class="quest__hint"></div>
+        ${!complete && prog.total > 1 ? `<div class="quest__progress">${prog.done} / ${prog.total}</div>` : ''}</div>`;
+      li.querySelector('.quest__title').textContent = q.title;
+      li.querySelector('.quest__hint').textContent = q.hint;
+      li.title = complete ? '已完成' : '點一下顯示目的地';
+      li.onclick = () => {
+        const targetId = q.targets.find((t) => !state.visited.has(t)) ?? q.targets[0];
+        const place = placeById.get(targetId);
+        if (place) selectPlace(place, true);
+      };
+      list.appendChild(li);
+    }
+    $('quest-count').textContent = `${done} / ${quests.length}`;
+    $('quest-bar').style.width = `${(done / quests.length) * 100}%`;
+    for (const p of places) p.mesh.material.color.setHex(state.visited.has(p.id) ? COLORS.campusVisited : COLORS.campusBuilding);
+  }
+
+  function refreshLabels() {
+    const pos = playerPos();
+    const camPos = [camera.position.x, camera.position.z];
+    for (const place of places) {
+      const { el, label } = labels.get(place.id);
+      const isTarget = state.selected?.id === place.id;
+      const near = Math.hypot(place.center[0] - pos[0], place.center[1] - pos[1]) < LABEL_RANGE;
+      const camNear = Math.hypot(place.center[0] - camPos[0], place.center[1] - camPos[1]) < LABEL_RANGE * 1.6;
+      label.visible = isTarget || state.overview || (near && camNear);
+      el.className = `label${isTarget ? ' label--target' : state.visited.has(place.id) ? ' label--visited' : ''}`;
+    }
+  }
+
+  function setFollowCamera(follow) {
+    state.overview = !follow;
+    $('btn-view').textContent = follow ? '俯瞰' : '跟隨';
+    $('btn-view').setAttribute('aria-pressed', String(!follow));
+    if (follow) {
+      controls.target.set(player.position.x, 2, player.position.z);
+      camera.position.set(player.position.x - 25, 45, player.position.z - 60);
+    } else {
+      controls.target.set(0, 0, 0);
+      camera.position.set(0, 520, 300);
+    }
+    controls.update();
+    refreshLabels();
+  }
+
+  // 轉動相機，讓玩家與目標都在畫面內
+  function lookToward(target) {
+    const p = player.position;
+    const dir = new THREE.Vector3(target.x - p.x, 0, target.z - p.z);
+    const dist = dir.length();
+    if (dist < 1) return;
+    dir.normalize();
+    const back = Math.max(45, dist * 0.6);
+    controls.target.set(p.x, 2, p.z);
+    camera.position.set(p.x - dir.x * back, Math.max(40, dist * 0.55), p.z - dir.z * back);
+    controls.update();
+  }
+
+  function setQuality(high) {
+    state.highQuality = high;
+    renderer.shadowMap.enabled = high;
+    sun.castShadow = high;
+    renderer.setPixelRatio(high ? Math.min(devicePixelRatio, 2) : 1);
+    scene.traverse((o) => o.material && (o.material.needsUpdate = true));
+    $('btn-quality').textContent = high ? '高畫質' : '省電';
+    $('btn-quality').setAttribute('aria-pressed', String(!high));
+  }
+
+  function persist() {
+    writeSave(safeStorage(), { visited: state.visited, player: playerPos() });
+  }
+}
+
+// ---------- 幾何建構 ----------
+
+// 多邊形 [x,z] → 擠出成高度 h 的建築（形狀在 XY 平面以 (x,-z) 建立，再轉到水平）
+function extrude(poly, h) {
+  const shape = new THREE.Shape(poly.map(([x, z]) => new THREE.Vector2(x, -z)));
+  const geo = new THREE.ExtrudeGeometry(shape, { depth: h, bevelEnabled: false });
+  geo.rotateX(-Math.PI / 2);
+  return geo;
+}
+
+function addFlat(scene, poly, color, y) {
+  const shape = new THREE.Shape(poly.map(([x, z]) => new THREE.Vector2(x, -z)));
+  const geo = new THREE.ShapeGeometry(shape);
+  geo.rotateX(-Math.PI / 2);
+  const mesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color }));
+  mesh.position.y = y;
+  mesh.receiveShadow = true;
+  scene.add(mesh);
+}
+
+function addRoads(scene, roads) {
+  const car = [];
+  const foot = [];
+  for (const r of roads) {
+    const g = ribbonGeometry(r.line, r.width, 0);
+    (['footway', 'path', 'steps', 'pedestrian', 'cycleway'].includes(r.kind) ? foot : car).push(g);
+  }
+  const make = (geos, color, y) => {
+    if (!geos.length) return;
+    const m = new THREE.Mesh(mergeGeometries(geos), new THREE.MeshLambertMaterial({ color, side: THREE.DoubleSide }));
+    m.position.y = y;
+    m.receiveShadow = true;
+    scene.add(m);
+  };
+  make(car, COLORS.road, 0.12);
+  make(foot, COLORS.path, 0.14);
+}
+
+// 折線 → 平放的帶狀網格
+function ribbonGeometry(line, width, y) {
+  const pos = [];
+  const half = width / 2;
+  for (let i = 0; i < line.length - 1; i++) {
+    const [x1, z1] = line[i];
+    const [x2, z2] = line[i + 1];
+    const len = Math.hypot(x2 - x1, z2 - z1) || 1;
+    const nx = (-(z2 - z1) / len) * half;
+    const nz = ((x2 - x1) / len) * half;
+    const a = [x1 + nx, y, z1 + nz];
+    const b2 = [x1 - nx, y, z1 - nz];
+    const c = [x2 + nx, y, z2 + nz];
+    const d = [x2 - nx, y, z2 - nz];
+    pos.push(...a, ...b2, ...c, ...c, ...b2, ...d);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.computeVertexNormals();
+  // 讓法線一律朝上（帶子方向不一，避免背面被剔除）
+  const n = geo.attributes.normal;
+  for (let i = 0; i < n.count; i++) n.setXYZ(i, 0, 1, 0);
+  return geo;
+}
+
+// 合併多個非索引幾何（只保留 position、normal）
+function mergeGeometries(geos) {
+  let total = 0;
+  const parts = geos.map((g) => {
+    const ng = g.index ? g.toNonIndexed() : g;
+    total += ng.attributes.position.count;
+    return ng;
+  });
+  const position = new Float32Array(total * 3);
+  const normal = new Float32Array(total * 3);
+  let offset = 0;
+  for (const g of parts) {
+    position.set(g.attributes.position.array, offset * 3);
+    normal.set(g.attributes.normal.array, offset * 3);
+    offset += g.attributes.position.count;
+    g.dispose();
+  }
+  const merged = new THREE.BufferGeometry();
+  merged.setAttribute('position', new THREE.BufferAttribute(position, 3));
+  merged.setAttribute('normal', new THREE.BufferAttribute(normal, 3));
+  merged.computeBoundingSphere();
+  return merged;
+}
+
+function makePlayer() {
+  const group = new THREE.Group();
+  const body = new THREE.Group();
+  const shirt = new THREE.Mesh(new THREE.CapsuleGeometry(0.45, 0.8, 4, 12), new THREE.MeshLambertMaterial({ color: 0x2f6db5 }));
+  shirt.position.y = 0;
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.38, 16, 12), new THREE.MeshLambertMaterial({ color: 0xf2c9a0 }));
+  head.position.y = 0.95;
+  const bag = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.6, 0.3), new THREE.MeshLambertMaterial({ color: 0xb5543c }));
+  bag.position.set(0, 0.1, -0.45);
+  body.add(shirt, head, bag);
+  body.position.y = 1.1;
+  for (const m of [shirt, head, bag]) m.castShadow = true;
+  // 腳下光圈，俯瞰時也看得到自己在哪
+  const ring = new THREE.Mesh(
+    new THREE.RingGeometry(1.4, 2, 32),
+    new THREE.MeshBasicMaterial({ color: 0x2f6db5, transparent: true, opacity: 0.6, side: THREE.DoubleSide }),
+  );
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.y = 0.15;
+  group.add(body, ring);
+  group.scale.setScalar(1.6);
+  return group;
+}
+
+// ---------- 其他 ----------
+
+function webglAvailable() {
+  try {
+    const c = document.createElement('canvas');
+    return !!(window.WebGLRenderingContext && (c.getContext('webgl2') || c.getContext('webgl')));
+  } catch {
+    return false;
+  }
+}
+
+function showFallback(places) {
+  $('loading').hidden = true;
+  $('fallback').hidden = false;
+  const list = $('fallback-list');
+  for (const p of places) {
+    const li = document.createElement('li');
+    li.textContent = `${p.ref} ${p.name}（${p.category}）：${p.summary}`;
+    list.appendChild(li);
+  }
+}
+
+function safeStorage() {
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+let toastTimer = null;
+function toast(text) {
+  const el = $('toast');
+  el.textContent = text;
+  el.hidden = false;
+  el.style.animation = 'none';
+  void el.offsetWidth;
+  el.style.animation = '';
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (el.hidden = true), 2400);
+}
