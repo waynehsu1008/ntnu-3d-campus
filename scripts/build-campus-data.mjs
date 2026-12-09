@@ -100,6 +100,7 @@ const AREA_KIND = (t) => {
   if (t.leisure === 'park' || t.leisure === 'garden' || t.landuse === 'grass') return 'park';
   if (t.landuse === 'forest' || t.natural === 'wood') return 'forest';
   if (t.leisure === 'recreation_ground' || (t.highway === 'pedestrian' && t.area === 'yes')) return 'plaza';
+  if (t.natural === 'water' || t.leisure === 'swimming_pool') return 'water';
   return null;
 };
 const ROAD_WIDTH = {
@@ -107,9 +108,44 @@ const ROAD_WIDTH = {
   service: 5, pedestrian: 5, footway: 2.5, path: 2, steps: 2.5, cycleway: 2.5,
 };
 
+const CAR_ROADS = new Set(['primary', 'secondary', 'tertiary', 'unclassified', 'residential', 'living_street', 'service', 'primary_link']);
+const parts = [];
+const trees = [];
+const crossingWays = [];
+const barriers = [];
+const LEVEL_H = 3.6;
+const roofShape = (t) => t['roof:shape'] ?? t.roof ?? 'flat';
+
 for (const way of ways.values()) {
   const t = way.tags;
   if (!t) continue;
+  // 建築分段：有樓層高度差的立體造型（塔樓、退縮樓層）
+  if (t['building:part']) {
+    const poly = closedRing(way);
+    if (!poly || poly.length < 3) continue;
+    const h = buildingHeight(t);
+    const minLv = parseFloat(t['building:min_level']);
+    const minH = Number.isFinite(parseFloat(t.min_height)) ? parseFloat(t.min_height) : Number.isFinite(minLv) ? minLv * LEVEL_H : 0;
+    if (h - minH < 1) continue;
+    parts.push({ poly, minH: r1(minH), height: r1(h), roof: roofShape(t) });
+    continue;
+  }
+  // 穿越道（橫過馬路的步道線）改畫成斑馬線，不畫成人行道
+  if (t.highway === 'footway' && t.footway === 'crossing') {
+    const line = wayPoints(way);
+    if (line && line.length >= 2) crossingWays.push(line);
+    continue;
+  }
+  if (t.natural === 'tree_row') {
+    const line = wayPoints(way);
+    if (line) for (const p of sampleLine(line, 7)) trees.push(p);
+    continue;
+  }
+  if (t.barrier === 'wall' || t.barrier === 'fence') {
+    const line = wayPoints(way);
+    if (line && line.length >= 2) barriers.push({ kind: t.barrier, line });
+    continue;
+  }
   if (t.building && t.building !== 'roof') {
     const poly = closedRing(way);
     if (!poly || poly.length < 3) continue;
@@ -121,6 +157,7 @@ for (const way of ways.values()) {
       ref: t.ref ?? null,
       campus,
       height: r1(buildingHeight(t)),
+      roof: roofShape(t),
       poly,
     });
     continue;
@@ -146,6 +183,83 @@ for (const rel of relations) {
   for (const poly of assembleRings(rel)) {
     areas.push({ id: `r${rel.id}`, kind, name: rel.tags.name ?? null, poly });
   }
+}
+
+// 把建築分段指派給所在的建築；有分段的建築用分段來畫（OSM 3D 建築慣例）
+for (const part of parts) {
+  const c = polygonCentroid(part.poly);
+  const owner = buildings.find((bd) => pointInPolygon(c, bd.poly));
+  if (owner) (owner.parts ??= []).push(part);
+}
+for (const bd of buildings) {
+  if (!bd.parts) continue;
+  // 分段沒有一個從地面開始（只畫了上半部）時，補上建築本體當底座
+  const lowest = Math.min(...bd.parts.map((p) => p.minH));
+  if (lowest > 0) bd.parts.push({ poly: bd.poly, minH: 0, height: r1(Math.min(bd.height, lowest)), roof: 'flat' });
+  bd.height = r1(Math.max(...bd.parts.map((p) => p.height)));
+}
+
+// 樹、斑馬線、路燈、紅綠燈
+const nodeWays = new Map();
+for (const road of ways.values()) {
+  if (!CAR_ROADS.has(road.tags?.highway)) continue;
+  road.nodes.forEach((id, i) => {
+    if (!nodeWays.has(id)) nodeWays.set(id, []);
+    nodeWays.get(id).push({ road, i });
+  });
+}
+const crossings = [];
+const lamps = [];
+const signals = [];
+for (const n of nodes.values()) {
+  const t = n.tags;
+  if (!t) continue;
+  const p = project(n);
+  if (t.natural === 'tree') trees.push(p);
+  else if (t.highway === 'street_lamp') lamps.push(p);
+  else if (t.highway === 'traffic_signals') signals.push(p);
+  else if (t.highway === 'crossing' && nodeWays.has(n.id)) {
+    const { road, i } = nodeWays.get(n.id)[0];
+    const a = nodes.get(road.nodes[Math.max(0, i - 1)]);
+    const c = nodes.get(road.nodes[Math.min(road.nodes.length - 1, i + 1)]);
+    if (!a || !c) continue;
+    const [ax, az] = project(a);
+    const [cx, cz] = project(c);
+    const len = Math.hypot(cx - ax, cz - az);
+    if (len < 0.1) continue;
+    const dir = [r1(((cx - ax) / len) * 100) / 100, r1(((cz - az) / len) * 100) / 100];
+    if (crossings.some((q) => Math.hypot(q.p[0] - p[0], q.p[1] - p[1]) < 4)) continue;
+    crossings.push({ p, dir, width: ROAD_WIDTH[road.tags.highway] ?? 8 });
+  }
+}
+
+// 穿越道：斑馬線的長條沿著車道方向（垂直於穿越道），橫跨穿越道全長
+for (const line of crossingWays) {
+  const a = line[0];
+  const c = line.at(-1);
+  const len = Math.hypot(c[0] - a[0], c[1] - a[1]);
+  if (len < 2) continue;
+  const p = [r1((a[0] + c[0]) / 2), r1((a[1] + c[1]) / 2)];
+  const across = [(c[0] - a[0]) / len, (c[1] - a[1]) / len];
+  const dir = [r1(-across[1] * 100) / 100, r1(across[0] * 100) / 100];
+  const i = crossings.findIndex((q) => Math.hypot(q.p[0] - p[0], q.p[1] - p[1]) < 6);
+  const entry = { p, dir, width: r1(len) };
+  if (i >= 0) crossings[i] = entry; // 穿越道的方向與長度比節點推算的準
+  else crossings.push(entry);
+}
+
+function sampleLine(line, step) {
+  const out = [];
+  let carry = 0;
+  for (let i = 0; i < line.length - 1; i++) {
+    const [x1, z1] = line[i];
+    const [x2, z2] = line[i + 1];
+    const len = Math.hypot(x2 - x1, z2 - z1);
+    for (let d = carry; d < len; d += step) out.push([r1(x1 + ((x2 - x1) * d) / len), r1(z1 + ((z2 - z1) * d) / len)]);
+    carry = (carry - len) % step;
+    if (carry < 0) carry += step;
+  }
+  return out;
 }
 
 // 起點：和平東路上最靠近行政大樓的位置（新生從校門進來）
@@ -179,8 +293,13 @@ const data = {
   buildings,
   areas,
   roads,
+  trees,
+  crossings,
+  lamps,
+  signals,
+  barriers,
 };
 fs.writeFileSync(output, JSON.stringify(data));
 console.log(
-  `建築 ${buildings.length}（校內 ${buildings.filter((x) => x.campus).length}）、區域 ${areas.length}、道路 ${roads.length}、校區外框 ${campusRings.length} 個 → ${output}`,
+  `建築 ${buildings.length}（校內 ${buildings.filter((x) => x.campus).length}，有分段 ${buildings.filter((x) => x.parts).length}）、分段 ${parts.length}、區域 ${areas.length}、道路 ${roads.length}、樹 ${trees.length}、斑馬線 ${crossings.length}、路燈 ${lamps.length}、紅綠燈 ${signals.length}、圍牆 ${barriers.length} → ${output}`,
 );

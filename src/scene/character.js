@@ -1,0 +1,188 @@
+// 玩家角色。MODEL_PATH 有設定時載入 glTF 模型（需含 Idle / Walk / Run 動作）；
+// 沒設定或載入失敗時，改用程式組出來的低多邊形學生，遊戲照樣能玩。
+import * as THREE from 'three';
+
+// 放入模型後改成 '../../assets/character.glb'
+const MODEL_PATH = null;
+
+/**
+ * @returns {Promise<{object: THREE.Object3D, update(dt:number, speed:number):void, kind:string}>}
+ * speed：0 靜止、約 6 走路、約 14 跑步（公尺/秒）
+ */
+export async function createCharacter() {
+  try {
+    return await loadModel();
+  } catch (err) {
+    if (err?.message !== 'no-model') console.warn('人物模型載入失敗，改用內建角色', err);
+    return proceduralStudent();
+  }
+}
+
+async function loadModel() {
+  if (!MODEL_PATH) throw new Error('no-model');
+  const MODEL_URL = new URL(MODEL_PATH, import.meta.url);
+  const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
+  const gltf = await new GLTFLoader().loadAsync(MODEL_URL.href);
+  const model = gltf.scene;
+  model.traverse((o) => {
+    if (o.isMesh) o.castShadow = true;
+  });
+  // 統一身高約 1.75 公尺
+  const box = new THREE.Box3().setFromObject(model);
+  const h = box.max.y - box.min.y || 1;
+  model.scale.setScalar(1.75 / h);
+  model.position.y = -box.min.y * (1.75 / h);
+  const object = new THREE.Group();
+  object.add(model, footRing());
+
+  const mixer = new THREE.AnimationMixer(model);
+  const find = (re) => gltf.animations.find((c) => re.test(c.name));
+  const clips = { idle: find(/idle/i), walk: find(/walk/i), run: find(/run/i) };
+  const actions = Object.fromEntries(Object.entries(clips).filter(([, c]) => c).map(([k, c]) => [k, mixer.clipAction(c)]));
+  let current = null;
+  const play = (name) => {
+    const next = actions[name] ?? actions.walk ?? actions.idle;
+    if (!next || next === current) return;
+    next.reset().fadeIn(0.2).play();
+    current?.fadeOut(0.2);
+    current = next;
+  };
+  play('idle');
+  return {
+    object,
+    kind: 'gltf',
+    update(dt, speed) {
+      play(speed > 9 ? 'run' : speed > 0.1 ? 'walk' : 'idle');
+      mixer.update(dt);
+    },
+  };
+}
+
+function footRing() {
+  const ring = new THREE.Mesh(
+    new THREE.RingGeometry(0.9, 1.25, 32),
+    new THREE.MeshBasicMaterial({ color: 0x2f6db5, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false }),
+  );
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.y = 0.22;
+  return ring;
+}
+
+/** 程式組成的學生：關節分開，可以擺動手腳 */
+function proceduralStudent() {
+  const mat = (color) => new THREE.MeshLambertMaterial({ color });
+  const skin = mat(0xf1c7a1);
+  const shirt = mat(0xf4f4f2);
+  const vest = mat(0x2f5fa3);
+  const pants = mat(0x2f3540);
+  const shoe = mat(0x1d1f24);
+  const hair = mat(0x2b211c);
+  const bagMat = mat(0xb5543c);
+
+  const root = new THREE.Group();
+  const body = new THREE.Group(); // 走路時上下彈跳
+  root.add(body);
+
+  const mesh = (geo, material, x = 0, y = 0, z = 0) => {
+    const m = new THREE.Mesh(geo, material);
+    m.position.set(x, y, z);
+    m.castShadow = true;
+    return m;
+  };
+
+  // 軀幹
+  const torso = mesh(new THREE.CapsuleGeometry(0.21, 0.36, 4, 10), shirt, 0, 1.22, 0);
+  torso.scale.set(1.15, 1, 0.8);
+  const jacket = mesh(new THREE.CapsuleGeometry(0.215, 0.3, 4, 10), vest, 0, 1.2, 0);
+  jacket.scale.set(1.17, 0.95, 0.83);
+  const collar = mesh(new THREE.CylinderGeometry(0.09, 0.11, 0.08, 10), shirt, 0, 1.52, 0);
+  body.add(torso, jacket, collar);
+
+  // 頭
+  const headGroup = new THREE.Group();
+  headGroup.position.set(0, 1.62, 0);
+  const headMesh = mesh(new THREE.SphereGeometry(0.17, 20, 16), skin, 0, 0.08, 0);
+  headMesh.scale.set(1, 1.08, 1);
+  const hairCap = mesh(new THREE.SphereGeometry(0.182, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.55), hair, 0, 0.11, -0.01);
+  const fringe = mesh(new THREE.BoxGeometry(0.3, 0.06, 0.08), hair, 0, 0.2, 0.13);
+  const eyeGeo = new THREE.SphereGeometry(0.022, 8, 6);
+  const eyeL = mesh(eyeGeo, mat(0x1a1a1a), -0.06, 0.1, 0.155);
+  const eyeR = mesh(eyeGeo, mat(0x1a1a1a), 0.06, 0.1, 0.155);
+  const nose = mesh(new THREE.SphereGeometry(0.02, 6, 4), skin, 0, 0.06, 0.17);
+  headGroup.add(headMesh, hairCap, fringe, eyeL, eyeR, nose);
+  body.add(headGroup);
+
+  // 手臂（肩膀為轉軸）
+  const arm = (side) => {
+    const shoulder = new THREE.Group();
+    shoulder.position.set(side * 0.28, 1.45, 0);
+    const upper = mesh(new THREE.CapsuleGeometry(0.06, 0.24, 3, 8), shirt, 0, -0.17, 0);
+    const elbow = new THREE.Group();
+    elbow.position.set(0, -0.33, 0);
+    const lower = mesh(new THREE.CapsuleGeometry(0.052, 0.22, 3, 8), skin, 0, -0.14, 0);
+    const hand = mesh(new THREE.SphereGeometry(0.06, 8, 6), skin, 0, -0.3, 0);
+    elbow.add(lower, hand);
+    shoulder.add(upper, elbow);
+    body.add(shoulder);
+    return { shoulder, elbow };
+  };
+  // 腿（髖關節為轉軸）
+  const leg = (side) => {
+    const hip = new THREE.Group();
+    hip.position.set(side * 0.11, 0.9, 0);
+    const thigh = mesh(new THREE.CapsuleGeometry(0.085, 0.3, 3, 8), pants, 0, -0.2, 0);
+    const knee = new THREE.Group();
+    knee.position.set(0, -0.42, 0);
+    const shin = mesh(new THREE.CapsuleGeometry(0.075, 0.3, 3, 8), pants, 0, -0.2, 0);
+    const foot = mesh(new THREE.BoxGeometry(0.13, 0.08, 0.26), shoe, 0, -0.43, 0.05);
+    knee.add(shin, foot);
+    hip.add(thigh, knee);
+    root.add(hip);
+    return { hip, knee };
+  };
+  const arms = [arm(-1), arm(1)];
+  const legs = [leg(-1), leg(1)];
+  const pelvis = mesh(new THREE.CapsuleGeometry(0.17, 0.08, 3, 10), pants, 0, 0.95, 0);
+  pelvis.scale.set(1.2, 1, 0.85);
+  root.add(pelvis);
+
+  // 背包
+  const bag = mesh(new THREE.BoxGeometry(0.36, 0.42, 0.16), bagMat, 0, 1.25, -0.22);
+  const flap = mesh(new THREE.BoxGeometry(0.37, 0.14, 0.17), mat(0x8e3b28), 0, 1.42, -0.22);
+  const strapGeo = new THREE.BoxGeometry(0.04, 0.42, 0.02);
+  const strapL = mesh(strapGeo, mat(0x3a2a24), -0.12, 1.28, 0.17);
+  const strapR = mesh(strapGeo, mat(0x3a2a24), 0.12, 1.28, 0.17);
+  body.add(bag, flap, strapL, strapR);
+
+  root.add(footRing());
+
+  let phase = 0;
+  let blend = 0; // 0 靜止 → 1 移動，平滑切換
+  let t = 0;
+  return {
+    object: root,
+    kind: 'procedural',
+    update(dt, speed) {
+      t += dt;
+      const moving = speed > 0.1 ? 1 : 0;
+      blend += (moving - blend) * Math.min(1, dt * 10);
+      const run = speed > 9;
+      phase += dt * (run ? 11 : 7.5) * (moving ? 1 : 0.5);
+      const amp = (run ? 0.95 : 0.6) * blend;
+      const s = Math.sin(phase);
+      legs[0].hip.rotation.x = s * amp;
+      legs[1].hip.rotation.x = -s * amp;
+      legs[0].knee.rotation.x = Math.max(0, -Math.sin(phase + 0.6)) * amp * 1.3;
+      legs[1].knee.rotation.x = Math.max(0, Math.sin(phase + 0.6)) * amp * 1.3;
+      arms[0].shoulder.rotation.x = -s * amp * 0.9;
+      arms[1].shoulder.rotation.x = s * amp * 0.9;
+      arms[0].elbow.rotation.x = -(run ? 1.2 : 0.35) * blend;
+      arms[1].elbow.rotation.x = -(run ? 1.2 : 0.35) * blend;
+      arms[0].shoulder.rotation.z = -0.08;
+      arms[1].shoulder.rotation.z = 0.08;
+      body.position.y = Math.abs(Math.cos(phase)) * 0.05 * blend + Math.sin(t * 2) * 0.008 * (1 - blend);
+      body.rotation.x = (run ? 0.18 : 0.05) * blend;
+      headGroup.rotation.y = Math.sin(t * 0.7) * 0.15 * (1 - blend);
+    },
+  };
+}

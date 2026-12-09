@@ -7,6 +7,11 @@ import { buildPlaces, placesInReach, distanceToPlace, findPathToPlace } from './
 import { searchPlaces } from './logic/search.js';
 import { isQuestComplete, questProgress, visitPlace, nextQuest } from './logic/quests.js';
 import { loadSave, writeSave, clearSave } from './logic/save.js';
+import { MassBuilder, addBuilding } from './scene/buildings.js';
+import { brickFacade, cityFacades, roofTexture, asphaltTexture, pavingTexture, grassTexture, trackTexture } from './scene/textures.js';
+import { scatterTrees, addTrees, addCrossings, addRoadMarkings, addLamps, addSignals, addBarriers } from './scene/streetscape.js';
+import { createCharacter } from './scene/character.js';
+import { createHeightField, firstBlock } from './logic/heightfield.js';
 
 const $ = (id) => document.getElementById(id);
 const WALK_SPEED = 6; // 公尺/秒
@@ -52,6 +57,12 @@ async function main() {
   }
 
   const grid = createGrid(campus.meta.bounds, NAV_CELL_SIZE, campus.buildings.map((b) => b.poly));
+  // 鏡頭防穿牆用的建築高度圖
+  const heightField = createHeightField(
+    campus.meta.bounds,
+    2,
+    campus.buildings.flatMap((x) => (x.parts?.length ? x.parts.map((p) => ({ poly: p.poly, height: p.height })) : [{ poly: x.poly, height: x.height }])),
+  );
   const { save, status } = loadSave(safeStorage());
   const state = {
     visited: new Set(save.visited.filter((id) => places.some((p) => p.id === id))),
@@ -106,26 +117,64 @@ async function main() {
   ground.receiveShadow = true;
   scene.add(ground);
 
-  for (const ring of campus.meta.campusRings) addFlat(scene, ring, COLORS.campusGround, 0.02);
-  for (const area of campus.areas) addFlat(scene, area.poly, COLORS[area.kind] ?? COLORS.plaza, area.kind === 'track' ? 0.08 : 0.05);
+  // 地面：校園鋪面、草地、跑道、水池
+  const paving = new THREE.MeshLambertMaterial({ map: pavingTexture() });
+  const grass = new THREE.MeshLambertMaterial({ map: grassTexture() });
+  const forest = new THREE.MeshLambertMaterial({ map: grassTexture('#5f8f4f') });
+  const areaMat = {
+    pitch: new THREE.MeshLambertMaterial({ map: grassTexture('#6fae5a') }),
+    track: new THREE.MeshLambertMaterial({ map: trackTexture() }),
+    park: grass,
+    forest,
+    plaza: paving,
+    water: new THREE.MeshLambertMaterial({ color: 0x6fa8c8 }),
+  };
+  for (const ring of campus.meta.campusRings) addFlat(scene, ring, paving, 0.02);
+  for (const area of campus.areas) addFlat(scene, area.poly, areaMat[area.kind] ?? paving, area.kind === 'track' ? 0.08 : 0.05);
   addRoads(scene, campus.roads);
+  addRoadMarkings(scene, campus.roads);
+  addCrossings(scene, campus.crossings ?? []);
 
-  // 校外建築合併成一個網格，減少繪製次數
-  const others = campus.buildings.filter((x) => !(x.campus && x.ref));
-  const otherMesh = new THREE.Mesh(
-    mergeGeometries(others.map((x) => extrude(x.poly, x.height))),
-    new THREE.MeshLambertMaterial({ color: COLORS.otherBuilding }),
-  );
-  otherMesh.castShadow = otherMesh.receiveShadow = true;
-  scene.add(otherMesh);
+  // 建築材質：校內紅磚，校外三種立面
+  const roofMat = new THREE.MeshLambertMaterial({ map: roofTexture() });
+  const campusTrim = new THREE.MeshLambertMaterial({ color: 0xe9e2d6, side: THREE.DoubleSide });
+  const cityTrim = new THREE.MeshLambertMaterial({ color: 0xa9a49b, side: THREE.DoubleSide });
+  const brick = brickFacade();
+  const cityMats = cityFacades().map((map) => new THREE.MeshLambertMaterial({ map }));
+
+  // 校外建築依立面樣式分三批合併，減少繪製次數；校內沒有代號的小建築也合併
+  const cityBuilders = cityMats.map(() => new MassBuilder());
+  const campusMisc = new MassBuilder();
+  for (const x of campus.buildings) {
+    if (x.campus && x.ref) continue;
+    if (x.campus) addBuilding(campusMisc, x);
+    else addBuilding(cityBuilders[(parseInt(x.id.slice(1), 10) || 0) % cityBuilders.length], x);
+  }
+  const otherMeshes = cityBuilders.map((bld, i) => new THREE.Mesh(bld.build(), [cityMats[i], roofMat, cityTrim]));
+  otherMeshes.push(new THREE.Mesh(campusMisc.build(), [new THREE.MeshLambertMaterial({ map: brick }), roofMat, campusTrim]));
+  for (const m of otherMeshes) {
+    m.castShadow = m.receiveShadow = true;
+    scene.add(m);
+  }
+
+  // 街景
+  const treePoints = [...(campus.trees ?? []), ...scatterTrees(campus.areas, 17)];
+  addTrees(scene, treePoints, state.highQuality);
+  addLamps(scene, campus.lamps ?? []);
+  addSignals(scene, campus.signals ?? []);
+  addBarriers(scene, campus.barriers ?? []);
 
   // 校內建築：每個地點一個網格，可點選、可變色
   const placeMeshes = [];
   const placeById = new Map(places.map((p) => [p.id, p]));
+  const buildingById = new Map(campus.buildings.map((x) => [x.id, x]));
   const labels = new Map();
   for (const place of places) {
-    const material = new THREE.MeshLambertMaterial({ color: COLORS.campusBuilding });
-    const mesh = new THREE.Mesh(mergeGeometries(place.polys.map((poly) => extrude(poly, place.height))), material);
+    const builder = new MassBuilder();
+    for (const id of place.buildingIds) addBuilding(builder, buildingById.get(id));
+    const wallMat = new THREE.MeshLambertMaterial({ map: brick });
+    const mesh = new THREE.Mesh(builder.build(), [wallMat, roofMat, campusTrim]);
+    place.wallMat = wallMat;
     mesh.castShadow = mesh.receiveShadow = true;
     mesh.userData.placeId = place.id;
     scene.add(mesh);
@@ -141,8 +190,10 @@ async function main() {
     labels.set(place.id, { el, label });
   }
 
-  // 玩家
-  const player = makePlayer();
+  // 玩家（有 assets/character.glb 就用模型，沒有就用內建角色）
+  const character = await createCharacter();
+  const player = character.object;
+  player.scale.setScalar(1.5);
   const start = save.player && isWalkable(grid, save.player) ? save.player : campus.meta.spawn;
   player.position.set(start[0], 0, start[1]);
   scene.add(player);
@@ -268,7 +319,7 @@ async function main() {
     if (!downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 6) return;
     const ndc = new THREE.Vector2((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
     raycaster.setFromCamera(ndc, camera);
-    const hit = raycaster.intersectObjects([...placeMeshes, otherMesh, ground], false)[0];
+    const hit = raycaster.intersectObjects([...placeMeshes, ...otherMeshes, ground], false)[0];
     if (!hit) return;
     const id = hit.object.userData.placeId;
     if (id) {
@@ -299,6 +350,8 @@ async function main() {
     const before = player.position.clone();
     // 低幀率時分段移動，每段最多 0.05 秒，避免一步跨過牆
     for (let left = dt; left > 1e-6; left -= 0.05) updateMovement(Math.min(left, 0.05));
+    const moved = Math.hypot(player.position.x - before.x, player.position.z - before.z);
+    character.update(dt, dt > 0 ? moved / dt : 0);
     if (!perf.checked) {
       perf.frames++;
       perf.time += dt;
@@ -317,6 +370,7 @@ async function main() {
       controls.target.add(delta);
     }
     controls.update();
+    if (!state.overview) avoidOcclusion();
 
     if (marker.visible) {
       marker.position.y = (marker.userData.baseY ?? 10) + Math.sin(clock.elapsedTime * 3) * 1.2;
@@ -345,6 +399,25 @@ async function main() {
   window.__campus = { state, player, grid, places, quests, isWalkable: (p) => isWalkable(grid, p) };
 
   // ---------- 函式 ----------
+  // 跟隨視角時，若建築擋在玩家與鏡頭之間，就把鏡頭拉近；沒擋住時回到原本距離
+  let camDist = null;
+  let pulled = false;
+  function avoidOcclusion() {
+    const tgt = controls.target;
+    const dir = camera.position.clone().sub(tgt);
+    if (!pulled || camDist === null) camDist = dir.length();
+    dir.normalize();
+    const far = tgt.clone().addScaledVector(dir, camDist);
+    const t = firstBlock(heightField, [tgt.x, tgt.y + 1, tgt.z], [far.x, far.y, far.z]);
+    if (t < 1) {
+      camera.position.copy(tgt).addScaledVector(dir, Math.max(3, camDist * t - 1.5));
+      pulled = true;
+    } else if (pulled) {
+      camera.position.copy(far);
+      pulled = false;
+    }
+  }
+
   function playerPos() {
     return [player.position.x, player.position.z];
   }
@@ -383,14 +456,13 @@ async function main() {
       }
       dir = new THREE.Vector3(dx / d, 0, dz / d);
     }
-    if (!dir) {
-      player.userData.walk = 0;
-      return;
-    }
+    if (!dir) return;
     tryMove(dir.x * speed, dir.z * speed);
-    player.rotation.y = Math.atan2(dir.x, dir.z);
-    player.userData.walk = (player.userData.walk ?? 0) + dt * 12;
-    player.children[0].position.y = 1.1 + Math.abs(Math.sin(player.userData.walk)) * 0.15;
+    // 平滑轉身
+    const target = Math.atan2(dir.x, dir.z);
+    let diff = target - player.rotation.y;
+    diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+    player.rotation.y += diff * Math.min(1, dt * 14);
   }
 
   // 碰撞：先試整步，失敗就沿牆滑動（分 x、z 兩軸）
@@ -410,7 +482,7 @@ async function main() {
       if (state.visited.has(place.id)) continue;
       const { visited, newlyCompleted } = visitPlace(quests, state.visited, place.id);
       state.visited = visited;
-      place.mesh.material.color.setHex(COLORS.campusVisited);
+      tintPlace(place);
       if (newlyCompleted.length) {
         toast(`任務完成：${newlyCompleted.map((q) => q.title).join('、')}`);
         if (!nextQuest(quests, state.visited)) setTimeout(() => toast('🎉 新生任務全部完成！你已經認識和平校區了'), 2200);
@@ -432,7 +504,7 @@ async function main() {
     $('info-summary').textContent = place.summary;
     $('info-verified').hidden = place.verified;
     updateDistance();
-    for (const p of places) p.mesh.material.emissive.setHex(p === place ? 0x4a1a0c : 0x000000);
+    for (const p of places) p.wallMat.emissive.setHex(p === place ? 0x4a1a0c : 0x000000);
     refreshLabels();
     if (focus) {
       const target = new THREE.Vector3(place.center[0], 0, place.center[1]);
@@ -444,7 +516,7 @@ async function main() {
   function closeInfo() {
     state.selected = null;
     $('info').hidden = true;
-    for (const p of places) p.mesh.material.emissive.setHex(0x000000);
+    for (const p of places) p.wallMat.emissive.setHex(0x000000);
     refreshLabels();
   }
 
@@ -522,7 +594,12 @@ async function main() {
     }
     $('quest-count').textContent = `${done} / ${quests.length}`;
     $('quest-bar').style.width = `${(done / quests.length) * 100}%`;
-    for (const p of places) p.mesh.material.color.setHex(state.visited.has(p.id) ? COLORS.campusVisited : COLORS.campusBuilding);
+    for (const p of places) tintPlace(p);
+  }
+
+  // 去過的建築外牆帶一點綠色
+  function tintPlace(place) {
+    place.wallMat.color.setHex(state.visited.has(place.id) ? 0xcfe9cf : 0xffffff);
   }
 
   function refreshLabels() {
@@ -544,7 +621,7 @@ async function main() {
     $('btn-view').setAttribute('aria-pressed', String(!follow));
     if (follow) {
       controls.target.set(player.position.x, 2, player.position.z);
-      camera.position.set(player.position.x - 25, 45, player.position.z - 60);
+      camera.position.set(player.position.x - 14, 22, player.position.z - 34);
     } else {
       controls.target.set(0, 0, 0);
       camera.position.set(0, 520, 300);
@@ -583,19 +660,11 @@ async function main() {
 
 // ---------- 幾何建構 ----------
 
-// 多邊形 [x,z] → 擠出成高度 h 的建築（形狀在 XY 平面以 (x,-z) 建立，再轉到水平）
-function extrude(poly, h) {
-  const shape = new THREE.Shape(poly.map(([x, z]) => new THREE.Vector2(x, -z)));
-  const geo = new THREE.ExtrudeGeometry(shape, { depth: h, bevelEnabled: false });
-  geo.rotateX(-Math.PI / 2);
-  return geo;
-}
-
-function addFlat(scene, poly, color, y) {
+function addFlat(scene, poly, material, y) {
   const shape = new THREE.Shape(poly.map(([x, z]) => new THREE.Vector2(x, -z)));
   const geo = new THREE.ShapeGeometry(shape);
   geo.rotateX(-Math.PI / 2);
-  const mesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color }));
+  const mesh = new THREE.Mesh(geo, material);
   mesh.position.y = y;
   mesh.receiveShadow = true;
   scene.add(mesh);
@@ -608,15 +677,15 @@ function addRoads(scene, roads) {
     const g = ribbonGeometry(r.line, r.width, 0);
     (['footway', 'path', 'steps', 'pedestrian', 'cycleway'].includes(r.kind) ? foot : car).push(g);
   }
-  const make = (geos, color, y) => {
+  const make = (geos, map, y) => {
     if (!geos.length) return;
-    const m = new THREE.Mesh(mergeGeometries(geos), new THREE.MeshLambertMaterial({ color, side: THREE.DoubleSide }));
+    const m = new THREE.Mesh(mergeGeometries(geos), new THREE.MeshLambertMaterial({ map, side: THREE.DoubleSide }));
     m.position.y = y;
     m.receiveShadow = true;
     scene.add(m);
   };
-  make(car, COLORS.road, 0.12);
-  make(foot, COLORS.path, 0.14);
+  make(car, asphaltTexture(), 0.12);
+  make(foot, pavingTexture(), 0.14);
 }
 
 // 折線 → 平放的帶狀網格
@@ -637,6 +706,10 @@ function ribbonGeometry(line, width, y) {
   }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  // 貼圖座標直接用世界座標（公尺）
+  const uv = [];
+  for (let i = 0; i < pos.length; i += 3) uv.push(pos[i], pos[i + 2]);
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   geo.computeVertexNormals();
   // 讓法線一律朝上（帶子方向不一，避免背面被剔除）
   const n = geo.attributes.normal;
@@ -654,42 +727,21 @@ function mergeGeometries(geos) {
   });
   const position = new Float32Array(total * 3);
   const normal = new Float32Array(total * 3);
+  const uv = new Float32Array(total * 2);
   let offset = 0;
   for (const g of parts) {
     position.set(g.attributes.position.array, offset * 3);
     normal.set(g.attributes.normal.array, offset * 3);
+    if (g.attributes.uv) uv.set(g.attributes.uv.array, offset * 2);
     offset += g.attributes.position.count;
     g.dispose();
   }
   const merged = new THREE.BufferGeometry();
   merged.setAttribute('position', new THREE.BufferAttribute(position, 3));
   merged.setAttribute('normal', new THREE.BufferAttribute(normal, 3));
+  merged.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
   merged.computeBoundingSphere();
   return merged;
-}
-
-function makePlayer() {
-  const group = new THREE.Group();
-  const body = new THREE.Group();
-  const shirt = new THREE.Mesh(new THREE.CapsuleGeometry(0.45, 0.8, 4, 12), new THREE.MeshLambertMaterial({ color: 0x2f6db5 }));
-  shirt.position.y = 0;
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.38, 16, 12), new THREE.MeshLambertMaterial({ color: 0xf2c9a0 }));
-  head.position.y = 0.95;
-  const bag = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.6, 0.3), new THREE.MeshLambertMaterial({ color: 0xb5543c }));
-  bag.position.set(0, 0.1, -0.45);
-  body.add(shirt, head, bag);
-  body.position.y = 1.1;
-  for (const m of [shirt, head, bag]) m.castShadow = true;
-  // 腳下光圈，俯瞰時也看得到自己在哪
-  const ring = new THREE.Mesh(
-    new THREE.RingGeometry(1.4, 2, 32),
-    new THREE.MeshBasicMaterial({ color: 0x2f6db5, transparent: true, opacity: 0.6, side: THREE.DoubleSide }),
-  );
-  ring.rotation.x = -Math.PI / 2;
-  ring.position.y = 0.15;
-  group.add(body, ring);
-  group.scale.setScalar(1.6);
-  return group;
 }
 
 // ---------- 其他 ----------

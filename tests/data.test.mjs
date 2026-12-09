@@ -61,3 +61,26 @@ test('從起點走得到每個任務目標（任務不會卡關）', () => {
     assert.ok(path, `走不到 ${id} ${place.name}`);
   }
 });
+
+test('建築分段：高度合理（底部 < 頂部），且每棟有分段的建築至少有一段從地面開始', () => {
+  for (const b of campus.buildings.filter((x) => x.parts)) {
+    for (const p of b.parts) {
+      assert.ok(p.minH >= 0 && p.height > p.minH, `${b.id} 分段高度 ${p.minH}-${p.height}`);
+      assert.ok(p.poly.length >= 3, b.id);
+    }
+    assert.ok(b.parts.some((p) => p.minH === 0), `${b.id} 沒有從地面開始的分段，會浮在空中`);
+  }
+});
+
+test('街景資料：樹、路燈、紅綠燈是有限座標；斑馬線方向為單位向量', () => {
+  const finite = ([x, z]) => Number.isFinite(x) && Number.isFinite(z);
+  for (const key of ['trees', 'lamps', 'signals']) {
+    assert.ok(Array.isArray(campus[key]), key);
+    assert.ok(campus[key].every(finite), key);
+  }
+  assert.ok(campus.crossings.length > 0);
+  for (const c of campus.crossings) {
+    assert.ok(Math.abs(Math.hypot(...c.dir) - 1) < 0.03, `方向長度 ${Math.hypot(...c.dir)}`);
+    assert.ok(c.width > 0);
+  }
+});
