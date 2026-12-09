@@ -250,3 +250,32 @@ export function pathLength(points) {
   }
   return len;
 }
+
+/** 從起點出發走得到的所有格子（BFS，4 方向） */
+export function reachableMask(grid, startWorld) {
+  const mask = new Uint8Array(grid.cols * grid.rows);
+  const s0 = worldToCell(grid, startWorld);
+  const s = s0 && nearestWalkableCell(grid, s0);
+  if (!s) return mask;
+  const queue = new Int32Array(grid.cols * grid.rows);
+  let head = 0;
+  let tail = 0;
+  const start = s[1] * grid.cols + s[0];
+  mask[start] = 1;
+  queue[tail++] = start;
+  while (head < tail) {
+    const i = queue[head++];
+    const c = i % grid.cols;
+    const r = (i - c) / grid.cols;
+    for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const nc = c + dc;
+      const nr = r + dr;
+      if (!isWalkableCell(grid, nc, nr)) continue;
+      const ni = nr * grid.cols + nc;
+      if (mask[ni]) continue;
+      mask[ni] = 1;
+      queue[tail++] = ni;
+    }
+  }
+  return mask;
+}

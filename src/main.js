@@ -12,11 +12,19 @@ import { brickFacade, cityFacades, roofTexture, asphaltTexture, pavingTexture, g
 import { scatterTrees, addTrees, addCrossings, addRoadMarkings, addLamps, addSignals, addBarriers } from './scene/streetscape.js';
 import { createCharacter } from './scene/character.js';
 import { createHeightField, firstBlock } from './logic/heightfield.js';
+import { createRunDetector } from './logic/input.js';
+import { buildInterior, interiorTypeFor, interiorObstacles, interiorBounds } from './logic/interior.js';
+import { reachableMask } from './logic/nav.js';
+import { entranceFor } from './logic/places.js';
+import { buildInteriorScene } from './scene/interiors.js';
+import { createMinimap } from './scene/minimap.js';
 
 const $ = (id) => document.getElementById(id);
 const WALK_SPEED = 6; // 公尺/秒
 const RUN_SPEED = 14;
 const PLAYER_RADIUS = 0.6;
+const INDOOR_RADIUS = 0.3;
+const ENTER_DISTANCE = 3.5; // 離門口多近會出現「按 E 進入」
 const LABEL_RANGE = 260; // 超過這個距離的建築標籤隱藏
 
 const COLORS = {
@@ -208,6 +216,53 @@ async function main() {
   marker.visible = false;
   scene.add(marker);
 
+  // 入口：GTA 風格的黃色光圈，走進去按 E 進入室內
+  const mask = reachableMask(grid, campus.meta.spawn);
+  const doorMarkers = [];
+  const ringGeo = new THREE.RingGeometry(1.1, 1.5, 40);
+  const beamGeo = new THREE.CylinderGeometry(1.3, 1.3, 3, 24, 1, true);
+  beamGeo.translate(0, 1.5, 0);
+  const ringMat = new THREE.MeshBasicMaterial({ color: 0xffd23f, transparent: true, opacity: 0.8, side: THREE.DoubleSide, depthWrite: false });
+  const beamMat = new THREE.MeshBasicMaterial({ color: 0xffd23f, transparent: true, opacity: 0.18, side: THREE.DoubleSide, depthWrite: false });
+  for (const place of places) {
+    place.entrance = entranceFor(grid, mask, place);
+    if (!place.entrance) continue;
+    const g = new THREE.Group();
+    const ring = new THREE.Mesh(ringGeo, ringMat);
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.25;
+    g.add(ring, new THREE.Mesh(beamGeo, beamMat));
+    g.position.set(place.entrance.pos[0], 0, place.entrance.pos[1]);
+    scene.add(g);
+    doorMarkers.push(g);
+  }
+
+  // 室內狀態
+  const runDetector = createRunDetector(300);
+  let indoor = null; // { place, layout, scene, grid, exitMat, armed }
+  let activeScene = scene;
+  let lastHeading = 0;
+  let nearDoor = null;
+
+  // 小地圖
+  const minimap = createMinimap({
+    campus,
+    places,
+    mini: $('minimap'),
+    big: $('bigmap-canvas'),
+    onWaypoint: (p) => {
+      if (indoor) return toast('先離開室內再設定目的地');
+      const path = findPath(grid, playerPos(), p);
+      if (!path) return toast('那裡走不到');
+      closeBigMap();
+      setRoute(path, false);
+      toast(`已設定目的地，約 ${Math.round(pathLength(path))} 公尺`);
+    },
+  });
+  $('bigmap-close').onclick = closeBigMap;
+  $('btn-map').onclick = () => (minimap.isBigOpen() ? closeBigMap() : openBigMap());
+  $('prompt').onclick = () => interact();
+
   setFollowCamera(true);
 
   // ---------- 介面 ----------
@@ -226,6 +281,7 @@ async function main() {
   $('btn-quality').onclick = () => setQuality(!state.highQuality);
   $('btn-reset').onclick = () => {
     if (!confirm('確定要清除任務進度並回到起點嗎？')) return;
+    if (indoor) exitIndoor(true);
     clearSave(safeStorage());
     state.visited.clear();
     player.position.set(campus.meta.spawn[0], 0, campus.meta.spawn[1]);
@@ -298,18 +354,29 @@ async function main() {
     const k = e.key.toLowerCase();
     if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'shift'].includes(k)) {
       state.keys.add(k);
+      if (!e.repeat) runDetector.keyDown(k, performance.now());
       if (k !== 'shift') state.autoWalk = false;
       if (k.startsWith('arrow')) e.preventDefault();
     }
-    if (k === 'v') setFollowCamera(state.overview);
+    if (k === 'v' && !indoor) setFollowCamera(state.overview);
+    if (k === 'e' && !e.repeat) interact();
+    if (k === 'm' && !e.repeat) (minimap.isBigOpen() ? closeBigMap() : openBigMap());
     if (k === 'h') $('help').hidden = !$('help').hidden;
     if (k === 'escape') {
+      closeBigMap();
       closeInfo();
       $('help').hidden = true;
     }
   });
-  addEventListener('keyup', (e) => state.keys.delete(e.key.toLowerCase()));
-  addEventListener('blur', () => state.keys.clear());
+  addEventListener('keyup', (e) => {
+    const k = e.key.toLowerCase();
+    state.keys.delete(k);
+    runDetector.keyUp(k);
+  });
+  addEventListener('blur', () => {
+    state.keys.clear();
+    runDetector.reset();
+  });
 
   // 點擊：區分「點一下」與「拖曳轉視角」
   const raycaster = new THREE.Raycaster();
@@ -319,6 +386,13 @@ async function main() {
     if (!downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 6) return;
     const ndc = new THREE.Vector2((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
     raycaster.setFromCamera(ndc, camera);
+    if (indoor) {
+      const p = new THREE.Vector3();
+      if (!raycaster.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), p)) return;
+      const path = findPath(indoor.grid, playerPos(), [p.x, p.z]);
+      if (path) setRoute(path, true, true);
+      return;
+    }
     const hit = raycaster.intersectObjects([...placeMeshes, ...otherMeshes, ground], false)[0];
     if (!hit) return;
     const id = hit.object.userData.placeId;
@@ -370,7 +444,8 @@ async function main() {
       controls.target.add(delta);
     }
     controls.update();
-    if (!state.overview) avoidOcclusion();
+    if (!state.overview && !indoor) avoidOcclusion();
+    for (const d of doorMarkers) d.children[0].scale.setScalar(1 + Math.sin(clock.elapsedTime * 4) * 0.08);
 
     if (marker.visible) {
       marker.position.y = (marker.userData.baseY ?? 10) + Math.sin(clock.elapsedTime * 3) * 1.2;
@@ -379,8 +454,11 @@ async function main() {
     reachTimer += dt;
     if (reachTimer > 0.25) {
       reachTimer = 0;
-      checkArrival();
-      refreshLabels();
+      if (!indoor) {
+        checkArrival();
+        refreshLabels();
+      }
+      updatePrompt();
       if (state.selected) updateDistance();
     }
     saveTimer += dt;
@@ -388,17 +466,156 @@ async function main() {
       saveTimer = 0;
       persist();
     }
-    const azimuth = controls.getAzimuthalAngle();
-    $('compass').style.transform = `rotate(${azimuth}rad)`;
-    renderer.render(scene, camera);
-    labelRenderer.render(scene, camera);
+    if (indoor) checkExit();
+    if (!indoor) lastHeading = controls.getAzimuthalAngle();
+    const nq = nextQuest(quests, state.visited);
+    minimap.draw({
+      player: indoor ? indoor.place.entrance.pos : playerPos(),
+      facing: indoor ? indoor.place.entrance.facing : player.rotation.y,
+      heading: lastHeading,
+      route: indoor ? null : state.route,
+      target: indoor ? null : state.route?.length ? state.route.at(-1) : state.selected?.center ?? null,
+      quests: nq ? nq.targets.filter((id) => !state.visited.has(id)).map((id) => placeById.get(id)?.entrance?.pos ?? placeById.get(id)?.center).filter(Boolean) : [],
+      indoor: !!indoor,
+    });
+    renderer.render(activeScene, camera);
+    if (!indoor) labelRenderer.render(scene, camera);
   });
   addEventListener('pagehide', persist);
 
   // 測試與除錯用（E2E 測試透過它讀取狀態）
-  window.__campus = { state, player, grid, places, quests, isWalkable: (p) => isWalkable(grid, p) };
+  window.__campus = { state, player, grid, places, quests, isWalkable: (p) => isWalkable(grid, p), enter: (id) => enterPlace(placeById.get(id)), exit: () => exitIndoor(), get indoor() { return indoor; } };
 
   // ---------- 函式 ----------
+  // E 鍵 / 提示按鈕：門口就進去，室內靠近出口就出來
+  function interact() {
+    if (indoor) {
+      const d = Math.hypot(player.position.x - indoor.layout.exit[0], player.position.z - indoor.layout.exit[1]);
+      if (d < 2.5) exitIndoor();
+      else toast('走到綠色出口地墊就能離開');
+      return;
+    }
+    if (nearDoor) enterPlace(nearDoor);
+  }
+
+  function updatePrompt() {
+    const el = $('prompt');
+    if (indoor) {
+      const d = Math.hypot(player.position.x - indoor.layout.exit[0], player.position.z - indoor.layout.exit[1]);
+      el.hidden = d > 2.5;
+      el.innerHTML = '<kbd>E</kbd> 離開';
+      return;
+    }
+    const pos = playerPos();
+    nearDoor = null;
+    let best = ENTER_DISTANCE;
+    for (const p of places) {
+      if (!p.entrance) continue;
+      const d = Math.hypot(p.entrance.pos[0] - pos[0], p.entrance.pos[1] - pos[1]);
+      if (d < best) {
+        best = d;
+        nearDoor = p;
+      }
+    }
+    el.hidden = !nearDoor;
+    if (nearDoor) {
+      el.innerHTML = '<kbd>E</kbd> 進入 <b></b>';
+      el.querySelector('b').textContent = nearDoor.name;
+    }
+  }
+
+  async function fade(fn) {
+    const f = $('fade');
+    f.classList.add('fade--on');
+    await new Promise((r) => setTimeout(r, 260));
+    fn();
+    await new Promise((r) => requestAnimationFrame(() => r()));
+    f.classList.remove('fade--on');
+  }
+
+  function enterPlace(place) {
+    if (!place?.entrance || indoor) return;
+    const layout = buildInterior(interiorTypeFor(place));
+    const built = buildInteriorScene(layout, state.highQuality);
+    fade(() => {
+      clearRoute();
+      closeInfo();
+      // 進入建築也算抵達
+      if (!state.visited.has(place.id)) {
+        const { visited, newlyCompleted } = visitPlace(quests, state.visited, place.id);
+        state.visited = visited;
+        renderQuests();
+        if (newlyCompleted.length) setTimeout(() => toast(`任務完成：${newlyCompleted.map((q) => q.title).join('、')}`), 600);
+      }
+      indoor = {
+        place,
+        layout,
+        scene: built.scene,
+        exitMat: built.exitMat,
+        grid: createGrid(interiorBounds(layout), 0.25, interiorObstacles(layout)),
+        armed: false,
+      };
+      built.scene.add(player);
+      player.scale.setScalar(1);
+      player.position.set(layout.spawn[0], 0, layout.spawn[1]);
+      player.rotation.y = Math.PI; // 面向房間裡面（-z）
+      activeScene = built.scene;
+      labelRenderer.domElement.hidden = true;
+      state.overview = false;
+      controls.minDistance = 3;
+      controls.maxDistance = Math.max(layout.width, layout.depth) * 1.6;
+      controls.target.set(player.position.x, 1, player.position.z);
+      camera.position.set(player.position.x, layout.height + 5, player.position.z + 9);
+      controls.update();
+      $('room-banner').hidden = false;
+      $('room-name').textContent = place.name;
+      $('room-type').textContent = `${layout.title}（示意）`;
+      persist();
+    });
+  }
+
+  function exitIndoor(instant = false) {
+    if (!indoor) return;
+    const place = indoor.place;
+    const go = () => {
+      scene.add(player);
+      player.scale.setScalar(1.5);
+      const [x, z] = place.entrance.pos;
+      player.position.set(x, 0, z);
+      player.rotation.y = place.entrance.facing + Math.PI; // 背對建築
+      indoor.scene.traverse((o) => {
+        o.geometry?.dispose?.();
+      });
+      indoor = null;
+      activeScene = scene;
+      labelRenderer.domElement.hidden = false;
+      controls.minDistance = 12;
+      controls.maxDistance = 700;
+      setFollowCamera(true);
+      $('room-banner').hidden = true;
+      clearRoute();
+    };
+    if (instant) go();
+    else fade(go);
+  }
+
+  // 站上出口地墊就離開（要先離開地墊一次，避免剛進門就被傳出去）
+  function checkExit() {
+    const d = Math.hypot(player.position.x - indoor.layout.exit[0], player.position.z - indoor.layout.exit[1]);
+    indoor.exitMat.material.opacity = 0.4 + Math.sin(clock.elapsedTime * 4) * 0.15;
+    if (d > 1.5) indoor.armed = true;
+    if (indoor.armed && d < 0.7) exitIndoor();
+  }
+
+  function openBigMap() {
+    $('bigmap').hidden = false;
+    minimap.setBigOpen(true);
+  }
+  function closeBigMap() {
+    $('bigmap').hidden = true;
+    minimap.setBigOpen(false);
+  }
+
   // 跟隨視角時，若建築擋在玩家與鏡頭之間，就把鏡頭拉近；沒擋住時回到原本距離
   let camDist = null;
   let pulled = false;
@@ -430,7 +647,8 @@ async function main() {
     if (k.has('s') || k.has('arrowdown')) mz -= 1;
     if (k.has('a') || k.has('arrowleft')) mx -= 1;
     if (k.has('d') || k.has('arrowright')) mx += 1;
-    const speed = (k.has('shift') ? RUN_SPEED : WALK_SPEED) * dt;
+    const running = k.has('shift') || runDetector.isRunning();
+    const speed = (running ? (indoor ? RUN_SPEED * 0.45 : RUN_SPEED) : indoor ? WALK_SPEED * 0.45 : WALK_SPEED) * dt;
 
     let dir = null;
     if (mx || mz) {
@@ -468,10 +686,9 @@ async function main() {
   // 碰撞：先試整步，失敗就沿牆滑動（分 x、z 兩軸）
   function tryMove(dx, dz) {
     const p = player.position;
-    const ok = (x, z) =>
-      [[0, 0], [PLAYER_RADIUS, 0], [-PLAYER_RADIUS, 0], [0, PLAYER_RADIUS], [0, -PLAYER_RADIUS]].every(([ox, oz]) =>
-        isWalkable(grid, [x + ox, z + oz]),
-      );
+    const g = indoor ? indoor.grid : grid;
+    const R = indoor ? INDOOR_RADIUS : PLAYER_RADIUS;
+    const ok = (x, z) => [[0, 0], [R, 0], [-R, 0], [0, R], [0, -R]].every(([ox, oz]) => isWalkable(g, [x + ox, z + oz]));
     if (ok(p.x + dx, p.z + dz)) p.set(p.x + dx, 0, p.z + dz);
     else if (ok(p.x + dx, p.z)) p.x += dx;
     else if (ok(p.x, p.z + dz)) p.z += dz;
@@ -541,10 +758,11 @@ async function main() {
     toast(`路線約 ${Math.round(pathLength(path))} 公尺`);
   }
 
-  function setRoute(path, walk) {
+  function setRoute(path, walk, inside = false) {
     clearRoute();
     state.route = path.slice(1);
     state.autoWalk = walk;
+    if (inside) return; // 室內只自動走，不畫路線
     routeMesh = new THREE.Mesh(
       ribbonGeometry([playerPos(), ...state.route], 1.4, 0.3),
       new THREE.MeshBasicMaterial({ color: COLORS.route, transparent: true, opacity: 0.85, side: THREE.DoubleSide }),
@@ -654,7 +872,7 @@ async function main() {
   }
 
   function persist() {
-    writeSave(safeStorage(), { visited: state.visited, player: playerPos() });
+    writeSave(safeStorage(), { visited: state.visited, player: indoor ? indoor.place.entrance.pos : playerPos() });
   }
 }
 

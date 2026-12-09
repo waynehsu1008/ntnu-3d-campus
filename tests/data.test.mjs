@@ -84,3 +84,15 @@ test('街景資料：樹、路燈、紅綠燈是有限座標；斑馬線方向�
     assert.ok(c.width > 0);
   }
 });
+
+test('每個地點都有走得到的入口，且在抵達範圍內', async () => {
+  const { reachableMask } = await import('../src/logic/nav.js');
+  const { entranceFor } = await import('../src/logic/places.js');
+  const mask = reachableMask(grid, campus.meta.spawn);
+  for (const p of places) {
+    const e = entranceFor(grid, mask, p);
+    assert.ok(e, `${p.id} ${p.name} 沒有入口`);
+    assert.equal(isWalkable(grid, e.pos), true, p.id);
+    assert.ok(distanceToPlace(e.pos, p) <= ARRIVE_DISTANCE, p.id);
+  }
+});

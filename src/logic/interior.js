@@ -1,0 +1,158 @@
+// 室內配置產生器（純資料）。依建築類型產生「示意」室內：家具位置、可走範圍、出口。
+// 室內並非各建築的實際配置，畫面上會標示「示意」。
+// 座標：房間中心為原點，x 向右、z 向後（出口在 +z 那面牆），單位公尺。
+
+/** 建築代號或分類 → 室內類型 */
+const BY_ID = {
+  H104: 'clinic', H111: 'pool', H112: 'gym', H113: 'auditorium',
+  H114: 'music', H130: 'music', H126: 'gallery', H206: 'gallery', H202: 'library',
+  H127: 'dorm', H128: 'dorm', H101: 'office',
+};
+const BY_CATEGORY = { 教學: 'classroom', 圖書: 'library', 運動: 'gym', 行政: 'office', 宿舍: 'dorm', 藝文: 'gallery', 生活: 'office' };
+
+export const INTERIOR_TITLES = {
+  classroom: '一般教室', library: '圖書館閱覽區', gym: '室內球場', office: '行政服務櫃台',
+  dorm: '宿舍房間', gallery: '展覽室', clinic: '保健室', auditorium: '禮堂', music: '音樂教室', pool: '室內游泳池',
+};
+
+export function interiorTypeFor(place) {
+  return BY_ID[place.id] ?? BY_CATEGORY[place.category] ?? 'classroom';
+}
+
+/**
+ * @returns {{type, title, width, depth, height, floor, items, spawn:[number,number], exit:[number,number]}}
+ * items: {kind, x, z, w, d, h, y?, solid}，x/z 為中心，w 沿 x、d 沿 z
+ */
+export function buildInterior(type) {
+  const make = LAYOUTS[type] ?? LAYOUTS.classroom;
+  const room = make();
+  const exit = [0, room.depth / 2 - 0.6];
+  return { type, title: INTERIOR_TITLES[type] ?? '室內', spawn: [0, room.depth / 2 - 2.2], exit, ...room };
+}
+
+const box = (kind, x, z, w, d, h, extra = {}) => ({ kind, x, z, w, d, h, solid: true, ...extra });
+const deco = (kind, x, z, w, d, h, extra = {}) => ({ kind, x, z, w, d, h, solid: false, ...extra });
+
+const LAYOUTS = {
+  classroom() {
+    const width = 12, depth = 14, items = [];
+    items.push(deco('blackboard', 0, -depth / 2 + 0.06, 6, 0.1, 1.3, { y: 1.1 }));
+    items.push(box('podium', 0, -depth / 2 + 1.6, 1.4, 0.7, 1.1));
+    items.push(box('teacherDesk', 3.2, -depth / 2 + 1.6, 1.8, 0.8, 0.78));
+    for (let r = 0; r < 5; r++) {
+      for (let c = 0; c < 6; c++) {
+        const x = -4.5 + c * 1.8;
+        const z = -2.6 + r * 1.7;
+        items.push(box('desk', x, z, 1.1, 0.6, 0.75));
+        items.push(deco('chair', x, z + 0.55, 0.45, 0.45, 0.85));
+      }
+    }
+    items.push(deco('screen', -3.8, -depth / 2 + 0.1, 2.4, 0.05, 1.6, { y: 1.3 }));
+    return { width, depth, height: 3.4, floor: 'wood', items, windows: 'left' };
+  },
+  library() {
+    const width = 18, depth = 18, items = [];
+    for (let r = 0; r < 4; r++) items.push(box('bookshelf', -4.5, -6 + r * 2.6, 6, 0.6, 2.2));
+    for (let i = 0; i < 4; i++) items.push(box('bookshelf', -width / 2 + 0.35, -6 + i * 3, 0.6, 2.6, 2.4, { rot: 0 }));
+    for (let r = 0; r < 3; r++) {
+      items.push(box('readingTable', 4.5, -5 + r * 4, 3, 1.4, 0.75));
+      for (const dx of [-1, 0, 1]) {
+        items.push(deco('chair', 4.5 + dx, -5 + r * 4 - 1, 0.45, 0.45, 0.85));
+        items.push(deco('chair', 4.5 + dx, -5 + r * 4 + 1, 0.45, 0.45, 0.85, { rot: Math.PI }));
+      }
+    }
+    items.push(box('counter', 4, depth / 2 - 3.5, 4, 0.8, 1.05));
+    items.push(deco('sign', 4, depth / 2 - 3.5, 1.6, 0.05, 0.4, { y: 1.4, text: '借還書' }));
+    return { width, depth, height: 4, floor: 'carpet', items, windows: 'both' };
+  },
+  gym() {
+    const width = 28, depth = 22, items = [];
+    items.push(deco('court', 0, -1, 24, 14, 0.01));
+    items.push(box('hoop', 0, -9.3, 1.8, 0.4, 3.9));
+    items.push(box('hoop', 0, 7.3, 1.8, 0.4, 3.9));
+    // 看台：三階，越後面越高
+    for (let i = 0; i < 3; i++) items.push(box('bleacher', -11.6 - i * 0.8, -1, 0.8, 12, 0.5 * (i + 1)));
+    return { width, depth, height: 9, floor: 'court', items, windows: 'high' };
+  },
+  office() {
+    const width = 14, depth = 10, items = [];
+    items.push(box('counter', 0, -1.2, 9, 0.8, 1.05));
+    for (const x of [-3, 0, 3]) items.push(deco('sign', x, -1.2, 1.4, 0.05, 0.35, { y: 1.35, text: '服務窗口' }));
+    for (const x of [-3.5, -1, 1.5, 4]) items.push(box('desk', x, -3.4, 1.4, 0.7, 0.75));
+    for (let i = 0; i < 6; i++) items.push(deco('chair', -4 + i * 1.6, 2.2, 0.5, 0.5, 0.85, { rot: Math.PI }));
+    items.push(box('plant', -6.2, 3.8, 0.6, 0.6, 1.4));
+    items.push(box('plant', 6.2, 3.8, 0.6, 0.6, 1.4));
+    return { width, depth, height: 3.4, floor: 'tile', items, windows: 'left' };
+  },
+  dorm() {
+    const width = 6, depth = 7, items = [];
+    items.push(box('bunk', -2.1, -1.9, 1.0, 2.1, 1.8));
+    items.push(box('bunk', 2.1, -1.9, 1.0, 2.1, 1.8));
+    items.push(box('desk', -2.2, 1.3, 0.8, 1.2, 0.75));
+    items.push(box('desk', 2.2, 1.3, 0.8, 1.2, 0.75));
+    items.push(box('wardrobe', 0, -3.1, 1.6, 0.6, 2.0));
+    return { width, depth, height: 3, floor: 'wood', items, windows: 'back' };
+  },
+  gallery() {
+    const width = 16, depth = 14, items = [];
+    for (const [x, z] of [[-3, -2], [3, -2], [0, 1.5]]) items.push(box('pedestal', x, z, 1, 1, 1.1));
+    for (let i = 0; i < 4; i++) items.push(deco('frame', -6 + i * 4, -depth / 2 + 0.08, 2.4, 0.06, 1.6, { y: 1.3, hue: i }));
+    for (let i = 0; i < 3; i++) items.push(deco('frame', -width / 2 + 0.08, -4 + i * 3.5, 0.06, 2.2, 1.4, { y: 1.3, hue: i + 4 }));
+    items.push(box('bench', 0, 4, 2.4, 0.6, 0.45));
+    return { width, depth, height: 4.5, floor: 'concrete', items, windows: 'none' };
+  },
+  clinic() {
+    const width = 10, depth = 9, items = [];
+    for (const x of [-3, 0]) {
+      items.push(box('bed', x, -2.6, 1.0, 2.0, 0.65));
+      items.push(deco('curtain', x + 0.8, -2.6, 0.05, 2.2, 2.0));
+    }
+    items.push(box('desk', 3, -1, 1.6, 0.8, 0.75));
+    items.push(box('cabinet', 4.6, -3.9, 0.6, 1.2, 1.9));
+    for (let i = 0; i < 3; i++) items.push(deco('chair', -2 + i * 1.2, 2.4, 0.5, 0.5, 0.85, { rot: Math.PI }));
+    return { width, depth, height: 3.2, floor: 'tile', items, windows: 'left' };
+  },
+  auditorium() {
+    const width = 22, depth = 24, items = [];
+    items.push(box('stage', 0, -depth / 2 + 3, 16, 5, 1.0));
+    items.push(deco('curtainBack', 0, -depth / 2 + 0.2, 16, 0.2, 5, { y: 1 }));
+    for (let r = 0; r < 7; r++) {
+      for (const side of [-1, 1]) items.push(box('seatRow', side * 5, -3 + r * 1.6, 7, 0.6, 0.9));
+    }
+    return { width, depth, height: 8, floor: 'wood', items, windows: 'none' };
+  },
+  music() {
+    const width = 12, depth = 12, items = [];
+    items.push(box('piano', -3, -3.8, 2.2, 1.4, 1.0));
+    items.push(deco('blackboard', 2, -depth / 2 + 0.06, 5, 0.1, 1.2, { y: 1.1, staff: true }));
+    for (let r = 0; r < 3; r++) for (let c = 0; c < 5; c++) items.push(deco('chair', -3.2 + c * 1.6, -0.6 + r * 1.6, 0.45, 0.45, 0.85));
+    for (let c = 0; c < 5; c++) items.push(deco('musicStand', -3.2 + c * 1.6, -1.2, 0.4, 0.2, 1.2));
+    return { width, depth, height: 3.6, floor: 'wood', items, windows: 'left' };
+  },
+  pool() {
+    const width = 30, depth = 22, items = [];
+    items.push(box('pool', 0, -2, 25, 12.5, 0.2, { water: true }));
+    for (let i = 0; i < 6; i++) items.push(deco('startBlock', -10 + i * 4, 4.6, 0.6, 0.6, 0.7));
+    items.push(box('bench', -10, 8.5, 4, 0.6, 0.45));
+    items.push(box('bench', 10, 8.5, 4, 0.6, 0.45));
+    return { width, depth, height: 8, floor: 'tile', items, windows: 'high' };
+  },
+};
+
+export const INTERIOR_TYPES = Object.keys(LAYOUTS);
+
+/** 家具（solid）的外框多邊形，可直接丟給 nav.createGrid 當障礙 */
+export function interiorObstacles(layout) {
+  return layout.items
+    .filter((it) => it.solid)
+    .map((it) => {
+      const hw = it.w / 2, hd = it.d / 2;
+      return [[it.x - hw, it.z - hd], [it.x + hw, it.z - hd], [it.x + hw, it.z + hd], [it.x - hw, it.z + hd]];
+    });
+}
+
+/** 房間可走範圍（留 0.4 公尺給牆壁厚度） */
+export function interiorBounds(layout) {
+  const m = 0.4;
+  return { minX: -layout.width / 2 + m, maxX: layout.width / 2 - m, minZ: -layout.depth / 2 + m, maxZ: layout.depth / 2 - m };
+}
