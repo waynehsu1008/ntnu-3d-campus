@@ -8,6 +8,9 @@ import { searchPlaces } from './logic/search.js';
 import { isQuestComplete, questProgress, visitPlace, nextQuest } from './logic/quests.js';
 import { loadSave, writeSave, clearSave } from './logic/save.js';
 import { MassBuilder, addBuilding } from './scene/buildings.js';
+import { historicBrickFacade, modernTileFacade, ribbonFacade, titaniumFacade, dormFacade, hallFacade, creamFacade, slateRoofTexture } from './scene/textures.js';
+import { buildEntrance, buildTower } from './scene/landmarks.js';
+import { styleFor, seedOf } from './logic/styles.js';
 import { brickFacade, cityFacades, roofTexture, asphaltTexture, pavingTexture, grassTexture, trackTexture } from './scene/textures.js';
 import { scatterTrees, addTrees, addCrossings, addRoadMarkings, addLamps, addSignals, addBarriers } from './scene/streetscape.js';
 import { createCharacter } from './scene/character.js';
@@ -49,8 +52,8 @@ main().catch((err) => {
 });
 
 async function main() {
-  const [campus, guide, quests] = await Promise.all(
-    ['campus.json', 'guide.json', 'quests.json'].map((f) =>
+  const [campus, guide, quests, styles] = await Promise.all(
+    ['campus.json', 'guide.json', 'quests.json', 'styles.json'].map((f) =>
       fetch(new URL(`./data/${f}`, import.meta.url)).then((r) => {
         if (!r.ok) throw new Error(`無法載入 ${f}`);
         return r.json();
@@ -148,18 +151,33 @@ async function main() {
   const campusTrim = new THREE.MeshLambertMaterial({ color: 0xe9e2d6, side: THREE.DoubleSide });
   const cityTrim = new THREE.MeshLambertMaterial({ color: 0xa9a49b, side: THREE.DoubleSide });
   const brick = brickFacade();
+  const slateMat = new THREE.MeshLambertMaterial({ map: slateRoofTexture(), side: THREE.DoubleSide });
   const cityMats = cityFacades().map((map) => new THREE.MeshLambertMaterial({ map }));
+  // 依參考照片的校內立面樣式
+  const facadeTex = {
+    historicBrick: historicBrickFacade(), modernTile: modernTileFacade(), ribbon: ribbonFacade(), titanium: titaniumFacade(),
+    dorm: dormFacade(), hall: hallFacade(), cream: creamFacade(),
+  };
+  const historicTrim = new THREE.MeshLambertMaterial({ color: 0xefe8dc, side: THREE.DoubleSide });
+  const brickMat = new THREE.MeshLambertMaterial({ map: facadeTex.historicBrick });
 
   // 校外建築依立面樣式分三批合併，減少繪製次數；校內沒有代號的小建築也合併
   const cityBuilders = cityMats.map(() => new MassBuilder());
   const campusMisc = new MassBuilder();
+  const historicMisc = new MassBuilder();
+  // 古蹟群附近沒有代號的小建築（校門門柱、警衛室）也用古蹟紅磚
+  const adminPlace = places.find((p) => p.id === 'H101');
   for (const x of campus.buildings) {
     if (x.campus && x.ref) continue;
-    if (x.campus) addBuilding(campusMisc, x);
+    const c = x.poly[0];
+    const nearHistoric = adminPlace && Math.hypot(c[0] - adminPlace.center[0], c[1] - adminPlace.center[1]) < 90 && x.height < 15;
+    if (x.campus && nearHistoric) addBuilding(historicMisc, x, { crenel: true });
+    else if (x.campus) addBuilding(campusMisc, x);
     else addBuilding(cityBuilders[(parseInt(x.id.slice(1), 10) || 0) % cityBuilders.length], x);
   }
-  const otherMeshes = cityBuilders.map((bld, i) => new THREE.Mesh(bld.build(), [cityMats[i], roofMat, cityTrim]));
-  otherMeshes.push(new THREE.Mesh(campusMisc.build(), [new THREE.MeshLambertMaterial({ map: brick }), roofMat, campusTrim]));
+  const otherMeshes = cityBuilders.map((bld, i) => new THREE.Mesh(bld.build(), [cityMats[i], roofMat, cityTrim, slateMat]));
+  otherMeshes.push(new THREE.Mesh(campusMisc.build(), [new THREE.MeshLambertMaterial({ map: facadeTex.modernTile }), roofMat, campusTrim, slateMat]));
+  otherMeshes.push(new THREE.Mesh(historicMisc.build(), [brickMat, roofMat, historicTrim, slateMat]));
   for (const m of otherMeshes) {
     m.castShadow = m.receiveShadow = true;
     scene.add(m);
@@ -178,10 +196,12 @@ async function main() {
   const buildingById = new Map(campus.buildings.map((x) => [x.id, x]));
   const labels = new Map();
   for (const place of places) {
+    place.style = styleFor(place.id, styles);
     const builder = new MassBuilder();
-    for (const id of place.buildingIds) addBuilding(builder, buildingById.get(id));
-    const wallMat = new THREE.MeshLambertMaterial({ map: brick });
-    const mesh = new THREE.Mesh(builder.build(), [wallMat, roofMat, campusTrim]);
+    const historic = place.style.facade === 'historicBrick';
+    for (const id of place.buildingIds) addBuilding(builder, buildingById.get(id), { roof: place.style.roof, crenel: place.style.parapet === 'crenel' });
+    const wallMat = new THREE.MeshLambertMaterial({ map: facadeTex[place.style.facade] ?? brick });
+    const mesh = new THREE.Mesh(builder.build(), [wallMat, roofMat, historic ? historicTrim : campusTrim, slateMat]);
     place.wallMat = wallMat;
     mesh.castShadow = mesh.receiveShadow = true;
     mesh.userData.placeId = place.id;
@@ -235,6 +255,10 @@ async function main() {
     g.position.set(place.entrance.pos[0], 0, place.entrance.pos[1]);
     scene.add(g);
     doorMarkers.push(g);
+    // 入口門廊／雨遮與招牌、行政大樓塔樓
+    const lm = { brick: brickMat, trim: place.style.facade === 'historicBrick' ? historicTrim : campusTrim };
+    scene.add(buildEntrance(place, place.style, lm));
+    if (place.style.tower) scene.add(buildTower(place, place.style, lm));
   }
 
   // 室內狀態
@@ -535,7 +559,7 @@ async function main() {
 
   function enterPlace(place) {
     if (!place?.entrance || indoor) return;
-    const layout = buildInterior(interiorTypeFor(place));
+    const layout = buildInterior(place.style.interior.type ?? interiorTypeFor(place), { ...place.style.interior, seed: seedOf(place.id) });
     const built = buildInteriorScene(layout, state.highQuality);
     fade(() => {
       clearRoute();
@@ -552,6 +576,7 @@ async function main() {
         layout,
         scene: built.scene,
         exitMat: built.exitMat,
+        spinners: built.spinners,
         grid: createGrid(interiorBounds(layout), 0.25, interiorObstacles(layout)),
         armed: false,
       };
@@ -603,6 +628,7 @@ async function main() {
   function checkExit() {
     const d = Math.hypot(player.position.x - indoor.layout.exit[0], player.position.z - indoor.layout.exit[1]);
     indoor.exitMat.material.opacity = 0.4 + Math.sin(clock.elapsedTime * 4) * 0.15;
+    for (const s of indoor.spinners) s.rotation.y += 0.08;
     if (d > 1.5) indoor.armed = true;
     if (indoor.armed && d < 0.7) exitIndoor();
   }

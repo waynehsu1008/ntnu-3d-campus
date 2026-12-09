@@ -177,3 +177,160 @@ export function trackTexture() {
     for (let i = 0; i < 200; i++) g.fillRect(Math.random() * s, Math.random() * s, 1, 1);
   }, [3, 3]);
 }
+
+// ---------- 依參考照片做的各種立面 ----------
+
+/** 日治時期哥德式紅磚（古蹟群）：深紅磚、白色水平飾帶、白框尖拱窗 */
+export function historicBrickFacade() {
+  return canvasTexture(256, (g, s) => {
+    const r = rng(21);
+    g.fillStyle = '#8f3a28';
+    g.fillRect(0, 0, s, s);
+    for (let y = 0; y < s; y += 7) {
+      const off = (y / 7) % 2 ? 14 : 0;
+      for (let x = -28 + off; x < s; x += 28) {
+        const v = 120 + Math.floor(r() * 45);
+        g.fillStyle = `rgb(${v + 30},${Math.floor(v * 0.36)},${Math.floor(v * 0.26)})`;
+        g.fillRect(x + 1, y + 1, 26, 5);
+      }
+    }
+    // 白色水平飾帶（窗台線與樓板線）
+    g.fillStyle = '#efe8dc';
+    g.fillRect(0, s - 20, s, 20);
+    g.fillRect(0, 186, s, 8);
+    // 尖拱窗
+    const x0 = 78, w = 100, top = 40, bottom = 182;
+    g.fillStyle = '#f3eee6';
+    g.beginPath();
+    g.moveTo(x0 - 8, bottom + 4);
+    g.lineTo(x0 - 8, top + 40);
+    g.quadraticCurveTo(x0 - 8, top - 14, x0 + w / 2, top - 22);
+    g.quadraticCurveTo(x0 + w + 8, top - 14, x0 + w + 8, top + 40);
+    g.lineTo(x0 + w + 8, bottom + 4);
+    g.closePath();
+    g.fill();
+    const grad = g.createLinearGradient(x0, top, x0 + w, bottom);
+    grad.addColorStop(0, '#2f3d48');
+    grad.addColorStop(0.6, '#5f7686');
+    grad.addColorStop(1, '#2f3d48');
+    g.fillStyle = grad;
+    g.beginPath();
+    g.moveTo(x0, bottom);
+    g.lineTo(x0, top + 40);
+    g.quadraticCurveTo(x0, top - 4, x0 + w / 2, top - 10);
+    g.quadraticCurveTo(x0 + w, top - 4, x0 + w, top + 40);
+    g.lineTo(x0 + w, bottom);
+    g.closePath();
+    g.fill();
+    g.fillStyle = '#f3eee6';
+    g.fillRect(x0 + w / 2 - 3, top - 8, 6, bottom - top + 8);
+    for (const y of [top + 40, top + 90]) g.fillRect(x0, y, w, 5);
+  }, [BAY_WIDTH, FLOOR_HEIGHT]);
+}
+
+/** 現代紅褐色磁磚大樓：方格窗、深色窗框 */
+export function modernTileFacade() {
+  return canvasTexture(128, (g, s) => {
+    g.fillStyle = '#9a4f37';
+    g.fillRect(0, 0, s, s);
+    g.strokeStyle = 'rgba(0,0,0,0.12)';
+    for (let i = 0; i < s; i += 6) {
+      g.beginPath(); g.moveTo(0, i); g.lineTo(s, i); g.stroke();
+    }
+    g.fillStyle = '#d9d0c4';
+    g.fillRect(0, s - 10, s, 10);
+    drawWindow(g, 16, 22, 96, 76, { frame: '#3b3b3b', glass: ['#3c4a55', '#7d93a3'], mullions: 2 });
+  }, [BAY_WIDTH, FLOOR_HEIGHT]);
+}
+
+/** 白色清水混凝土＋水平帶狀窗（圖書館、綜合型大樓） */
+export function ribbonFacade() {
+  return canvasTexture(128, (g, s) => {
+    g.fillStyle = '#e6e3dc';
+    g.fillRect(0, 0, s, s);
+    const grad = g.createLinearGradient(0, 30, 0, 96);
+    grad.addColorStop(0, '#41566a');
+    grad.addColorStop(1, '#8aa4b8');
+    g.fillStyle = grad;
+    g.fillRect(0, 34, s, 58);
+    g.fillStyle = '#c9c5bc';
+    for (let x = 0; x < s; x += 32) g.fillRect(x, 34, 3, 58);
+    g.fillStyle = 'rgba(0,0,0,0.08)';
+    g.fillRect(0, 92, s, 4);
+  }, [BAY_WIDTH, FLOOR_HEIGHT]);
+}
+
+/** 鈦金屬板（美術館）：銀灰色金屬板、少量窄窗 */
+export function titaniumFacade() {
+  return canvasTexture(128, (g, s) => {
+    const r = rng(33);
+    for (let y = 0; y < s; y += 32) {
+      for (let x = 0; x < s; x += 64) {
+        const v = 150 + Math.floor(r() * 40);
+        const grad = g.createLinearGradient(x, y, x + 64, y + 32);
+        grad.addColorStop(0, `rgb(${v},${v + 4},${v + 10})`);
+        grad.addColorStop(1, `rgb(${v + 30},${v + 32},${v + 36})`);
+        g.fillStyle = grad;
+        g.fillRect(x + 1, y + 1, 62, 30);
+      }
+    }
+    g.fillStyle = '#2f3a44';
+    g.fillRect(88, 40, 10, 60);
+  }, [BAY_WIDTH, FLOOR_HEIGHT]);
+}
+
+/** 米色磁磚＋陽台（宿舍） */
+export function dormFacade() {
+  return canvasTexture(128, (g, s) => {
+    g.fillStyle = '#e3d6c1';
+    g.fillRect(0, 0, s, s);
+    drawWindow(g, 22, 24, 84, 62, { frame: '#8a7a66', glass: ['#3f4a52', '#738591'], mullions: 1 });
+    g.fillStyle = '#d0c2ab';
+    g.fillRect(10, 92, 108, 18); // 陽台欄杆
+    g.fillStyle = 'rgba(0,0,0,0.15)';
+    for (let x = 14; x < 118; x += 8) g.fillRect(x, 92, 2, 18);
+    g.fillStyle = '#7fa8d6'; // 晾的衣服
+    g.fillRect(30, 80, 10, 14);
+    g.fillStyle = '#e8b0a8';
+    g.fillRect(48, 80, 8, 12);
+  }, [BAY_WIDTH, FLOOR_HEIGHT]);
+}
+
+/** 灰色混凝土＋高窗（體育館、游泳館） */
+export function hallFacade() {
+  return canvasTexture(128, (g, s) => {
+    g.fillStyle = '#c9c6c0';
+    g.fillRect(0, 0, s, s);
+    g.fillStyle = 'rgba(0,0,0,0.07)';
+    for (let x = 0; x < s; x += 16) g.fillRect(x, 0, 1, s);
+    drawWindow(g, 12, 12, 104, 30, { frame: '#9a968e', glass: ['#46525c', '#8a9aa6'], mullions: 3 });
+  }, [BAY_WIDTH, FLOOR_HEIGHT]);
+}
+
+/** 奶油色粉刷（音樂、藝術系館） */
+export function creamFacade() {
+  return canvasTexture(128, (g, s) => {
+    g.fillStyle = '#efe3c8';
+    g.fillRect(0, 0, s, s);
+    g.fillStyle = '#d8c9a8';
+    g.fillRect(0, s - 10, s, 10);
+    drawWindow(g, 28, 24, 72, 70, { frame: '#ffffff', glass: ['#3f4a52', '#738591'], mullions: 1 });
+  }, [BAY_WIDTH, FLOOR_HEIGHT]);
+}
+
+/** 深灰色石板瓦斜屋頂 */
+export function slateRoofTexture() {
+  return canvasTexture(128, (g, s) => {
+    const r = rng(9);
+    g.fillStyle = '#4c5258';
+    g.fillRect(0, 0, s, s);
+    for (let y = 0; y < s; y += 10) {
+      const off = (y / 10) % 2 ? 8 : 0;
+      for (let x = -16 + off; x < s; x += 16) {
+        const v = 66 + Math.floor(r() * 22);
+        g.fillStyle = `rgb(${v},${v + 4},${v + 8})`;
+        g.fillRect(x + 1, y + 1, 14, 8);
+      }
+    }
+  }, [3, 3]);
+}

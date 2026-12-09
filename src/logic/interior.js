@@ -23,32 +23,123 @@ export function interiorTypeFor(place) {
  * @returns {{type, title, width, depth, height, floor, items, spawn:[number,number], exit:[number,number]}}
  * items: {kind, x, z, w, d, h, y?, solid}，x/z 為中心，w 沿 x、d 沿 z
  */
-export function buildInterior(type) {
+export function buildInterior(type, opts = {}) {
+  const { variant = 'rows', era = 'modern', seed = 0.5 } = opts;
   const make = LAYOUTS[type] ?? LAYOUTS.classroom;
-  const room = make();
+  const room = make({ variant, era, seed });
+  addDecor(room, { era, seed, type });
   const exit = [0, room.depth / 2 - 0.6];
-  return { type, title: INTERIOR_TITLES[type] ?? '室內', spawn: [0, room.depth / 2 - 2.2], exit, ...room };
+  const title = type === 'classroom' ? VARIANT_TITLES[variant] ?? INTERIOR_TITLES.classroom : INTERIOR_TITLES[type] ?? '室內';
+  return { type, variant, era, title: era === 'historic' ? `${title}・古蹟` : title, spawn: [0, room.depth / 2 - 2.2], exit, wallHue: seed, ...room };
+}
+
+export const CLASSROOM_VARIANTS = ['rows', 'groups', 'ushape', 'tiered', 'computer', 'lab', 'studio'];
+const VARIANT_TITLES = {
+  rows: '一般教室', groups: '分組討論教室', ushape: '研討室', tiered: '階梯演講廳', computer: '電腦教室', lab: '實驗工廠', studio: '美術工作室',
+};
+
+// 固定種子的亂數
+function rand(seed) {
+  let s = Math.floor(seed * 2 ** 31) || 1;
+  return () => {
+    s = (s * 1103515245 + 12345) & 0x7fffffff;
+    return s / 0x7fffffff;
+  };
+}
+
+/** 牆上與角落的小東西：佈告欄、時鐘、冷氣或吊扇、垃圾桶、置物櫃、盆栽 */
+function addDecor(room, { era, seed, type }) {
+  const r = rand(seed + 0.123);
+  const W = room.width, D = room.depth, items = room.items;
+  const backZ = D / 2 - 0.06;
+  // 後牆（出口那面）佈告欄，避開門口
+  items.push({ kind: 'bulletin', x: -W / 2 + 2.2, z: backZ, w: 2.4, d: 0.05, h: 1.2, y: 1.2, solid: false, seed: r() });
+  // 時鐘掛在前牆上方
+  items.push({ kind: 'clock', x: W / 2 - 1.5, z: -D / 2 + 0.06, w: 0.5, d: 0.05, h: 0.5, y: room.height - 0.8, solid: false });
+  if (era === 'historic') {
+    for (let x = -W / 2 + 3; x < W / 2 - 2; x += 5) items.push({ kind: 'fan', x, z: 0, w: 1.4, d: 1.4, h: 0.4, y: room.height - 0.5, solid: false });
+  } else {
+    items.push({ kind: 'ac', x: W / 2 - 0.2, z: -D / 4, w: 0.25, d: 1.0, h: 0.35, y: room.height - 0.7, solid: false });
+  }
+  if (!['pool', 'gym', 'auditorium'].includes(type)) {
+    items.push({ kind: 'bin', x: W / 2 - 0.5, z: D / 2 - 0.5, w: 0.35, d: 0.35, h: 0.6, solid: true });
+    if (r() > 0.3) items.push({ kind: 'plant', x: -W / 2 + 0.5, z: D / 2 - 0.6, w: 0.6, d: 0.6, h: 1.4, solid: true });
+  }
+  if (type === 'classroom' && era !== 'historic' && room.items.every((it) => !(it.x > W / 2 - 1.2 && Math.abs(it.z) < 2))) {
+    for (let i = 0; i < 4; i++) items.push({ kind: 'locker', x: W / 2 - 0.3, z: -1.5 + i * 0.75, w: 0.5, d: 0.7, h: 1.8, solid: true });
+  }
 }
 
 const box = (kind, x, z, w, d, h, extra = {}) => ({ kind, x, z, w, d, h, solid: true, ...extra });
 const deco = (kind, x, z, w, d, h, extra = {}) => ({ kind, x, z, w, d, h, solid: false, ...extra });
 
 const LAYOUTS = {
-  classroom() {
-    const width = 12, depth = 14, items = [];
-    items.push(deco('blackboard', 0, -depth / 2 + 0.06, 6, 0.1, 1.3, { y: 1.1 }));
-    items.push(box('podium', 0, -depth / 2 + 1.6, 1.4, 0.7, 1.1));
-    items.push(box('teacherDesk', 3.2, -depth / 2 + 1.6, 1.8, 0.8, 0.78));
-    for (let r = 0; r < 5; r++) {
-      for (let c = 0; c < 6; c++) {
-        const x = -4.5 + c * 1.8;
-        const z = -2.6 + r * 1.7;
-        items.push(box('desk', x, z, 1.1, 0.6, 0.75));
+  classroom({ variant, era }) {
+    const historic = era === 'historic';
+    let width = 12, depth = 14;
+    if (variant === 'tiered') { width = 16; depth = 16; }
+    if (variant === 'lab') { width = 16; depth = 14; }
+    const items = [];
+    const front = -depth / 2;
+    const board = historic ? 'blackboard' : 'whiteboard';
+    if (variant !== 'lab') items.push(deco(board, 0, front + 0.06, 6, 0.1, 1.3, { y: 1.1 }));
+    if (!historic && variant !== 'lab') items.push(deco('screen', -width / 2 + 2.2, front + 0.1, 2.4, 0.05, 1.6, { y: 1.3 }));
+    if (!['lab', 'studio'].includes(variant)) {
+      items.push(box('podium', 0, front + 1.6, 1.4, 0.7, 1.1));
+      items.push(box('teacherDesk', 3.2, front + 1.6, 1.8, 0.8, 0.78));
+    }
+    if (variant === 'rows') {
+      for (let r = 0; r < 5; r++) for (let c = 0; c < 6; c++) {
+        const x = -4.5 + c * 1.8, z = -2.6 + r * 1.7;
+        items.push(box(historic ? 'oldDesk' : 'desk', x, z, 1.1, 0.6, 0.75));
         items.push(deco('chair', x, z + 0.55, 0.45, 0.45, 0.85));
       }
+    } else if (variant === 'groups') {
+      for (const [x, z] of [[-3.2, -2], [0, -2], [3.2, -2], [-3.2, 1.6], [3.2, 1.6]]) {
+        items.push(box('roundTable', x, z, 1.5, 1.5, 0.75));
+        for (let i = 0; i < 4; i++) {
+          const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+          items.push(deco('chair', x + Math.cos(a) * 1.05, z + Math.sin(a) * 1.05, 0.45, 0.45, 0.85, { rot: -a + Math.PI / 2 }));
+        }
+      }
+    } else if (variant === 'ushape') {
+      items.push(box('desk', -3.6, -0.5, 0.7, 5.6, 0.75));
+      items.push(box('desk', 3.6, -0.5, 0.7, 5.6, 0.75));
+      items.push(box('desk', 0, 2.4, 6.6, 0.7, 0.75));
+      for (let i = 0; i < 6; i++) {
+        items.push(deco('chair', -4.3, -2.8 + i * 0.95, 0.45, 0.45, 0.85, { rot: -Math.PI / 2 }));
+        items.push(deco('chair', 4.3, -2.8 + i * 0.95, 0.45, 0.45, 0.85, { rot: Math.PI / 2 }));
+      }
+      for (let i = 0; i < 6; i++) items.push(deco('chair', -2.6 + i * 1.05, 3.1, 0.45, 0.45, 0.85));
+    } else if (variant === 'tiered') {
+      // 階梯：越後面越高，右側留走道
+      for (let r = 0; r < 5; r++) {
+        const z = -3.4 + r * 1.5, y = r * 0.3;
+        items.push(box('tier', -1.2, z, 11.6, 1.5, y + 0.02));
+        items.push(deco('longDesk', -1.2, z - 0.3, 11, 0.45, 0.75, { y }));
+        for (let c = 0; c < 10; c++) items.push(deco('chair', -6.2 + c * 1.1, z + 0.3, 0.45, 0.45, 0.85, { y }));
+      }
+    } else if (variant === 'computer') {
+      for (let r = 0; r < 4; r++) for (const x of [-3.3, 3.3]) {
+        const z = -2.6 + r * 2;
+        items.push(box('pcDesk', x, z, 4, 0.7, 0.75));
+        for (let c = 0; c < 3; c++) items.push(deco('chair', x - 1.3 + c * 1.3, z + 0.6, 0.45, 0.45, 0.85));
+      }
+    } else if (variant === 'lab') {
+      for (const [x, z] of [[-4, -3], [4, -3], [-4, 1.5], [4, 1.5]]) items.push(box('workbench', x, z, 3.6, 1.4, 0.9));
+      items.push(box('machine', -6, -5.8, 2.6, 1.6, 1.8));
+      items.push(box('machine', 6, -5.8, 2.6, 1.6, 1.8));
+      items.push(box('toolWall', 0, front + 0.3, 5, 0.4, 2.2));
+    } else if (variant === 'studio') {
+      items.push(box('readingTable', 0, -1.2, 4, 1.6, 0.8));
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2;
+        items.push(deco('easel', Math.cos(a) * 3.8, -1.2 + Math.sin(a) * 3.2, 0.7, 0.6, 1.7, { rot: -a - Math.PI / 2 }));
+      }
+      items.push(box('pedestal', 0, front + 1.4, 0.8, 0.8, 1.0));
     }
-    items.push(deco('screen', -3.8, -depth / 2 + 0.1, 2.4, 0.05, 1.6, { y: 1.3 }));
-    return { width, depth, height: 3.4, floor: 'wood', items, windows: 'left' };
+    const floor = historic ? 'wood' : variant === 'lab' ? 'concrete' : variant === 'computer' ? 'carpet' : 'tile';
+    return { width, depth, height: historic ? 4.2 : 3.4, floor, items, windows: 'left' };
   },
   library() {
     const width = 18, depth = 18, items = [];

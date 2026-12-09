@@ -2,13 +2,13 @@
 import * as THREE from 'three';
 import { pointInPolygon, polygonArea } from '../logic/geometry.js';
 
-export const SLOT = { WALL: 0, ROOF: 1, TRIM: 2 };
+export const SLOT = { WALL: 0, ROOF: 1, TRIM: 2, PITCH: 3 };
 const PARAPET = 0.9;
 const PITCHED = new Set(['gabled', 'hipped', 'pyramidal', 'quadruple_saltbox', 'round', 'dome']);
 
 /** 累積多個量體的頂點，最後輸出一個帶 groups 的 BufferGeometry */
 export class MassBuilder {
-  constructor(slots = 3) {
+  constructor(slots = 4) {
     this.slots = Array.from({ length: slots }, () => ({ pos: [], nor: [], uv: [] }));
   }
 
@@ -20,12 +20,111 @@ export class MassBuilder {
   }
 
   /** 一段直立的稜柱：外牆 + 屋頂 + 女兒牆 */
-  prism(poly, y0, y1, { roof = 'flat', wallSlot = SLOT.WALL, parapet = true } = {}) {
+  prism(poly, y0, y1, { roof = 'flat', wallSlot = SLOT.WALL, parapet = true, crenel = false } = {}) {
     if (poly.length < 3 || y1 - y0 < 0.5) return;
     this.walls(poly, y0, y1, wallSlot, true);
-    if (PITCHED.has(roof) && this.pitchedRoof(poly, y1)) return;
+    // 灰色石板斜屋頂：接近長方形用四坡頂／山形頂，其他形狀用沿外牆內縮的斜面
+    if (roof === 'hipSlate' || roof === 'gableSlate') {
+      if (this.pitchedRoof(poly, y1, roof === 'gableSlate')) return;
+      if (this.mansardRoof(poly, y1)) return;
+    } else if (PITCHED.has(roof) && this.pitchedRoof(poly, y1)) return;
     this.cap(poly, y1);
-    if (parapet && y1 - y0 > 5) this.walls(poly, y1, y1 + PARAPET, SLOT.TRIM, false, true);
+    if (crenel) this.crenellate(poly, y1);
+    else if (parapet && y1 - y0 > 5) this.walls(poly, y1, y1 + PARAPET, SLOT.TRIM, false, true);
+  }
+
+  /** 城垛女兒牆：一段一段的磚垛，頂端白色壓頂 */
+  crenellate(poly, y) {
+    this.walls(poly, y, y + 0.6, SLOT.WALL, true, true);
+    const n = poly.length;
+    for (let i = 0; i < n; i++) {
+      const a = poly[i];
+      const b = poly[(i + 1) % n];
+      const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      const ux = (b[0] - a[0]) / len;
+      const uz = (b[1] - a[1]) / len;
+      for (let d = 0.6; d < len - 0.6; d += 2) {
+        const cx = a[0] + ux * d;
+        const cz = a[1] + uz * d;
+        const hw = 0.45;
+        const ht = 0.25;
+        const rect = [
+          [cx - ux * hw - uz * ht, cz - uz * hw + ux * ht],
+          [cx + ux * hw - uz * ht, cz + uz * hw + ux * ht],
+          [cx + ux * hw + uz * ht, cz + uz * hw - ux * ht],
+          [cx - ux * hw + uz * ht, cz - uz * hw - ux * ht],
+        ];
+        this.walls(rect, y + 0.6, y + 1.3, SLOT.WALL, true);
+        this.cap(rect, y + 1.3, SLOT.TRIM);
+      }
+    }
+  }
+
+  /** 任意形狀的斜屋頂：外牆往內縮一段距離、升高，內縮後的多邊形封頂 */
+  mansardRoof(poly, y) {
+    const area = Math.abs(polygonArea(poly));
+    let perim = 0;
+    for (let i = 0; i < poly.length; i++) {
+      const a = poly[i];
+      const b = poly[(i + 1) % poly.length];
+      perim += Math.hypot(b[0] - a[0], b[1] - a[1]);
+    }
+    const inset = Math.min(6, (0.42 * 2 * area) / perim);
+    if (inset < 1) return false;
+    const h = Math.min(inset * 0.75, 4.5);
+    const n = poly.length;
+    const inward = [];
+    for (let i = 0; i < n; i++) {
+      const a = poly[i];
+      const b = poly[(i + 1) % n];
+      const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+      let nx = -(b[1] - a[1]) / len;
+      let nz = (b[0] - a[0]) / len;
+      if (!pointInPolygon([(a[0] + b[0]) / 2 + nx * 0.05, (a[1] + b[1]) / 2 + nz * 0.05], poly)) {
+        nx = -nx;
+        nz = -nz;
+      }
+      inward.push([nx, nz]);
+    }
+    const inner = poly.map((p, i) => {
+      const n1 = inward[(i - 1 + n) % n];
+      const n2 = inward[i];
+      let bx = n1[0] + n2[0];
+      let bz = n1[1] + n2[1];
+      const bl = Math.hypot(bx, bz) || 1;
+      bx /= bl;
+      bz /= bl;
+      const cos = Math.max(0.35, bx * n1[0] + bz * n1[1]);
+      return [p[0] + (bx * inset) / cos, p[1] + (bz * inset) / cos];
+    });
+    const innerArea = polygonArea(inner);
+    if (Math.sign(innerArea) !== Math.sign(polygonArea(poly)) || Math.abs(innerArea) < area * 0.03) return false;
+    if (!inner.every((p) => pointInPolygon(p, poly))) return false;
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      const A = [poly[i][0], y, poly[i][1]];
+      const B = [poly[j][0], y, poly[j][1]];
+      const C = [inner[j][0], y + h, inner[j][1]];
+      const D = [inner[i][0], y + h, inner[i][1]];
+      this.slope(A, B, C);
+      this.slope(A, C, D);
+    }
+    this.cap(inner, y + h, SLOT.PITCH);
+    this.cap(poly, y); // 屋簷底封起來
+    return true;
+  }
+
+  /** 斜面三角形：法線朝上，貼圖座標用世界座標 */
+  slope(a, b, c) {
+    const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+    const v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+    let n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+    if (n[1] < 0) {
+      [b, c] = [c, b];
+      n = n.map((x) => -x);
+    }
+    const len = Math.hypot(...n) || 1;
+    this.tri(SLOT.PITCH, a, b, c, n.map((x) => x / len), [a[0], a[2] + a[1], b[0], b[2] + b[1], c[0], c[2] + c[1]]);
   }
 
   walls(poly, y0, y1, slot, uvByHeight, bothSides = false) {
@@ -70,7 +169,7 @@ export class MassBuilder {
     }
   }
 
-  cap(poly, y) {
+  cap(poly, y, slot = SLOT.ROOF) {
     const contour = poly.map(([x, z]) => new THREE.Vector2(x, z));
     let tris;
     try {
@@ -85,17 +184,17 @@ export class MassBuilder {
       // 讓三角形正面朝上：(b-a)×(c-a) 的 y 分量要為正
       const cy = (b[1] - a[1]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[1] - a[1]);
       if (cy < 0) [a, b] = [b, a];
-      this.tri(SLOT.ROOF, [a[0], y, a[1]], [b[0], y, b[1]], [c[0], y, c[1]], [0, 1, 0], [a[0], a[1], b[0], b[1], c[0], c[1]]);
+      this.tri(slot, [a[0], y, a[1]], [b[0], y, b[1]], [c[0], y, c[1]], [0, 1, 0], [a[0], a[1], b[0], b[1], c[0], c[1]]);
     }
   }
 
   /** 接近長方形的量體才做斜屋頂（四坡頂），回傳是否成功 */
-  pitchedRoof(poly, y) {
+  pitchedRoof(poly, y, gable = false) {
     const rect = orientedRect(poly);
     if (!rect || rect.fill < 0.8) return false;
     const { c, ax, aw, L, W } = rect;
     const h = Math.min(W * 0.35, 6);
-    const inset = Math.min(L * 0.3, W * 0.5);
+    const inset = gable ? -0.4 : Math.min(L * 0.3, W * 0.5);
     const P = (u, w, yy) => [c[0] + ax[0] * u + aw[0] * w, yy, c[1] + ax[1] * u + aw[1] * w];
     const e = 0.4; // 屋簷外伸
     const c1 = P(-L / 2 - e, -W / 2 - e, y);
@@ -104,17 +203,7 @@ export class MassBuilder {
     const c4 = P(-L / 2 - e, W / 2 + e, y);
     const r1 = P(-L / 2 + inset, 0, y + h);
     const r2 = P(L / 2 - inset, 0, y + h);
-    const face = (a, b, cc) => {
-      const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
-      const v = [cc[0] - a[0], cc[1] - a[1], cc[2] - a[2]];
-      let n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
-      if (n[1] < 0) {
-        [b, cc] = [cc, b];
-        n = n.map((x) => -x);
-      }
-      const len = Math.hypot(...n) || 1;
-      this.tri(SLOT.TRIM, a, b, cc, n.map((x) => x / len), [0, 0, 1, 0, 1, 1]);
-    };
+    const face = (a, b, cc) => this.slope(a, b, cc);
     face(c1, c2, r2); face(c1, r2, r1);
     face(c3, c4, r1); face(c3, r1, r2);
     face(c2, c3, r2);
@@ -150,10 +239,16 @@ export class MassBuilder {
 
 /** 加入一棟建築：有分段就畫分段，否則畫外框 */
 export function addBuilding(builder, building, opts = {}) {
-  if (building.parts?.length) {
-    for (const part of building.parts) builder.prism(part.poly, part.minH, part.height, { ...opts, roof: part.roof });
-  } else {
-    builder.prism(building.poly, 0, building.height, { ...opts, roof: building.roof });
+  // opts.roof 有指定時（例如古蹟的石板屋頂）覆蓋 OSM 標記；只套用在最高的分段
+  const parts = building.parts?.length ? building.parts : [{ poly: building.poly, minH: 0, height: building.height, roof: building.roof }];
+  const top = Math.max(...parts.map((p) => p.height));
+  for (const part of parts) {
+    const isTop = part.height >= top - 0.01;
+    builder.prism(part.poly, part.minH, part.height, {
+      ...opts,
+      roof: opts.roof && opts.roof !== 'flat' && (isTop || parts.length < 4) ? opts.roof : part.roof,
+      crenel: opts.crenel && isTop,
+    });
   }
 }
 

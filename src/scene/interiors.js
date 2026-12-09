@@ -248,6 +248,94 @@ function furniture(it) {
     case 'startBlock':
       add(boxMesh(w, h, d, mat(0xf2f2ee), 0, h / 2, 0));
       break;
+    case 'whiteboard':
+      add(boxMesh(w + 0.1, h + 0.1, 0.05, mat(0xb9bec4), 0, 0, -0.01));
+      add(boxMesh(w, h, 0.06, mat(0xfbfbf8), 0, 0, 0));
+      add(boxMesh(w * 0.4, 0.02, 0.07, mat(0x2f6db5), -w * 0.2, 0.3, 0), boxMesh(w * 0.25, 0.02, 0.07, mat(0xb5543c), w * 0.15, 0.1, 0));
+      add(boxMesh(w * 0.6, 0.05, 0.12, mat(0x9aa0a6), 0, -h / 2 - 0.05, 0.05));
+      break;
+    case 'oldDesk':
+      // 木頭書桌（古蹟教室）：桌面加抽屜
+      add(boxMesh(w, 0.06, d, mat(0x7a5236), 0, h, 0));
+      add(boxMesh(w * 0.9, 0.18, d * 0.85, mat(0x6a4630), 0, h - 0.12, 0));
+      for (const [sx, sz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) add(boxMesh(0.07, h, 0.07, mat(0x5a3a26), sx * (w / 2 - 0.06), h / 2, sz * (d / 2 - 0.06)));
+      break;
+    case 'roundTable': {
+      const top = new THREE.Mesh(new THREE.CylinderGeometry(w / 2, w / 2, 0.05, 24), mat(0xe9e2d6));
+      top.position.y = h;
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.25, h, 10), mat(0x55585e));
+      leg.position.y = h / 2;
+      add(top, leg);
+      break;
+    }
+    case 'longDesk':
+      add(boxMesh(w, 0.05, d, mat(0xc9a172), 0, h, 0), boxMesh(w, h, 0.05, mat(0x9a7b5a), 0, h / 2, -d / 2));
+      break;
+    case 'tier':
+      add(boxMesh(w, h, d, mat(0x8a7a6a), 0, h / 2, 0));
+      break;
+    case 'pcDesk':
+      add(boxMesh(w, 0.05, d, mat(0xe9e2d6), 0, h, 0), boxMesh(w, h, 0.05, mat(0xb9b6b0), 0, h / 2, -d / 2 + 0.03));
+      for (let x = -w / 2 + 0.7; x < w / 2; x += 1.3) {
+        add(boxMesh(0.55, 0.36, 0.04, mat(0x1b1d21), x, h + 0.32, -0.12));
+        add(boxMesh(0.5, 0.3, 0.01, new THREE.MeshBasicMaterial({ color: 0x3f7fbf }), x, h + 0.32, -0.095));
+        add(boxMesh(0.45, 0.02, 0.15, mat(0x2b2d31), x, h + 0.03, 0.12));
+      }
+      break;
+    case 'workbench':
+      add(boxMesh(w, 0.08, d, mat(0x6e7378), 0, h, 0), boxMesh(w * 0.95, 0.5, d * 0.9, mat(0x3f6f9e), 0, 0.3, 0));
+      add(boxMesh(0.4, 0.3, 0.3, mat(0xe8b923), -w / 4, h + 0.19, 0), boxMesh(0.25, 0.25, 0.25, mat(0xb5543c), w / 4, h + 0.17, 0.2));
+      break;
+    case 'machine':
+      add(boxMesh(w, h * 0.6, d, mat(0x5b7a5a), 0, h * 0.3, 0), boxMesh(w * 0.4, h * 0.4, d * 0.5, mat(0x4a5a48), w * 0.2, h * 0.8, 0));
+      add(boxMesh(0.3, 0.3, 0.05, new THREE.MeshBasicMaterial({ color: 0xff5544 }), -w * 0.3, h * 0.5, d / 2 + 0.02));
+      break;
+    case 'toolWall':
+      add(boxMesh(w, h, 0.05, mat(0xc9b28a), 0, h / 2 + 0.3, -d / 2));
+      for (let i = 0; i < 9; i++) add(boxMesh(0.08, 0.4 + (i % 3) * 0.15, 0.05, mat(i % 2 ? 0x6b7078 : 0xb5543c), -w / 2 + 0.4 + i * 0.5, 1.4, -d / 2 + 0.05));
+      break;
+    case 'easel':
+      add(boxMesh(0.05, h, 0.05, mat(0x9a7b5a), -0.25, h / 2, 0), boxMesh(0.05, h, 0.05, mat(0x9a7b5a), 0.25, h / 2, 0), boxMesh(0.05, h, 0.05, mat(0x9a7b5a), 0, h / 2, -0.3));
+      add(new THREE.Mesh(new THREE.PlaneGeometry(0.6, 0.45), new THREE.MeshLambertMaterial({ map: painting(Math.round((it.x + 7) * 3)), side: THREE.DoubleSide })));
+      g.children.at(-1).position.set(0, h * 0.7, 0.05);
+      break;
+    case 'bulletin': {
+      add(boxMesh(w, h, 0.04, mat(0xb88a5a), 0, 0, 0));
+      const cols = [0xfff2a8, 0xa8d8ff, 0xffc2c2, 0xc8f0c0, 0xffffff];
+      for (let i = 0; i < 6; i++) {
+        const s = (it.seed ?? 0.5) * 10 + i;
+        add(boxMesh(0.3 + (s % 2) * 0.1, 0.35, 0.01, mat(cols[Math.floor(s) % cols.length]), -w / 2 + 0.35 + i * 0.36, ((s * 7) % 5) * 0.08 - 0.15, -0.03));
+      }
+      break;
+    }
+    case 'clock': {
+      const face = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.25, 0.05, 24), mat(0xffffff));
+      face.rotation.x = Math.PI / 2;
+      add(face, boxMesh(0.02, 0.18, 0.01, mat(0x111111), 0, 0.06, 0.03), boxMesh(0.13, 0.02, 0.01, mat(0x111111), 0.05, 0, 0.03));
+      break;
+    }
+    case 'fan': {
+      add(boxMesh(0.05, 0.4, 0.05, mat(0x333333), 0, 0.2, 0));
+      for (let i = 0; i < 3; i++) {
+        const blade = boxMesh(0.7, 0.02, 0.14, mat(0x6e4b31), 0.35, 0, 0);
+        const pivot = new THREE.Group();
+        pivot.rotation.y = (i / 3) * Math.PI * 2;
+        pivot.add(blade);
+        add(pivot);
+      }
+      g.userData.spin = true;
+      break;
+    }
+    case 'ac':
+      add(boxMesh(w, h, d, mat(0xf2f2ee), 0, 0, 0), boxMesh(0.02, 0.05, d * 0.9, mat(0x9aa0a6), -w / 2, -h / 3, 0));
+      break;
+    case 'bin':
+      add(new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.15, h, 12), mat(0x3f7fbf)));
+      g.children[0].position.y = h / 2;
+      break;
+    case 'locker':
+      add(boxMesh(w, h, d, mat(0x8a96a3), 0, h / 2, 0), boxMesh(0.02, h * 0.9, d * 0.9, mat(0x6e7378), -w / 2, h / 2, 0));
+      break;
     default:
       add(boxMesh(w, h, d, mat(0xcccccc), 0, h / 2, 0));
   }
@@ -269,7 +357,8 @@ export function buildInteriorScene(layout, highQuality) {
   scene.add(key);
 
   // 地板
-  const floorTex = (FLOORS[layout.floor] ?? FLOORS.tile)();
+  const historic = layout.era === 'historic';
+  const floorTex = (FLOORS[historic ? 'wood' : layout.floor] ?? FLOORS.tile)();
   floorTex.wrapS = floorTex.wrapT = THREE.RepeatWrapping;
   floorTex.repeat.set(W / 4, D / 4);
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(W, D), new THREE.MeshLambertMaterial({ map: floorTex }));
@@ -278,7 +367,10 @@ export function buildInteriorScene(layout, highQuality) {
   scene.add(floor);
 
   // 牆面（只朝內）：牆壁 + 踢腳板；有窗的牆加窗戶
-  const wallMat = new THREE.MeshLambertMaterial({ color: 0xf1ece3 });
+  // 古蹟：米白牆＋深色木護牆板；現代：依建築種子挑一個淡色牆面
+  const pastel = [0xf1ece3, 0xe6eef2, 0xf3ead8, 0xe9f0e4, 0xf0e4e4, 0xe8e4f0];
+  const wallMat = new THREE.MeshLambertMaterial({ color: historic ? 0xf2ead8 : pastel[Math.floor((layout.wallHue ?? 0) * pastel.length) % pastel.length] });
+  const wainscot = mat(0x6a4630);
   const base = mat(0x8a7a6a);
   const glass = new THREE.MeshLambertMaterial({ color: 0xbfe3f5, emissive: 0x6a8fa5 });
   const wall = (w, x, z, rotY, windows) => {
@@ -287,16 +379,18 @@ export function buildInteriorScene(layout, highQuality) {
     m.rotation.y = rotY;
     m.receiveShadow = true;
     scene.add(m);
-    const b = new THREE.Mesh(new THREE.PlaneGeometry(w, 0.15), base);
-    b.position.set(x, 0.075, z);
+    const bh = historic ? 1.2 : 0.15;
+    const b = new THREE.Mesh(new THREE.PlaneGeometry(w, bh), historic ? wainscot : base);
+    b.position.set(x, bh / 2, z);
     b.rotation.y = rotY;
     b.translateZ(0.01);
     scene.add(b);
     if (windows) {
       const n = Math.max(1, Math.floor(w / 3));
       for (let i = 0; i < n; i++) {
-        const win = new THREE.Mesh(new THREE.PlaneGeometry(1.6, windows === 'high' ? 1.2 : 1.5), glass);
-        win.position.set(x, windows === 'high' ? H - 1.5 : 1.7, z);
+        const tall = historic && windows !== 'high';
+        const win = new THREE.Mesh(new THREE.PlaneGeometry(tall ? 1.3 : 1.6, windows === 'high' ? 1.2 : tall ? 2.4 : 1.5), glass);
+        win.position.set(x, windows === 'high' ? H - 1.5 : tall ? 2.4 : 1.7, z);
         win.rotation.y = rotY;
         win.translateX(-w / 2 + (i + 0.5) * (w / n));
         win.translateZ(0.02);
@@ -347,5 +441,7 @@ export function buildInteriorScene(layout, highQuality) {
     if (it.rot) f.rotation.y = it.rot;
     scene.add(f);
   }
-  return { scene, exitMat: mat2 };
+  const spinners = [];
+  scene.traverse((o) => o.userData.spin && spinners.push(o));
+  return { scene, exitMat: mat2, spinners };
 }
