@@ -25,6 +25,8 @@ export class MassBuilder {
   /** 一段直立的稜柱：外牆 + 屋頂 + 女兒牆 */
   prism(poly, y0, y1, { roof = 'flat', wallSlot = SLOT.WALL, parapet = true, crenel = false, shop = false } = {}) {
     if (poly.length < 3 || y1 - y0 < 0.5) return;
+    // 懸空的分段（騎樓上方、空橋）把底面封起來
+    if (y0 > 0.5) this.cap(poly, y0, SLOT.ROOF, true);
     // 街邊建築一樓是店面（台北常見的騎樓店家）
     if (shop && y0 === 0 && y1 > 5) {
       this.walls(poly, 0, 3.6, SLOT.SHOP, true);
@@ -71,6 +73,12 @@ export class MassBuilder {
 
   /** 任意形狀的斜屋頂：外牆往內縮一段距離、升高，內縮後的多邊形封頂 */
   mansardRoof(poly, y) {
+    // 凹多邊形（L、U 形）內縮斜面會跨到中庭上方，改用石板平頂＋白色壓頂
+    if (!isConvex(poly)) {
+      this.cap(poly, y, SLOT.PITCH);
+      this.walls(poly, y, y + 0.5, SLOT.TRIM, false, true);
+      return true;
+    }
     const area = Math.abs(polygonArea(poly));
     let perim = 0;
     for (let i = 0; i < poly.length; i++) {
@@ -178,7 +186,7 @@ export class MassBuilder {
     }
   }
 
-  cap(poly, y, slot = SLOT.ROOF) {
+  cap(poly, y, slot = SLOT.ROOF, down = false) {
     const contour = poly.map(([x, z]) => new THREE.Vector2(x, z));
     let tris;
     try {
@@ -192,8 +200,8 @@ export class MassBuilder {
       const c = poly[k];
       // 讓三角形正面朝上：(b-a)×(c-a) 的 y 分量要為正
       const cy = (b[1] - a[1]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[1] - a[1]);
-      if (cy < 0) [a, b] = [b, a];
-      this.tri(slot, [a[0], y, a[1]], [b[0], y, b[1]], [c[0], y, c[1]], [0, 1, 0], [a[0], a[1], b[0], b[1], c[0], c[1]]);
+      if (cy < 0 !== down) [a, b] = [b, a];
+      this.tri(slot, [a[0], y, a[1]], [b[0], y, b[1]], [c[0], y, c[1]], [0, down ? -1 : 1, 0], [a[0], a[1], b[0], b[1], c[0], c[1]]);
     }
   }
 
@@ -292,4 +300,19 @@ function orientedRect(poly) {
   const fill = Math.abs(polygonArea(poly)) / (L * W || 1);
   if (W > L) return { c, ax: aw, aw: [-ax[0], -ax[1]], L: W, W: L, fill };
   return { c, ax, aw, L, W, fill };
+}
+
+/** 是否為凸多邊形（所有轉角同方向） */
+function isConvex(poly) {
+  let sign = 0;
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i];
+    const b = poly[(i + 1) % poly.length];
+    const c = poly[(i + 2) % poly.length];
+    const cross = (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]);
+    if (Math.abs(cross) < 1e-6) continue;
+    if (!sign) sign = Math.sign(cross);
+    else if (Math.sign(cross) !== sign) return false;
+  }
+  return true;
 }

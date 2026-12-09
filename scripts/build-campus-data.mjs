@@ -211,6 +211,8 @@ for (const road of ways.values()) {
 const crossings = [];
 const lamps = [];
 const signals = [];
+const busStops = [];
+const bikeStations = [];
 for (const n of nodes.values()) {
   const t = n.tags;
   if (!t) continue;
@@ -218,6 +220,9 @@ for (const n of nodes.values()) {
   if (t.natural === 'tree') trees.push(p);
   else if (t.highway === 'street_lamp') lamps.push(p);
   else if (t.highway === 'traffic_signals') signals.push(p);
+  else if (t.highway === 'bus_stop' || (t.public_transport === 'platform' && t.bus === 'yes')) {
+    if (!busStops.some((q) => Math.hypot(q.p[0] - p[0], q.p[1] - p[1]) < 8)) busStops.push({ p, name: t.name ?? '公車站' });
+  } else if (t.amenity === 'bicycle_rental') bikeStations.push({ p, name: (t.name ?? 'YouBike').replace(/^YouBike2.0_/, '') });
   else if (t.highway === 'crossing' && nodeWays.has(n.id)) {
     const { road, i } = nodeWays.get(n.id)[0];
     const a = nodes.get(road.nodes[Math.max(0, i - 1)]);
@@ -298,8 +303,10 @@ const data = {
   lamps,
   signals,
   barriers,
+  busStops,
+  bikeStations,
 };
 fs.writeFileSync(output, JSON.stringify(data));
 console.log(
-  `建築 ${buildings.length}（校內 ${buildings.filter((x) => x.campus).length}，有分段 ${buildings.filter((x) => x.parts).length}）、分段 ${parts.length}、區域 ${areas.length}、道路 ${roads.length}、樹 ${trees.length}、斑馬線 ${crossings.length}、路燈 ${lamps.length}、紅綠燈 ${signals.length}、圍牆 ${barriers.length} → ${output}`,
+  `建築 ${buildings.length}（校內 ${buildings.filter((x) => x.campus).length}，有分段 ${buildings.filter((x) => x.parts).length}）、分段 ${parts.length}、區域 ${areas.length}、道路 ${roads.length}、樹 ${trees.length}、斑馬線 ${crossings.length}、路燈 ${lamps.length}、紅綠燈 ${signals.length}、公車站 ${busStops.length}、YouBike ${bikeStations.length}、圍牆 ${barriers.length} → ${output}`,
 );

@@ -68,16 +68,36 @@ function footRing() {
   return ring;
 }
 
+/** 路人：隨機衣著配色的同一套角色 */
+const NPC_SHIRTS = [0xf4f4f2, 0x2f3540, 0xc0392b, 0x2f8f5b, 0xe8b923, 0x8e44ad, 0x6d8798, 0xe0a0b0];
+const NPC_JACKETS = [0x2f5fa3, 0x1f2328, 0x9a6b43, 0x6b7078, 0xc9a98a, 0x3f7a3a, 0xb5543c, 0xf4f4f2];
+const NPC_PANTS = [0x2f3540, 0x1d1f24, 0x3c4f6e, 0x7a6a58, 0xd9d0c4];
+const NPC_HAIR = [0x2b211c, 0x1a1512, 0x4a3326, 0x6b4a2e];
+export function createNpc(seed) {
+  const pick = (arr, k) => arr[Math.floor(((seed * 9301 + k * 49297) % 233280) / 233280 * arr.length) % arr.length];
+  return proceduralStudent({
+    shirt: pick(NPC_SHIRTS, 1), vest: pick(NPC_JACKETS, 2), pants: pick(NPC_PANTS, 3), hair: pick(NPC_HAIR, 4),
+    bag: (seed * 7) % 3 < 1 ? null : pick([0xb5543c, 0x2f6db5, 0x1f2328, 0xe8b923], 5),
+    skin: pick([0xf1c7a1, 0xe8b88f, 0xd9a07a], 6),
+    npc: true,
+  });
+}
+
 /** 程式組成的學生：關節分開，可以擺動手腳 */
-function proceduralStudent() {
-  const mat = (color) => new THREE.MeshLambertMaterial({ color });
-  const skin = mat(0xf1c7a1);
-  const shirt = mat(0xf4f4f2);
-  const vest = mat(0x2f5fa3);
-  const pants = mat(0x2f3540);
+function proceduralStudent(palette = {}) {
+  const mats = new Map();
+  const mat = (color) => {
+    if (!mats.has(color)) mats.set(color, new THREE.MeshLambertMaterial({ color }));
+    return mats.get(color);
+  };
+  const skin = mat(palette.skin ?? 0xf1c7a1);
+  const shirt = mat(palette.shirt ?? 0xf4f4f2);
+  const vest = mat(palette.vest ?? 0x2f5fa3);
+  const pants = mat(palette.pants ?? 0x2f3540);
   const shoe = mat(0x1d1f24);
-  const hair = mat(0x2b211c);
-  const bagMat = mat(0xb5543c);
+  const hair = mat(palette.hair ?? 0x2b211c);
+  const bagMat = mat(palette.bag ?? 0xb5543c);
+  const noBag = palette.bag === null;
 
   const root = new THREE.Group();
   const body = new THREE.Group(); // 走路時上下彈跳
@@ -86,7 +106,7 @@ function proceduralStudent() {
   const mesh = (geo, material, x = 0, y = 0, z = 0) => {
     const m = new THREE.Mesh(geo, material);
     m.position.set(x, y, z);
-    m.castShadow = true;
+    m.castShadow = !palette.npc; // 路人不算陰影
     return m;
   };
 
@@ -152,9 +172,8 @@ function proceduralStudent() {
   const strapGeo = new THREE.BoxGeometry(0.04, 0.42, 0.02);
   const strapL = mesh(strapGeo, mat(0x3a2a24), -0.12, 1.28, 0.17);
   const strapR = mesh(strapGeo, mat(0x3a2a24), 0.12, 1.28, 0.17);
-  body.add(bag, flap, strapL, strapR);
-
-  root.add(footRing());
+  if (!noBag) body.add(bag, flap, strapL, strapR);
+  if (!palette.npc) root.add(footRing());
 
   let phase = 0;
   let blend = 0; // 0 靜止 → 1 移動，平滑切換

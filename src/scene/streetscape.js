@@ -56,7 +56,29 @@ export function addTrees(scene, points, highQuality) {
     mesh.receiveShadow = false;
     scene.add(mesh);
   }
-  return [trunks, crowns, tops];
+  // 鏡頭鑽進樹冠時，把那棵樹暫時縮成 0（只更新有變化的樹）
+  const matrices = points.map((_, i) => {
+    const mm = new THREE.Matrix4();
+    crowns.getMatrixAt(i, mm);
+    return mm;
+  });
+  const hidden = new Set();
+  const zero = new THREE.Matrix4().makeScale(0, 0, 0);
+  return {
+    meshes: [trunks, crowns, tops],
+    hideNear(cam, radius = 4.5) {
+      let changed = false;
+      points.forEach(([x, z], i) => {
+        const near = Math.hypot(x - cam.x, z - cam.z) < radius && cam.y < 8;
+        if (near === hidden.has(i)) return;
+        changed = true;
+        if (near) hidden.add(i);
+        else hidden.delete(i);
+        for (const mesh of [trunks, crowns, tops]) mesh.setMatrixAt(i, near ? zero : matrices[i]);
+      });
+      if (changed) for (const mesh of [trunks, crowns, tops]) mesh.instanceMatrix.needsUpdate = true;
+    },
+  };
 }
 
 function quad(pos, c, dirU, dirV, hu, hv, y) {

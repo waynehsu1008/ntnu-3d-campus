@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/OrbitControls.js';
 import { CSS2DRenderer, CSS2DObject } from 'three/addons/CSS2DRenderer.js';
+import { Sky } from 'three/addons/objects/Sky.js';
 import { createGrid, findPath, findPathTo, isWalkable, pathLength, NAV_CELL_SIZE } from './logic/nav.js';
 import { buildPlaces, placesInReach, distanceToPlace, findPathToPlace } from './logic/places.js';
 import { searchPlaces } from './logic/search.js';
@@ -22,6 +23,7 @@ import { reachableMask } from './logic/nav.js';
 import { entranceFor } from './logic/places.js';
 import { buildInteriorScene } from './scene/interiors.js';
 import { createMinimap } from './scene/minimap.js';
+import { createStreetLife } from './scene/traffic.js';
 
 const $ = (id) => document.getElementById(id);
 const WALK_SPEED = 6; // 公尺/秒
@@ -29,7 +31,7 @@ const RUN_SPEED = 14;
 const PLAYER_RADIUS = 0.6;
 const INDOOR_RADIUS = 0.3;
 const ENTER_DISTANCE = 3.5; // 離門口多近會出現「按 E 進入」
-const LABEL_RANGE = 260; // 超過這個距離的建築標籤隱藏
+const LABEL_RANGE = 140; // 超過這個距離的建築標籤隱藏
 
 const COLORS = {
   ground: 0xdfe5d8,
@@ -93,6 +95,9 @@ async function main() {
   renderer.setSize(innerWidth, innerHeight);
   renderer.shadowMap.enabled = state.highQuality;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  // 電影感色調（ACES），讓亮部不死白、暗部有層次
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.05;
   app.appendChild(renderer.domElement);
 
   const labelRenderer = new CSS2DRenderer();
@@ -101,19 +106,31 @@ async function main() {
   app.appendChild(labelRenderer.domElement);
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0xcfe3ef);
-  scene.fog = new THREE.Fog(0xcfe3ef, 380, 900);
+  scene.background = new THREE.Color(0xbfd3e3);
+  // 遠景霧化：越遠越淡，城市才有空氣感
+  scene.fog = new THREE.Fog(0xc8d6e2, 90, 620);
+  const sky = new Sky();
+  sky.scale.setScalar(5000);
+  Object.assign(sky.material.uniforms.turbidity, { value: 6 });
+  sky.material.uniforms.rayleigh.value = 1.6;
+  sky.material.uniforms.mieCoefficient.value = 0.006;
+  sky.material.uniforms.mieDirectionalG.value = 0.8;
+  scene.add(sky);
 
-  const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.5, 3000);
+  const camera = new THREE.PerspectiveCamera(58, innerWidth / innerHeight, 0.15, 6000);
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
   controls.maxPolarAngle = Math.PI * 0.47;
-  controls.minDistance = 12;
+  controls.minDistance = 2.5;
   controls.maxDistance = 700;
+  // 使用者拖曳視角後的一段時間內，不自動把鏡頭轉回角色身後
+  let lastDrag = -10;
+  controls.addEventListener('start', () => (lastDrag = performance.now() / 1000));
 
   scene.add(new THREE.HemisphereLight(0xffffff, 0xb9a48f, 1.6));
   const sun = new THREE.DirectionalLight(0xfff2df, 2.2);
   sun.position.set(-180, 260, 140);
+  sky.material.uniforms.sunPosition.value.copy(sun.position).normalize();
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
   Object.assign(sun.shadow.camera, { left: -380, right: 380, top: 380, bottom: -380, near: 10, far: 900 });
@@ -193,11 +210,13 @@ async function main() {
 
   // 街景
   const treePoints = [...(campus.trees ?? []), ...scatterTrees(campus.areas, 17)];
-  addTrees(scene, treePoints, state.highQuality);
+  const trees = addTrees(scene, treePoints, state.highQuality);
   addLamps(scene, campus.lamps ?? []);
   addSignals(scene, campus.signals ?? []);
   addBarriers(scene, campus.barriers ?? []);
   addRooftops(scene, campus.buildings, state.highQuality);
+  // 街頭生活：車、機車、路人、公車站、YouBike（以校園為中心）
+  const life = createStreetLife(scene, campus, { center: campus.meta.spawn, radius: 330, highQuality: state.highQuality });
 
   // 校內建築：每個地點一個網格，可點選、可變色
   const placeMeshes = [];
@@ -233,7 +252,7 @@ async function main() {
   // 玩家（有 assets/character.glb 就用模型，沒有就用內建角色）
   const character = await createCharacter();
   const player = character.object;
-  player.scale.setScalar(1.5);
+  player.scale.setScalar(1);
   const start = save.player && isWalkable(grid, save.player) ? save.player : campus.meta.spawn;
   player.position.set(start[0], 0, start[1]);
   scene.add(player);
@@ -462,6 +481,8 @@ async function main() {
     for (let left = dt; left > 1e-6; left -= 0.05) updateMovement(Math.min(left, 0.05));
     const moved = Math.hypot(player.position.x - before.x, player.position.z - before.z);
     character.update(dt, dt > 0 ? moved / dt : 0);
+    if (!indoor) life.update(dt, playerPos(), [camera.position.x, camera.position.z]);
+    if (!indoor && reachTimer === 0) trees.hideNear(camera.position);
     if (!perf.checked) {
       perf.frames++;
       perf.time += dt;
@@ -479,6 +500,7 @@ async function main() {
       camera.position.add(delta);
       controls.target.add(delta);
     }
+    if (!state.overview && moved > 0.01 && performance.now() / 1000 - lastDrag > 1.5) followBehind(dt);
     controls.update();
     if (!state.overview && !indoor) avoidOcclusion();
     for (const d of doorMarkers) d.children[0].scale.setScalar(1 + Math.sin(clock.elapsedTime * 4) * 0.08);
@@ -523,6 +545,19 @@ async function main() {
   window.__campus = { state, player, grid, places, quests, isWalkable: (p) => isWalkable(grid, p), enter: (id) => enterPlace(placeById.get(id)), exit: () => exitIndoor(), get indoor() { return indoor; } };
 
   // ---------- 函式 ----------
+  // 移動時鏡頭慢慢轉到角色身後，保持高度與距離
+  function followBehind(dt) {
+    const tgt = controls.target;
+    const off = camera.position.clone().sub(tgt);
+    const flat = Math.hypot(off.x, off.z);
+    const cur = Math.atan2(off.x, off.z);
+    const want = player.rotation.y + Math.PI;
+    let d = want - cur;
+    d = Math.atan2(Math.sin(d), Math.cos(d));
+    const a = cur + d * Math.min(1, dt * 2.2);
+    camera.position.set(tgt.x + Math.sin(a) * flat, camera.position.y, tgt.z + Math.cos(a) * flat);
+  }
+
   // E 鍵 / 提示按鈕：門口就進去，室內靠近出口就出來
   function interact() {
     if (indoor) {
@@ -616,7 +651,7 @@ async function main() {
     const place = indoor.place;
     const go = () => {
       scene.add(player);
-      player.scale.setScalar(1.5);
+      player.scale.setScalar(1);
       const [x, z] = place.entrance.pos;
       player.position.set(x, 0, z);
       player.rotation.y = place.entrance.facing + Math.PI; // 背對建築
@@ -626,7 +661,7 @@ async function main() {
       indoor = null;
       activeScene = scene;
       labelRenderer.domElement.hidden = false;
-      controls.minDistance = 12;
+      controls.minDistance = 2.5;
       controls.maxDistance = 700;
       setFollowCamera(true);
       $('room-banner').hidden = true;
@@ -876,8 +911,10 @@ async function main() {
     $('btn-view').textContent = follow ? '俯瞰' : '跟隨';
     $('btn-view').setAttribute('aria-pressed', String(!follow));
     if (follow) {
-      controls.target.set(player.position.x, 2, player.position.z);
-      camera.position.set(player.position.x - 14, 22, player.position.z - 34);
+      // 肩後低視角：在角色身後約 6 公尺、高 2.8 公尺
+      const r = player.rotation.y;
+      controls.target.set(player.position.x, 1.5, player.position.z);
+      camera.position.set(player.position.x - Math.sin(r) * 6, 2.8, player.position.z - Math.cos(r) * 6);
     } else {
       controls.target.set(0, 0, 0);
       camera.position.set(0, 520, 300);
