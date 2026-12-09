@@ -48,6 +48,24 @@ function renderBase(campus, places) {
   return { canvas: c, toMap: (x, z) => [tx(x), tz(z)], toWorld: (mx, mz) => [mx / PX + b.minX, mz / PX + b.minZ] };
 }
 
+// 設施圖示（依校園配置圖）
+const ICONS = { food: ['🍴', '#e8792b'], atm: ['$', '#2f8f5b'], post: ['✉', '#b5543c'], nursing: ['哺', '#d94f8a'], health: ['+', '#c0392b'], book: ['書', '#2f6db5'], sport: ['⚽', '#5b6470'] };
+function drawIcon(g, x, y, key, r = 8) {
+  const [glyph, color] = ICONS[key] ?? ['?', '#666'];
+  g.beginPath();
+  g.arc(x, y, r, 0, Math.PI * 2);
+  g.fillStyle = color;
+  g.fill();
+  g.strokeStyle = '#fff';
+  g.lineWidth = 1.5;
+  g.stroke();
+  g.fillStyle = '#fff';
+  g.font = 'bold ' + Math.round(r * 1.2) + 'px sans-serif';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillText(glyph, x, y + 0.5);
+}
+
 function drawArrow(g, size, color = '#ffffff') {
   g.beginPath();
   g.moveTo(0, size);
@@ -153,6 +171,13 @@ export function createMinimap({ campus, places, mini, big, onWaypoint }) {
       }
       return [R + x, R + y];
     };
+    for (const p of places) {
+      if (!p.style?.icons?.length) continue;
+      const pos = p.entrance?.pos ?? p.center;
+      const [mx, mz] = base.toMap(...pos);
+      if (Math.hypot((mx - px) * zoom, (mz - pz) * zoom) > R - 10) continue; // 只畫小地圖範圍內的
+      drawIcon(g, ...toScreen(pos), p.style.icons[0], 7);
+    }
     for (const q of state.quests ?? []) drawBlip(g, ...toScreen(q), '#ffd23f', '!');
     if (state.target) drawBlip(g, ...toScreen(state.target), '#c04dd8', '');
 
@@ -205,6 +230,10 @@ export function createMinimap({ campus, places, mini, big, onWaypoint }) {
     g.textAlign = 'center';
     g.textBaseline = 'middle';
     for (const p of places) {
+      (p.style?.icons ?? []).forEach((key, i) => {
+        const [ix, iy] = at(p.entrance?.pos ?? p.center);
+        drawIcon(g, ix + i * 17, iy, key, 8);
+      });
       const [x, y] = at(p.center);
       g.lineWidth = 3;
       g.strokeStyle = 'rgba(0,0,0,0.7)';

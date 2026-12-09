@@ -184,3 +184,40 @@ export function addBarriers(scene, barriers) {
   make(wall, new THREE.MeshLambertMaterial({ color: 0xc9c2b6, side: THREE.DoubleSide }));
   make(fence, new THREE.MeshLambertMaterial({ color: 0x2f4a3a, side: THREE.DoubleSide, transparent: true, opacity: 0.55 }));
 }
+
+/** 校外建築屋頂：水塔、冷氣室外機、鐵皮頂樓加蓋（台北街景常見） */
+export function addRooftops(scene, buildings, highQuality) {
+  const tanks = [];
+  const sheds = [];
+  for (const b of buildings) {
+    if (b.campus || b.parts || b.height < 7) continue;
+    let cx = 0, cz = 0;
+    for (const [x, z] of b.poly) { cx += x; cz += z; }
+    cx /= b.poly.length;
+    cz /= b.poly.length;
+    if (!pointInPolygon([cx, cz], b.poly)) continue;
+    const box = bbox(b.poly);
+    const size = Math.min(box.maxX - box.minX, box.maxZ - box.minZ);
+    if (size < 6) continue;
+    const h = hash(cx, cz);
+    tanks.push([cx + (h - 0.5) * size * 0.4, b.height + 0.9, cz + (hash(cz, cx) - 0.5) * size * 0.4]);
+    if (size > 9 && h > 0.55) sheds.push([cx - (h - 0.5) * size * 0.3, b.height, cz, Math.min(size * 0.6, 8), h]);
+  }
+  const tankGeo = new THREE.CylinderGeometry(0.8, 0.8, 1.5, 12);
+  const tankMesh = new THREE.InstancedMesh(tankGeo, new THREE.MeshLambertMaterial({ color: 0xdfe3e6 }), tanks.length);
+  const m = new THREE.Matrix4();
+  tanks.forEach(([x, y, z], i) => tankMesh.setMatrixAt(i, m.makeTranslation(x, y, z)));
+  const shedGeo = new THREE.BoxGeometry(1, 1, 1);
+  shedGeo.translate(0, 0.5, 0);
+  const shedMesh = new THREE.InstancedMesh(shedGeo, new THREE.MeshLambertMaterial({ color: 0xffffff }), sheds.length);
+  const color = new THREE.Color();
+  sheds.forEach(([x, y, z, s, h], i) => {
+    m.compose(new THREE.Vector3(x, y, z), new THREE.Quaternion(), new THREE.Vector3(s, 2.6, s * 0.7));
+    shedMesh.setMatrixAt(i, m);
+    shedMesh.setColorAt(i, color.setHex([0x8fb3c9, 0xb9b6b0, 0x6f8fa8, 0xc9a98a][Math.floor(h * 4) % 4]));
+  });
+  for (const mesh of [tankMesh, shedMesh]) {
+    mesh.castShadow = highQuality;
+    scene.add(mesh);
+  }
+}

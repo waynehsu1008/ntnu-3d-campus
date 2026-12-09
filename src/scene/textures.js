@@ -228,19 +228,70 @@ export function historicBrickFacade() {
   }, [BAY_WIDTH, FLOOR_HEIGHT]);
 }
 
-/** 現代紅褐色磁磚大樓：方格窗、深色窗框 */
-export function modernTileFacade() {
-  return canvasTexture(128, (g, s) => {
-    g.fillStyle = '#9a4f37';
+/** 現代磁磚大樓：三種變化（紅褐方格窗、橘褐直條窗、深褐寬窗＋遮陽板） */
+const TILE_VARIANTS = [
+  { base: '#9a4f37', band: '#d9d0c4', win: [16, 22, 96, 76], mullions: 2 },
+  { base: '#b06a48', band: '#efe6d8', win: [34, 14, 60, 92], mullions: 1 },
+  { base: '#7e4436', band: '#c9c0b4', win: [8, 30, 112, 60], mullions: 3, fin: true },
+];
+const tileCache = new Map();
+export function modernTileFacade(variant = 0) {
+  const v = TILE_VARIANTS[variant % TILE_VARIANTS.length];
+  if (tileCache.has(v)) return tileCache.get(v);
+  const tex = canvasTexture(128, (g, s) => {
+    g.fillStyle = v.base;
     g.fillRect(0, 0, s, s);
     g.strokeStyle = 'rgba(0,0,0,0.12)';
     for (let i = 0; i < s; i += 6) {
       g.beginPath(); g.moveTo(0, i); g.lineTo(s, i); g.stroke();
     }
-    g.fillStyle = '#d9d0c4';
+    g.fillStyle = v.band;
     g.fillRect(0, s - 10, s, 10);
-    drawWindow(g, 16, 22, 96, 76, { frame: '#3b3b3b', glass: ['#3c4a55', '#7d93a3'], mullions: 2 });
+    drawWindow(g, ...v.win, { frame: '#3b3b3b', glass: ['#3c4a55', '#7d93a3'], mullions: v.mullions });
+    if (v.fin) {
+      g.fillStyle = v.band;
+      g.fillRect(0, 20, s, 6); // 遮陽板
+    }
   }, [BAY_WIDTH, FLOOR_HEIGHT]);
+  tileCache.set(v, tex);
+  return tex;
+}
+
+/** 一樓店面：四間店一組（16 公尺），每間招牌顏色不同，有鐵捲門或玻璃 */
+export function shopfrontTexture() {
+  return canvasTexture(512, (g, s) => {
+    const r = rng(77);
+    const colors = ['#c0392b', '#2f6db5', '#e8b923', '#2f8f5b', '#8e44ad', '#e8792b', '#1f2328', '#d94f8a'];
+    const words = ['小吃', '咖啡', '書店', '影印', '早餐', '飲料', '文具', '眼鏡', '麵店', '藥局'];
+    for (let i = 0; i < 4; i++) {
+      const x = i * 128;
+      g.fillStyle = '#5a5f66';
+      g.fillRect(x, 0, 128, s);
+      // 招牌
+      g.fillStyle = colors[Math.floor(r() * colors.length)];
+      g.fillRect(x + 4, 40, 120, 90);
+      g.fillStyle = '#fff';
+      g.font = 'bold 52px "Microsoft JhengHei", sans-serif';
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.fillText(words[Math.floor(r() * words.length)], x + 64, 88);
+      // 店門：玻璃或鐵捲門
+      if (r() > 0.35) {
+        const grad = g.createLinearGradient(x, 150, x, s);
+        grad.addColorStop(0, '#f6e7b8');
+        grad.addColorStop(1, '#a98f5a');
+        g.fillStyle = grad; // 亮燈的店內
+        g.fillRect(x + 10, 150, 108, s - 160);
+        g.fillStyle = 'rgba(40,40,40,0.6)';
+        g.fillRect(x + 62, 150, 4, s - 160);
+      } else {
+        g.fillStyle = '#9aa0a6';
+        g.fillRect(x + 10, 150, 108, s - 160);
+        g.fillStyle = 'rgba(0,0,0,0.15)';
+        for (let y = 154; y < s - 10; y += 8) g.fillRect(x + 10, y, 108, 2);
+      }
+    }
+  }, [16, FLOOR_HEIGHT]);
 }
 
 /** 白色清水混凝土＋水平帶狀窗（圖書館、綜合型大樓） */

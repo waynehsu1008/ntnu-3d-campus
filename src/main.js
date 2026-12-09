@@ -12,7 +12,8 @@ import { historicBrickFacade, modernTileFacade, ribbonFacade, titaniumFacade, do
 import { buildEntrance, buildTower } from './scene/landmarks.js';
 import { styleFor, seedOf } from './logic/styles.js';
 import { brickFacade, cityFacades, roofTexture, asphaltTexture, pavingTexture, grassTexture, trackTexture } from './scene/textures.js';
-import { scatterTrees, addTrees, addCrossings, addRoadMarkings, addLamps, addSignals, addBarriers } from './scene/streetscape.js';
+import { scatterTrees, addTrees, addCrossings, addRoadMarkings, addLamps, addSignals, addBarriers, addRooftops } from './scene/streetscape.js';
+import { shopfrontTexture } from './scene/textures.js';
 import { createCharacter } from './scene/character.js';
 import { createHeightField, firstBlock } from './logic/heightfield.js';
 import { createRunDetector } from './logic/input.js';
@@ -147,21 +148,28 @@ async function main() {
   addCrossings(scene, campus.crossings ?? []);
 
   // 建築材質：校內紅磚，校外三種立面
-  const roofMat = new THREE.MeshLambertMaterial({ map: roofTexture() });
-  const campusTrim = new THREE.MeshLambertMaterial({ color: 0xe9e2d6, side: THREE.DoubleSide });
-  const cityTrim = new THREE.MeshLambertMaterial({ color: 0xa9a49b, side: THREE.DoubleSide });
+  const roofMat = new THREE.MeshLambertMaterial({ map: roofTexture(), vertexColors: true });
+  const campusTrim = new THREE.MeshLambertMaterial({ color: 0xe9e2d6, side: THREE.DoubleSide, vertexColors: true });
+  const cityTrim = new THREE.MeshLambertMaterial({ color: 0xa9a49b, side: THREE.DoubleSide, vertexColors: true });
   const brick = brickFacade();
-  const slateMat = new THREE.MeshLambertMaterial({ map: slateRoofTexture(), side: THREE.DoubleSide });
-  const cityMats = cityFacades().map((map) => new THREE.MeshLambertMaterial({ map }));
+  const slateMat = new THREE.MeshLambertMaterial({ map: slateRoofTexture(), side: THREE.DoubleSide, vertexColors: true });
+  const cityMats = cityFacades().map((map) => new THREE.MeshLambertMaterial({ map, vertexColors: true }));
   // 依參考照片的校內立面樣式
   const facadeTex = {
     historicBrick: historicBrickFacade(), modernTile: modernTileFacade(), ribbon: ribbonFacade(), titanium: titaniumFacade(),
     dorm: dormFacade(), hall: hallFacade(), cream: creamFacade(),
   };
-  const historicTrim = new THREE.MeshLambertMaterial({ color: 0xefe8dc, side: THREE.DoubleSide });
-  const brickMat = new THREE.MeshLambertMaterial({ map: facadeTex.historicBrick });
+  const historicTrim = new THREE.MeshLambertMaterial({ color: 0xefe8dc, side: THREE.DoubleSide, vertexColors: true });
+  const brickMat = new THREE.MeshLambertMaterial({ map: facadeTex.historicBrick, vertexColors: true });
 
   // 校外建築依立面樣式分三批合併，減少繪製次數；校內沒有代號的小建築也合併
+  // 每棟建築一個固定色調，避免整排看起來一模一樣
+  const CITY_TINTS = [[1, 1, 1], [1, 0.93, 0.86], [0.92, 0.95, 1], [1, 0.9, 0.9], [0.88, 0.88, 0.86], [0.95, 1, 0.92], [1, 0.97, 0.8], [0.8, 0.78, 0.76]];
+  const tintFor = (id, strength = 1) => {
+    const t = CITY_TINTS[Math.floor(seedOf(id) * CITY_TINTS.length) % CITY_TINTS.length];
+    return t.map((v) => 1 - (1 - v) * strength);
+  };
+  const shopMat = new THREE.MeshLambertMaterial({ map: shopfrontTexture(), vertexColors: true });
   const cityBuilders = cityMats.map(() => new MassBuilder());
   const campusMisc = new MassBuilder();
   const historicMisc = new MassBuilder();
@@ -173,10 +181,10 @@ async function main() {
     const nearHistoric = adminPlace && Math.hypot(c[0] - adminPlace.center[0], c[1] - adminPlace.center[1]) < 90 && x.height < 15;
     if (x.campus && nearHistoric) addBuilding(historicMisc, x, { crenel: true });
     else if (x.campus) addBuilding(campusMisc, x);
-    else addBuilding(cityBuilders[(parseInt(x.id.slice(1), 10) || 0) % cityBuilders.length], x);
+    else addBuilding(cityBuilders[(parseInt(x.id.slice(1), 10) || 0) % cityBuilders.length], x, { tint: tintFor(x.id), shop: true });
   }
-  const otherMeshes = cityBuilders.map((bld, i) => new THREE.Mesh(bld.build(), [cityMats[i], roofMat, cityTrim, slateMat]));
-  otherMeshes.push(new THREE.Mesh(campusMisc.build(), [new THREE.MeshLambertMaterial({ map: facadeTex.modernTile }), roofMat, campusTrim, slateMat]));
+  const otherMeshes = cityBuilders.map((bld, i) => new THREE.Mesh(bld.build(), [cityMats[i], roofMat, cityTrim, slateMat, shopMat]));
+  otherMeshes.push(new THREE.Mesh(campusMisc.build(), [new THREE.MeshLambertMaterial({ map: facadeTex.modernTile, vertexColors: true }), roofMat, campusTrim, slateMat]));
   otherMeshes.push(new THREE.Mesh(historicMisc.build(), [brickMat, roofMat, historicTrim, slateMat]));
   for (const m of otherMeshes) {
     m.castShadow = m.receiveShadow = true;
@@ -189,6 +197,7 @@ async function main() {
   addLamps(scene, campus.lamps ?? []);
   addSignals(scene, campus.signals ?? []);
   addBarriers(scene, campus.barriers ?? []);
+  addRooftops(scene, campus.buildings, state.highQuality);
 
   // 校內建築：每個地點一個網格，可點選、可變色
   const placeMeshes = [];
@@ -199,8 +208,11 @@ async function main() {
     place.style = styleFor(place.id, styles);
     const builder = new MassBuilder();
     const historic = place.style.facade === 'historicBrick';
-    for (const id of place.buildingIds) addBuilding(builder, buildingById.get(id), { roof: place.style.roof, crenel: place.style.parapet === 'crenel' });
-    const wallMat = new THREE.MeshLambertMaterial({ map: facadeTex[place.style.facade] ?? brick });
+    // 校內建築：同一種立面也依建築換窗型與色調
+    const tint = historic ? [1, 1, 1] : tintFor(place.id, 0.45);
+    for (const id of place.buildingIds) addBuilding(builder, buildingById.get(id), { roof: place.style.roof, crenel: place.style.parapet === 'crenel', tint });
+    const tex = place.style.facade === 'modernTile' ? modernTileFacade(Math.floor(seedOf(place.id + 'w') * 3)) : facadeTex[place.style.facade] ?? brick;
+    const wallMat = new THREE.MeshLambertMaterial({ map: tex, vertexColors: true });
     const mesh = new THREE.Mesh(builder.build(), [wallMat, roofMat, historic ? historicTrim : campusTrim, slateMat]);
     place.wallMat = wallMat;
     mesh.castShadow = mesh.receiveShadow = true;

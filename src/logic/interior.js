@@ -11,6 +11,7 @@ const BY_ID = {
 const BY_CATEGORY = { 教學: 'classroom', 圖書: 'library', 運動: 'gym', 行政: 'office', 宿舍: 'dorm', 藝文: 'gallery', 生活: 'office' };
 
 export const INTERIOR_TITLES = {
+  restaurant: '餐廳',
   classroom: '一般教室', library: '圖書館閱覽區', gym: '室內球場', office: '行政服務櫃台',
   dorm: '宿舍房間', gallery: '展覽室', clinic: '保健室', auditorium: '禮堂', music: '音樂教室', pool: '室內游泳池',
 };
@@ -29,7 +30,7 @@ export function buildInterior(type, opts = {}) {
   const room = make({ variant, era, seed });
   addDecor(room, { era, seed, type });
   const exit = [0, room.depth / 2 - 0.6];
-  const title = type === 'classroom' ? VARIANT_TITLES[variant] ?? INTERIOR_TITLES.classroom : INTERIOR_TITLES[type] ?? '室內';
+  const title = opts.title ?? (type === 'classroom' ? VARIANT_TITLES[variant] ?? INTERIOR_TITLES.classroom : INTERIOR_TITLES[type] ?? '室內');
   return { type, variant, era, title: era === 'historic' ? `${title}・古蹟` : title, spawn: [0, room.depth / 2 - 2.2], exit, wallHue: seed, ...room };
 }
 
@@ -219,6 +220,28 @@ const LAYOUTS = {
     for (let r = 0; r < 3; r++) for (let c = 0; c < 5; c++) items.push(deco('chair', -3.2 + c * 1.6, -0.6 + r * 1.6, 0.45, 0.45, 0.85));
     for (let c = 0; c < 5; c++) items.push(deco('musicStand', -3.2 + c * 1.6, -1.2, 0.4, 0.2, 1.2));
     return { width, depth, height: 3.6, floor: 'wood', items, windows: 'left' };
+  },
+  restaurant({ variant }) {
+    const width = 16, depth = 14, items = [];
+    const food = variant === 'foodcourt';
+    // 點餐櫃台、菜單看板、飲料櫃
+    items.push(box('counter', food ? -3 : 0, -depth / 2 + 1.6, food ? 8 : 7, 0.8, 1.05));
+    items.push(deco('menuBoard', food ? -3 : 0, -depth / 2 + 0.08, food ? 7 : 6, 0.05, 1.2, { y: 2.1 }));
+    items.push(box('fridge', width / 2 - 0.6, -depth / 2 + 1, 0.9, 0.8, 2.0));
+    if (food) items.push(box('fridge', width / 2 - 1.6, -depth / 2 + 1, 0.9, 0.8, 2.0));
+    // 用餐區
+    const cols = food ? 4 : 3;
+    for (let r = 0; r < 3; r++) for (let c = 0; c < cols; c++) {
+      const x = -width / 2 + 2.6 + c * ((width - 5) / (cols - 1));
+      const z = -1.6 + r * 2.4;
+      items.push(box(food ? 'longTable' : 'diningTable', x, z, food ? 2 : 1.1, food ? 0.9 : 1.1, 0.75));
+      for (const dz of [-0.85, 0.85]) {
+        const n = food ? 3 : 1;
+        for (let k = 0; k < n; k++) items.push(deco('chair', x - (n - 1) * 0.35 + k * 0.7, z + dz, 0.45, 0.45, 0.85, { rot: dz < 0 ? 0 : Math.PI }));
+      }
+    }
+    items.push(box('trayRack', -width / 2 + 0.5, 1, 0.8, 1.6, 1.3));
+    return { width, depth, height: 3.6, floor: 'tile', items, windows: 'both' };
   },
   pool() {
     const width = 30, depth = 22, items = [];

@@ -2,14 +2,15 @@
 import * as THREE from 'three';
 import { pointInPolygon, polygonArea } from '../logic/geometry.js';
 
-export const SLOT = { WALL: 0, ROOF: 1, TRIM: 2, PITCH: 3 };
+export const SLOT = { WALL: 0, ROOF: 1, TRIM: 2, PITCH: 3, SHOP: 4 };
 const PARAPET = 0.9;
 const PITCHED = new Set(['gabled', 'hipped', 'pyramidal', 'quadruple_saltbox', 'round', 'dome']);
 
 /** 累積多個量體的頂點，最後輸出一個帶 groups 的 BufferGeometry */
 export class MassBuilder {
-  constructor(slots = 4) {
-    this.slots = Array.from({ length: slots }, () => ({ pos: [], nor: [], uv: [] }));
+  constructor(slots = 5) {
+    this.slots = Array.from({ length: slots }, () => ({ pos: [], nor: [], uv: [], col: [] }));
+    this.tint = [1, 1, 1]; // 目前這棟建築的色調，乘在貼圖上
   }
 
   tri(slot, a, b, c, n, uvs) {
@@ -17,12 +18,20 @@ export class MassBuilder {
     s.pos.push(...a, ...b, ...c);
     s.nor.push(...n, ...n, ...n);
     s.uv.push(...uvs);
+    const [tr, tg, tb] = slot === SLOT.WALL || slot === SLOT.TRIM ? this.tint : [1, 1, 1];
+    s.col.push(tr, tg, tb, tr, tg, tb, tr, tg, tb);
   }
 
   /** 一段直立的稜柱：外牆 + 屋頂 + 女兒牆 */
-  prism(poly, y0, y1, { roof = 'flat', wallSlot = SLOT.WALL, parapet = true, crenel = false } = {}) {
+  prism(poly, y0, y1, { roof = 'flat', wallSlot = SLOT.WALL, parapet = true, crenel = false, shop = false } = {}) {
     if (poly.length < 3 || y1 - y0 < 0.5) return;
-    this.walls(poly, y0, y1, wallSlot, true);
+    // 街邊建築一樓是店面（台北常見的騎樓店家）
+    if (shop && y0 === 0 && y1 > 5) {
+      this.walls(poly, 0, 3.6, SLOT.SHOP, true);
+      this.walls(poly, 3.6, y1, wallSlot, true);
+    } else {
+      this.walls(poly, y0, y1, wallSlot, true);
+    }
     // 灰色石板斜屋頂：接近長方形用四坡頂／山形頂，其他形狀用沿外牆內縮的斜面
     if (roof === 'hipSlate' || roof === 'gableSlate') {
       if (this.pitchedRoof(poly, y1, roof === 'gableSlate')) return;
@@ -218,6 +227,7 @@ export class MassBuilder {
     const pos = new Float32Array(total * 3);
     const nor = new Float32Array(total * 3);
     const uv = new Float32Array(total * 2);
+    const col = new Float32Array(total * 3);
     const geo = new THREE.BufferGeometry();
     let start = 0;
     this.slots.forEach((s, i) => {
@@ -226,11 +236,13 @@ export class MassBuilder {
       pos.set(s.pos, start * 3);
       nor.set(s.nor, start * 3);
       uv.set(s.uv, start * 2);
+      col.set(s.col, start * 3);
       start += count;
     });
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
     geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
     geo.computeBoundingSphere();
     geo.computeBoundingBox();
     return geo;
@@ -239,6 +251,7 @@ export class MassBuilder {
 
 /** 加入一棟建築：有分段就畫分段，否則畫外框 */
 export function addBuilding(builder, building, opts = {}) {
+  builder.tint = opts.tint ?? [1, 1, 1];
   // opts.roof 有指定時（例如古蹟的石板屋頂）覆蓋 OSM 標記；只套用在最高的分段
   const parts = building.parts?.length ? building.parts : [{ poly: building.poly, minH: 0, height: building.height, roof: building.roof }];
   const top = Math.max(...parts.map((p) => p.height));

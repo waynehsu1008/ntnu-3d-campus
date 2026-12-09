@@ -1,33 +1,220 @@
 {
   "_note": "建築介紹。verified=false 表示內容尚未向學校官方資料確認，畫面上會標示「待確認」。名稱與代號來自 OpenStreetMap。",
-  "categories": ["行政", "教學", "圖書", "運動", "生活", "宿舍", "藝文"],
+  "categories": [
+    "行政",
+    "教學",
+    "圖書",
+    "運動",
+    "生活",
+    "宿舍",
+    "藝文"
+  ],
   "places": {
-    "H101": { "category": "行政", "aliases": ["行政樓"], "summary": "校本部的行政中心，許多行政單位在這裡辦公。辦手續前，先確認你要找的處室在哪一層。", "verified": false },
-    "H102": { "category": "教學", "aliases": ["普大"], "summary": "校本部的教學大樓之一，很多課會在這裡上。", "verified": false },
-    "H103": { "category": "教學", "aliases": [], "summary": "校本部的建築之一。", "verified": false },
-    "H104": { "category": "生活", "aliases": ["保健中心"], "summary": "身體不舒服或受傷時可以來這裡。", "verified": false },
-    "H105": { "category": "生活", "aliases": [], "summary": "校本部的建築之一。", "verified": false },
-    "H106": { "category": "教學", "aliases": [], "summary": "校本部的建築之一。", "verified": false },
-    "H107": { "category": "教學", "aliases": ["正樓"], "summary": "與誠、勤、樸三棟大樓合稱校訓大樓，名稱取自師大校訓「誠正勤樸」。", "verified": false },
-    "H108": { "category": "教學", "aliases": ["誠樓"], "summary": "與正、勤、樸三棟大樓合稱校訓大樓，名稱取自師大校訓「誠正勤樸」。", "verified": false },
-    "H109": { "category": "教學", "aliases": ["勤樓"], "summary": "與誠、正、樸三棟大樓合稱校訓大樓，名稱取自師大校訓「誠正勤樸」。", "verified": false },
-    "H110": { "category": "教學", "aliases": ["樸樓"], "summary": "與誠、正、勤三棟大樓合稱校訓大樓，名稱取自師大校訓「誠正勤樸」。", "verified": false },
-    "H111": { "category": "運動", "aliases": ["泳池"], "summary": "校本部的室內游泳館。", "verified": false },
-    "H112": { "category": "運動", "aliases": [], "summary": "室內運動場館，體育課和球類活動常在這裡。", "verified": false },
-    "H113": { "category": "藝文", "aliases": [], "summary": "大型集會與表演使用的禮堂。", "verified": false },
-    "H114": { "category": "藝文", "aliases": [], "summary": "音樂系的系館。", "verified": false },
-    "H126": { "category": "藝文", "aliases": [], "summary": "美術系的系館。", "verified": false },
-    "H127": { "category": "宿舍", "aliases": ["男宿"], "summary": "校本部的男生宿舍。", "verified": false },
-    "H128": { "category": "宿舍", "aliases": ["女宿"], "summary": "校本部的女生宿舍。", "verified": false },
-    "H129": { "category": "教學", "aliases": ["管院"], "summary": "管理學院的大樓。", "verified": false },
-    "H130": { "category": "藝文", "aliases": ["音院"], "summary": "音樂學院的大樓。", "verified": false },
-    "H201": { "category": "教學", "aliases": ["綜大"], "summary": "位於和平東路北側的大樓，有教室與多個單位。", "verified": false },
-    "H202": { "category": "圖書", "aliases": ["圖書館", "總圖"], "summary": "師大的總圖書館，在和平東路北側。從校本部過來要先過馬路。", "verified": false },
-    "H203": { "category": "教學", "aliases": [], "summary": "位於和平東路北側的大樓。", "verified": false },
-    "H204": { "category": "教學", "aliases": ["進修推廣部"], "summary": "進修推廣學院的大樓。", "verified": false },
-    "H205": { "category": "教學", "aliases": ["教院"], "summary": "教育學院的大樓。", "verified": false },
-    "H206": { "category": "藝文", "aliases": ["美術館"], "summary": "臺師大的美術館，地址為和平東路一段 129 號。", "verified": false },
-    "H208": { "category": "教學", "aliases": [], "summary": "機械工程相關系所的大樓。", "verified": false },
-    "H209": { "category": "教學", "aliases": [], "summary": "產學合作相關的大樓。", "verified": false }
-  }
+    "H101": {
+      "category": "行政",
+      "aliases": [
+        "行政樓"
+      ],
+      "summary": "校本部的行政中心，許多行政單位在這裡辦公。辦手續前，先確認你要找的處室在哪一層。",
+      "verified": false
+    },
+    "H102": {
+      "category": "教學",
+      "aliases": [
+        "普大"
+      ],
+      "summary": "校本部的教學大樓之一，很多課會在這裡上。",
+      "verified": false
+    },
+    "H103": {
+      "category": "生活",
+      "aliases": [
+        "樂智"
+      ],
+      "summary": "配置圖上 1 樓標示餐飲與哺集乳室，旁邊有 ATM 和郵筒。",
+      "verified": false
+    },
+    "H104": {
+      "category": "生活",
+      "aliases": [
+        "保健中心"
+      ],
+      "summary": "身體不舒服或受傷時可以來這裡。",
+      "verified": false
+    },
+    "H105": {
+      "category": "生活",
+      "aliases": [],
+      "summary": "校本部的建築之一。",
+      "verified": false
+    },
+    "H106": {
+      "category": "生活",
+      "aliases": [
+        "樂群",
+        "二樓",
+        "貳樓",
+        "貳樓餐廳",
+        "餐廳"
+      ],
+      "summary": "樓內有「貳樓餐廳」（依師大合作店家清單，營業時間以店家公告為準）。配置圖上也標示為餐廳。",
+      "verified": false
+    },
+    "H107": {
+      "category": "教學",
+      "aliases": [
+        "正樓"
+      ],
+      "summary": "與誠、勤、樸三棟大樓合稱校訓大樓，名稱取自師大校訓「誠正勤樸」。",
+      "verified": false
+    },
+    "H108": {
+      "category": "教學",
+      "aliases": [
+        "誠樓"
+      ],
+      "summary": "與正、勤、樸三棟大樓合稱校訓大樓，名稱取自師大校訓「誠正勤樸」。",
+      "verified": false
+    },
+    "H109": {
+      "category": "教學",
+      "aliases": [
+        "勤樓"
+      ],
+      "summary": "與誠、正、樸三棟大樓合稱校訓大樓，名稱取自師大校訓「誠正勤樸」。",
+      "verified": false
+    },
+    "H110": {
+      "category": "教學",
+      "aliases": [
+        "樸樓"
+      ],
+      "summary": "與誠、正、勤三棟大樓合稱校訓大樓，名稱取自師大校訓「誠正勤樸」。",
+      "verified": false
+    },
+    "H111": {
+      "category": "運動",
+      "aliases": [
+        "泳池"
+      ],
+      "summary": "校本部的室內游泳館。",
+      "verified": false
+    },
+    "H112": {
+      "category": "運動",
+      "aliases": [],
+      "summary": "室內運動場館，配置圖標示 2 樓有體育室。體育課和球類活動常在這裡。",
+      "verified": false
+    },
+    "H113": {
+      "category": "藝文",
+      "aliases": [],
+      "summary": "大型集會與表演使用的禮堂。",
+      "verified": false
+    },
+    "H114": {
+      "category": "藝文",
+      "aliases": [],
+      "summary": "音樂系的系館。",
+      "verified": false
+    },
+    "H126": {
+      "category": "藝文",
+      "aliases": [],
+      "summary": "美術系的系館。",
+      "verified": false
+    },
+    "H127": {
+      "category": "宿舍",
+      "aliases": [
+        "男宿"
+      ],
+      "summary": "校本部的男生宿舍。",
+      "verified": false
+    },
+    "H128": {
+      "category": "宿舍",
+      "aliases": [
+        "女宿"
+      ],
+      "summary": "校本部的女生宿舍。",
+      "verified": false
+    },
+    "H129": {
+      "category": "教學",
+      "aliases": [
+        "管院"
+      ],
+      "summary": "管理學院的大樓。",
+      "verified": false
+    },
+    "H130": {
+      "category": "藝文",
+      "aliases": [
+        "音院"
+      ],
+      "summary": "音樂學院的大樓。",
+      "verified": false
+    },
+    "H201": {
+      "category": "教學",
+      "aliases": [
+        "綜大"
+      ],
+      "summary": "位於和平東路北側的大樓，有教室與多個單位。",
+      "verified": false
+    },
+    "H202": {
+      "category": "圖書",
+      "aliases": [
+        "圖書館",
+        "總圖"
+      ],
+      "summary": "師大的總圖書館，在和平東路北側。從校本部過來要先過馬路。",
+      "verified": false
+    },
+    "H203": {
+      "category": "教學",
+      "aliases": [],
+      "summary": "位於和平東路北側的大樓。",
+      "verified": false
+    },
+    "H204": {
+      "category": "教學",
+      "aliases": [
+        "進修推廣部"
+      ],
+      "summary": "進修推廣學院的大樓。",
+      "verified": false
+    },
+    "H205": {
+      "category": "教學",
+      "aliases": [
+        "教院"
+      ],
+      "summary": "教育學院的大樓。",
+      "verified": false
+    },
+    "H206": {
+      "category": "藝文",
+      "aliases": [
+        "美術館"
+      ],
+      "summary": "臺師大的美術館，地址為和平東路一段 129 號。",
+      "verified": false
+    },
+    "H208": {
+      "category": "教學",
+      "aliases": [],
+      "summary": "機械工程相關系所的大樓。",
+      "verified": false
+    },
+    "H209": {
+      "category": "教學",
+      "aliases": [],
+      "summary": "產學合作相關的大樓。",
+      "verified": false
+    }
+  },
+  "_sources": "位置與設施依「國立臺灣師範大學和平校區Ⅰ配置圖」（Wikimedia Commons 照片）；餐廳名稱依師大合作優惠店家清單。"
 }

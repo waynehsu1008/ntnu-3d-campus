@@ -336,6 +336,35 @@ function furniture(it) {
     case 'locker':
       add(boxMesh(w, h, d, mat(0x8a96a3), 0, h / 2, 0), boxMesh(0.02, h * 0.9, d * 0.9, mat(0x6e7378), -w / 2, h / 2, 0));
       break;
+    case 'menuBoard': {
+      const tex = canvasTex(512, 128, (cg) => {
+        cg.fillStyle = '#2b2420';
+        cg.fillRect(0, 0, 512, 128);
+        cg.fillStyle = '#ffd23f';
+        cg.font = 'bold 30px "Microsoft JhengHei", sans-serif';
+        cg.fillText('今日餐點', 16, 40);
+        cg.fillStyle = '#f3eee6';
+        cg.font = '22px "Microsoft JhengHei", sans-serif';
+        ['套餐 A', '套餐 B', '麵食', '飲料'].forEach((s, i) => cg.fillText(s, 20 + (i % 2) * 250, 78 + Math.floor(i / 2) * 32));
+      });
+      add(new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: tex })));
+      break;
+    }
+    case 'fridge':
+      add(boxMesh(w, h, d, mat(0xdfe3e6), 0, h / 2, 0));
+      add(boxMesh(w * 0.85, h * 0.8, 0.02, new THREE.MeshLambertMaterial({ color: 0xbfe3f5, emissive: 0x2a3a44 }), 0, h * 0.5, d / 2 + 0.01));
+      for (let i = 0; i < 4; i++) add(boxMesh(w * 0.7, 0.18, 0.1, mat([0xb5543c, 0x2f8f5b, 0xe8b923, 0x2f6db5][i]), 0, 0.4 + i * 0.4, d / 2 - 0.1));
+      break;
+    case 'diningTable':
+    case 'longTable':
+      add(boxMesh(w, 0.05, d, mat(it.kind === 'longTable' ? 0xe9e2d6 : 0x9a6b43), 0, h, 0));
+      add(boxMesh(0.1, h, 0.1, mat(0x55585e), 0, h / 2, 0));
+      add(boxMesh(0.35, 0.03, 0.25, mat(0xe8792b), -w * 0.2, h + 0.04, 0), boxMesh(0.08, 0.12, 0.08, mat(0xffffff), w * 0.2, h + 0.08, 0));
+      break;
+    case 'trayRack':
+      add(boxMesh(w, h, d, mat(0x9aa0a6), 0, h / 2, 0));
+      for (let i = 0; i < 5; i++) add(boxMesh(w * 0.9, 0.02, d * 0.9, mat(0xe8792b), 0, 0.3 + i * 0.2, 0));
+      break;
     default:
       add(boxMesh(w, h, d, mat(0xcccccc), 0, h / 2, 0));
   }
