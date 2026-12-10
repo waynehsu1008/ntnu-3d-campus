@@ -933,7 +933,7 @@ async function main() {
     pad.addEventListener('pointerdown', (e) => {
       if (!$('quests').classList.contains('is-collapsed')) setQuestsCollapsed(true); // 開始走路就把任務面板收起來
       id = e.pointerId;
-      pad.setPointerCapture(id);
+      try { pad.setPointerCapture(id); } catch { /* 有些瀏覽器的合成事件不能 capture，照樣可以用 */ }
       move(e);
     });
     pad.addEventListener('pointermove', (e) => e.pointerId === id && move(e));
