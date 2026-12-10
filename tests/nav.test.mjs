@@ -76,3 +76,11 @@ test('nearestWalkableCell 找最近的空格', () => {
 test('simplifyPath 移除共線點', () => {
   assert.deepEqual(simplifyPath([[0, 0], [1, 0], [2, 0], [2, 1]]), [[0, 0], [2, 0], [2, 1]]);
 });
+
+test('路線剩下的距離與提示文字', async () => {
+  const { remainingLength, routeHint } = await import('../src/logic/nav.js');
+  assert.equal(remainingLength([0, 0], [[3, 4], [3, 10]]), 11);
+  assert.equal(remainingLength([0, 0], null), 0);
+  assert.equal(routeHint(4), '快到了');
+  assert.equal(routeHint(156), '剩 155 公尺・步行約 2 分鐘');
+});

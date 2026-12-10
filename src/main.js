@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/OrbitControls.js';
 import { CSS2DRenderer, CSS2DObject } from 'three/addons/CSS2DRenderer.js';
 import { Sky } from 'three/addons/objects/Sky.js';
-import { createGrid, findPath, findPathTo, isWalkable, pathLength, worldToCell, NAV_CELL_SIZE } from './logic/nav.js';
+import { createGrid, findPath, findPathTo, isWalkable, pathLength, worldToCell, remainingLength, routeHint, NAV_CELL_SIZE } from './logic/nav.js';
 import { chatSpots } from './logic/agents.js';
 import { buildPlaces, placesInReach, distanceToPlace, findPathToPlace } from './logic/places.js';
 import { searchPlaces } from './logic/search.js';
@@ -19,6 +19,9 @@ import { tidyCrossings } from './logic/roadmarks.js';
 import { applyPassages } from './logic/passages.js';
 import { createPlanViewer } from './scene/planview.js';
 import { addTrackDetails } from './scene/sportsfield.js';
+import { campusProps, bikeRackSpots } from './logic/props.js';
+import { pointInPolygon } from './logic/geometry.js';
+import { addCampusProps, addBikeRacks } from './scene/props.js';
 import { clampTarget } from './logic/mapview.js';
 import { planPhoto } from './logic/floors.js';
 import { styleFor, seedOf } from './logic/styles.js';
@@ -46,7 +49,7 @@ import { buildInterior, interiorTypeFor, interiorObstacles, interiorBounds } fro
 import { reachableMask } from './logic/nav.js';
 import { entranceFor } from './logic/places.js';
 import { buildInteriorScene } from './scene/interiors.js';
-import { createMinimap } from './scene/minimap.js';
+import { createMinimap, CATEGORY_COLORS } from './scene/minimap.js';
 import { createStreetLife, setTrafficNight } from './scene/traffic.js';
 
 const $ = (id) => document.getElementById(id);
@@ -367,7 +370,20 @@ async function main() {
   }
   addAcUnits(scene, acSpots);
   const gateColliders = gate ? [...gateFx.pillars.map((p) => post(p, gateFx.pillarSize / 2 + 0.15)), boxCapsule(gateFx.folded.center, Math.atan2(gate.along[0], gate.along[1]), gateFx.folded.len + 0.5, 0.5)] : [];
-  const colliders = campusColliders(campus, { trees: treePoints, lamps: [...(campus.lamps ?? []), ...extraLamps], signals: [], capsules: [...life.staticColliders, ...gateColliders, ...extrasColliders] });
+  // 校內步道旁的長椅、垃圾桶、花台：走得到、不擋門口、不在斑馬線上、離樹 1.5 公尺以上
+  const doorSpots = places.flatMap((pl) => (pl.entrances ?? []).map((e) => e.pos));
+  const propSpots = campusProps(campus.roads, (q) => reachable(q)
+    && !doorSpots.some((d) => Math.hypot(d[0] - q[0], d[1] - q[1]) < 5)
+    && !campus.crossings.some((c) => Math.hypot(c.p[0] - q[0], c.p[1] - q[1]) < 6)
+    && !treePoints.some((t) => Math.abs(t[0] - q[0]) < 1.5 && Math.abs(t[1] - q[1]) < 1.5),
+  (q) => campus.meta.campusRings.some((ring) => pointInPolygon(q, ring)));
+  const propColliders = addCampusProps(scene, propSpots);
+  // 教學、生活類建築門口旁的腳踏車停車架
+  const rackDoors = places.filter((pl) => ['教學', '生活'].includes(pl.category)).map((pl) => pl.entrance).filter(Boolean);
+  const freeSpot = (q) => reachable(q) && !doorSpots.some((d) => Math.hypot(d[0] - q[0], d[1] - q[1]) < 3.5)
+    && !propSpots.some((o) => Math.hypot(o.p[0] - q[0], o.p[1] - q[1]) < 2.5);
+  propColliders.push(...addBikeRacks(scene, bikeRackSpots(rackDoors, freeSpot)));
+  const colliders = campusColliders(campus, { trees: treePoints, lamps: [...(campus.lamps ?? []), ...extraLamps], signals: [], capsules: [...life.staticColliders, ...gateColliders, ...extrasColliders, ...propColliders] });
 
   // 校內建築：每個地點一個網格，可點選、可變色
   const placeMeshes = [];
@@ -470,7 +486,25 @@ async function main() {
     onPlace: (place) => showMapCard(place),
   });
   $('bigmap-close').onclick = closeBigMap;
+  // 大地圖圖例：建築類別顏色、任務、目的地、自己
+  $('bigmap-legend').innerHTML = [
+    ...Object.entries(CATEGORY_COLORS).map(([k, c]) => `<div><i style="background:${c}"></i>${k}</div>`),
+    '<div><i class="dot" style="background:#ffd23f"></i>任務地點</div>',
+    '<div><i class="dot" style="background:#c04dd8"></i>目的地</div>',
+    '<div><i style="background:#fff;clip-path:polygon(50% 0,100% 100%,50% 70%,0 100%)"></i>你</div>',
+  ].join('');
+  // 任務面板收合（記在這台裝置；窄螢幕預設收起來，不擋畫面）
+  const questCollapsed = (() => { try { return localStorage.getItem('campus.questsCollapsed'); } catch { return null; } })();
+  const setQuestsCollapsed = (on) => {
+    $('quests').classList.toggle('is-collapsed', on);
+    $('quest-toggle').setAttribute('aria-expanded', String(!on));
+    try { localStorage.setItem('campus.questsCollapsed', on ? '1' : '0'); } catch { /* 不能存就算了 */ }
+  };
+  setQuestsCollapsed(questCollapsed === null ? innerWidth <= 720 : questCollapsed === '1');
+  $('quest-toggle').onclick = () => setQuestsCollapsed(!$('quests').classList.contains('is-collapsed'));
   $('bigmap-in').onclick = () => minimap.zoomIn();
+  $('minimap').onclick = () => openBigMap(); // 點小地圖打開大地圖
+  $('route-cancel').onclick = () => clearRoute();
   $('bigmap-out').onclick = () => minimap.zoomOut();
   $('bigmap-me').onclick = () => minimap.centerOnPlayer();
   $('mapcard-close').onclick = () => {
@@ -847,6 +881,7 @@ async function main() {
       $('hud-time').textContent = `${String(Math.floor(hh) % 24).padStart(2, '0')}:${String(Math.floor((hh % 1) * 60)).padStart(2, '0')}`;
     }
     const nq = nextQuest(quests, state.visited);
+    if (state.route && !indoor) $('route-dist').textContent = routeHint(remainingLength(playerPos(), state.route));
     minimap.draw({
       player: indoor ? (indoor.via ?? indoor.place.entrance).pos : playerPos(),
       facing: indoor ? (indoor.via ?? indoor.place.entrance).facing : player.rotation.y,
@@ -1368,15 +1403,17 @@ async function main() {
       toast(`你已經在 ${place.name} 附近了`);
       return;
     }
-    setRoute(path, walk);
+    setRoute(path, walk, false, place.name);
     toast(`路線約 ${Math.round(pathLength(path))} 公尺`);
   }
 
-  function setRoute(path, walk, inside = false) {
+  function setRoute(path, walk, inside = false, label = '目的地') {
     clearRoute();
     state.route = path.slice(1);
     state.autoWalk = walk;
     if (inside) return; // 室內只自動走，不畫路線
+    $('route-name').textContent = `前往 ${label}`;
+    $('route-hud').hidden = false;
     routeMesh = new THREE.Mesh(
       ribbonGeometry([playerPos(), ...state.route], 0.45, 0.3), // 引導線寬 0.45 公尺
       new THREE.MeshBasicMaterial({ color: COLORS.route, transparent: true, opacity: 0.85, side: THREE.DoubleSide }),
@@ -1391,6 +1428,7 @@ async function main() {
   function clearRoute(keepMarker = false) {
     state.route = null;
     state.autoWalk = false;
+    $('route-hud').hidden = true;
     if (routeMesh) {
       scene.remove(routeMesh);
       routeMesh.geometry.dispose();

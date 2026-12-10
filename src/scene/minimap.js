@@ -9,6 +9,11 @@ const COLORS = {
   road: '#8b97a3', foot: '#566470', city: '#3a4855', campus: '#c2563e', campusMisc: '#8e4a3a', campusGround: '#33404a',
 };
 
+/** 建築類別的顏色（大地圖圖例也用這組） */
+export const CATEGORY_COLORS = {
+  教學: '#c2563e', 行政: '#8e3fb0', 生活: '#d98a1f', 運動: '#2f8f5b', 藝文: '#c7457f', 宿舍: '#3d7cc9', 圖書: '#1f9aa6',
+};
+
 /** 把整張校園畫成一張底圖（只畫一次） */
 function renderBase(campus, places) {
   const b = campus.meta.bounds;
@@ -43,9 +48,10 @@ function renderBase(campus, places) {
       g.stroke();
     }
   }
-  const placeIds = new Set(places.flatMap((p) => p.buildingIds));
+  // 校內建築依類別上色（大地圖右下有圖例）
+  const catOf = new Map(places.flatMap((p) => p.buildingIds.map((id) => [id, p.category])));
   for (const bd of campus.buildings) {
-    poly(bd.poly, placeIds.has(bd.id) ? COLORS.campus : bd.campus ? COLORS.campusMisc : COLORS.city, 'rgba(0,0,0,0.35)');
+    poly(bd.poly, catOf.has(bd.id) ? CATEGORY_COLORS[catOf.get(bd.id)] ?? COLORS.campus : bd.campus ? COLORS.campusMisc : COLORS.city, 'rgba(0,0,0,0.35)');
   }
   return { canvas: c, toMap: (x, z) => [tx(x), tz(z)], toWorld: (mx, mz) => [mx / PX + b.minX, mz / PX + b.minZ] };
 }
@@ -222,6 +228,7 @@ export function createMinimap({ campus, places, mini, big, onWaypoint, onPlace =
     g.fillRect(0, 0, w, h);
     const cw = base.canvas.width;
     const ch = base.canvas.height;
+    if (!w || !h) return;
     if (!bigView) {
       // 第一次打開：放大 2.5 倍、以玩家為中心
       const fit = fitView(cw, ch, w, h);
@@ -357,7 +364,10 @@ export function createMinimap({ campus, places, mini, big, onWaypoint, onPlace =
     draw,
     setBigOpen(open) {
       bigOpen = open;
-      if (open) drawBig();
+      if (!open) return;
+      // 剛顯示出來的那一格畫布還沒有尺寸，等版面排好再畫（第一次打開才會以自己為中心）
+      if (!big.clientWidth) requestAnimationFrame(() => bigOpen && drawBig());
+      else drawBig();
     },
     isBigOpen: () => bigOpen,
     zoomIn: () => zoomCenter(1.5),

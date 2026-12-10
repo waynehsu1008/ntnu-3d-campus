@@ -279,3 +279,30 @@ kbd {
 .planview__photo img { position: absolute; left: 0; top: 0; transform-origin: 0 0; user-select: none; -webkit-user-drag: none; max-width: none; }
 .planview__rooms { display: flex; gap: 6px; overflow-x: auto; padding: 8px 12px; border-top: 1px solid #eee; font-size: 13px; color: #555; }
 .planview__rooms .planview__chip { white-space: nowrap; padding: 6px 9px; font-size: 13px; }
+
+/* 大地圖圖例 */
+.bigmap__legend {
+  position: absolute; right: 16px; bottom: 68px; background: rgba(21,27,33,0.85); color: #e8ecef; border-radius: 10px;
+  padding: 8px 12px; font-size: 12.5px; line-height: 1.9; pointer-events: none;
+}
+.bigmap__legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+.bigmap__legend i.dot { border-radius: 50%; border: 2px solid #111; width: 10px; height: 10px; }
+@media (max-width: 720px) { .bigmap__legend { font-size: 11px; bottom: 60px; right: 8px; line-height: 1.6; } }
+
+/* 路線提示：上方中間 */
+.route-hud {
+  position: fixed; top: 84px; left: 50%; transform: translateX(-50%); z-index: 14; display: flex; align-items: center; gap: 10px;
+  padding: 7px 8px 7px 16px; border-radius: 999px; background: rgba(192, 77, 216, 0.92); color: #fff; font-size: 14px; box-shadow: 0 4px 14px rgba(0,0,0,.25);
+}
+.route-hud[hidden] { display: none; }
+.route-hud__x { border: 0; background: rgba(255,255,255,0.25); color: #fff; width: 26px; height: 26px; border-radius: 50%; cursor: pointer; }
+#minimap { cursor: pointer; }
+@media (max-width: 720px) { .route-hud { top: 150px; font-size: 12.5px; max-width: 92vw; } }
+
+/* 任務面板可收合：收起來只剩標題與進度 */
+.quests .panel__head { justify-content: flex-start; gap: 8px; }
+.quests #quest-count { margin-left: auto; }
+.quests__toggle { border: 0; background: transparent; font-size: 16px; cursor: pointer; transition: transform .2s; }
+.quests.is-collapsed .quests__toggle { transform: rotate(-90deg); }
+.quests.is-collapsed .quest-list { display: none; }
+.quests.is-collapsed { width: 200px; }

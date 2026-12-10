@@ -40,6 +40,7 @@
     <div class="panel__head">
       <span>新生任務</span>
       <span id="quest-count" class="pill">0 / 0</span>
+      <button id="quest-toggle" class="icon-btn quests__toggle" aria-expanded="true" title="收合／展開任務">▾</button>
     </div>
     <div class="progress"><div id="quest-bar" class="progress__bar"></div></div>
     <ol id="quest-list" class="quest-list"></ol>
@@ -91,6 +92,10 @@
       <button id="roomcard-close" class="btn">關閉</button>
     </div>
   </section>
+  <div id="route-hud" class="route-hud" hidden>
+    <b id="route-name"></b><span id="route-dist"></span>
+    <button id="route-cancel" class="route-hud__x" aria-label="取消路線">✕</button>
+  </div>
   <div id="fade" class="fade"></div>
   <div id="bigmap" class="bigmap" hidden>
     <canvas id="bigmap-canvas" class="bigmap__canvas"></canvas>
@@ -99,6 +104,7 @@
       <button id="bigmap-out" class="btn" title="縮小">－</button>
       <button id="bigmap-me" class="btn" title="回到我的位置">◎</button>
     </div>
+    <div id="bigmap-legend" class="bigmap__legend" aria-label="圖例"></div>
     <section id="mapcard" class="mapcard" hidden>
       <b id="mapcard-title"></b>
       <p id="mapcard-sub"></p>
