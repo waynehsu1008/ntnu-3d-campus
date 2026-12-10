@@ -20,7 +20,11 @@ import { scatterTrees, addTrees, addCrossings, addRoadMarkings, addLamps, addBar
 import { shopfrontTexture } from './scene/textures.js';
 import { createCharacter, preloadCharacterModel } from './scene/character.js';
 import { PLAYER_SPEED } from './logic/gait.js';
-import { campusBarriers, campusColliders, roomColliders, moveCircle, blocked } from './logic/collision.js';
+import { shouldFollow, followYaw, turnToward } from './logic/camera.js';
+import { campusBarriers, campusColliders, roomColliders, moveCircle, blocked, post, boxCapsule } from './logic/collision.js';
+import { findGate, gateFixtures } from './logic/gate.js';
+import { addCampusGate, addBrickWalls, plainBrickTexture, GUARD_HEIGHT } from './scene/gate.js';
+import { addRoadDetails } from './scene/roaddetails.js';
 import { createHeightField, firstBlock } from './logic/heightfield.js';
 import { createRunDetector } from './logic/input.js';
 import { buildInterior, interiorTypeFor, interiorObstacles, interiorBounds } from './logic/interior.js';
@@ -134,6 +138,7 @@ async function main() {
   controls.maxDistance = 700;
   // 使用者拖曳視角後的一段時間內，不自動把鏡頭轉回角色身後
   let lastDrag = -10;
+  let lastInput = {}; // 這一格的方向鍵（決定鏡頭要不要跟到背後）
   controls.addEventListener('start', () => (lastDrag = performance.now() / 1000));
 
   const hemi = new THREE.HemisphereLight(0xffffff, 0xb9a48f, 1.6);
@@ -214,8 +219,16 @@ async function main() {
   const historicMisc = new MassBuilder();
   // 古蹟群附近沒有代號的小建築（校門門柱、警衛室）也用古蹟紅磚
   const adminPlace = places.find((p) => p.id === 'H101');
+  // 校門：由兩間警衛室推出位置（src/logic/gate.js）；警衛室 OSM 沒有高度，改成一層樓
+  const gate = findGate(campus.buildings, campus.meta.spawn);
+  const gateFx = gate && gateFixtures(gate);
+  const guardIds = new Set(gate?.houses.map((h) => h.id) ?? []);
   for (const x of campus.buildings) {
     if (x.campus && x.ref) continue;
+    if (guardIds.has(x.id)) {
+      addBuilding(historicMisc, { ...x, height: GUARD_HEIGHT, parts: undefined });
+      continue;
+    }
     const c = x.poly[0];
     const nearHistoric = adminPlace && Math.hypot(c[0] - adminPlace.center[0], c[1] - adminPlace.center[1]) < 90 && x.height < 15;
     if (x.campus && nearHistoric) addBuilding(historicMisc, x, { crenel: true });
@@ -256,14 +269,21 @@ async function main() {
   }
   const lamps = addLamps(scene, [...(campus.lamps ?? []), ...extraLamps]);
   // 紅綠燈改由 traffic.js 產生（會變色）
-  addBarriers(scene, campus.barriers ?? []);
+  // 圍牆：紅磚矮牆＋磚柱＋鐵欄杆；欄杆維持原本的畫法
+  const brickTex = plainBrickTexture();
+  addBarriers(scene, (campus.barriers ?? []).filter((b) => b.kind !== 'wall'));
+  addBrickWalls(scene, (campus.barriers ?? []).filter((b) => b.kind === 'wall'), { brickTex });
+  if (gate) addCampusGate(scene, gate, gateFx, { brickTex });
+  // 道路細節：停止線、機車停等區、車道線、紅線、人孔蓋、排水溝蓋（只畫出生點 450 公尺內）
+  addRoadDetails(scene, campus, ([x, z]) => Math.hypot(x - campus.meta.spawn[0], z - campus.meta.spawn[1]) < 450);
   addRooftops(scene, campus.buildings, state.highQuality);
   addVerticalSigns(scene, campus.buildings, campus.roads.filter((rd) => ['primary', 'secondary', 'tertiary', 'residential'].includes(rd.kind)), campus.meta.spawn);
   await modelReady;
   // 街頭生活：車、機車、路人、公車站、YouBike（以校園為中心）
   const life = createStreetLife(scene, campus, { center: campus.meta.spawn, radius: 330, highQuality: state.highQuality });
   // 室外碰撞：建築外牆、水池、圍牆、樹幹、路燈、號誌桿、停放的機車、候車亭
-  const colliders = campusColliders(campus, { trees: treePoints, lamps: [...(campus.lamps ?? []), ...extraLamps], capsules: life.staticColliders });
+  const gateColliders = gate ? [...gateFx.pillars.map((p) => post(p, gateFx.pillarSize / 2 + 0.15)), boxCapsule(gateFx.folded.center, Math.atan2(gate.along[0], gate.along[1]), gateFx.folded.len + 0.5, 0.5)] : [];
+  const colliders = campusColliders(campus, { trees: treePoints, lamps: [...(campus.lamps ?? []), ...extraLamps], capsules: [...life.staticColliders, ...gateColliders] });
 
   // 校內建築：每個地點一個網格，可點選、可變色
   const placeMeshes = [];
@@ -550,7 +570,8 @@ async function main() {
       camera.position.add(delta);
       controls.target.add(delta);
     }
-    if (!state.overview && moved > 0.01 && performance.now() / 1000 - lastDrag > 1.5) followBehind(dt);
+    // 只在按前進或自動走路時把鏡頭帶到背後；側移、後退時鏡頭不動，角色才不會繞圈打轉
+    if (!state.overview && moved > 0.01 && shouldFollow(lastInput) && performance.now() / 1000 - lastDrag > 1.5) followBehind(dt);
     controls.update();
     if (!state.overview && !indoor) avoidOcclusion();
     for (const d of doorMarkers) d.children[0].scale.setScalar(1 + Math.sin(clock.elapsedTime * 4) * 0.08);
@@ -598,7 +619,7 @@ async function main() {
   addEventListener('pagehide', persist);
 
   // 測試與除錯用（E2E 測試透過它讀取狀態）
-  window.__campus = { scene, state, player, grid, places, quests, isWalkable: (p) => isWalkable(grid, p), enter: (id) => enterPlace(placeById.get(id)), setHour: (h) => { hourOverride = h; applyDaytime(); }, exit: () => exitIndoor(), get indoor() { return indoor; } };
+  window.__campus = { scene, camera, controls, state, player, grid, places, quests, isWalkable: (p) => isWalkable(grid, p), enter: (id) => enterPlace(placeById.get(id)), setHour: (h) => { hourOverride = h; applyDaytime(); }, exit: () => exitIndoor(), get indoor() { return indoor; } };
 
   // ---------- 函式 ----------
   // 移動時鏡頭慢慢轉到角色身後，保持高度與距離
@@ -606,11 +627,7 @@ async function main() {
     const tgt = controls.target;
     const off = camera.position.clone().sub(tgt);
     const flat = Math.hypot(off.x, off.z);
-    const cur = Math.atan2(off.x, off.z);
-    const want = player.rotation.y + Math.PI;
-    let d = want - cur;
-    d = Math.atan2(Math.sin(d), Math.cos(d));
-    const a = cur + d * Math.min(1, dt * 2.2);
+    const a = followYaw(Math.atan2(off.x, off.z), player.rotation.y, dt);
     camera.position.set(tgt.x + Math.sin(a) * flat, camera.position.y, tgt.z + Math.cos(a) * flat);
   }
 
@@ -800,6 +817,7 @@ async function main() {
     if (k.has('s') || k.has('arrowdown')) mz -= 1;
     if (k.has('a') || k.has('arrowleft')) mx -= 1;
     if (k.has('d') || k.has('arrowright')) mx += 1;
+    lastInput = { mx, mz, autoWalk: !(mx || mz) && state.autoWalk };
     const running = k.has('shift') || runDetector.isRunning();
     const speed = (running ? RUN_SPEED : WALK_SPEED) * (indoor ? INDOOR_SLOW : 1) * dt;
 
@@ -833,10 +851,7 @@ async function main() {
     tryMove(dir.x * speed, dir.z * speed);
     if (!(mx || mz)) watchAutoWalk(Math.hypot(player.position.x - bx, player.position.z - bz) / Math.max(speed, 1e-6), dt);
     // 平滑轉身
-    const target = Math.atan2(dir.x, dir.z);
-    let diff = target - player.rotation.y;
-    diff = Math.atan2(Math.sin(diff), Math.cos(diff));
-    player.rotation.y += diff * Math.min(1, dt * 14);
+    player.rotation.y = turnToward(player.rotation.y, Math.atan2(dir.x, dir.z), dt);
   }
 
   // 自動走路被導航格子沒記錄的東西（停放的機車、樹、車）擋住時：先跳過這個路線點，一直過不去就停下來

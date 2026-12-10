@@ -145,3 +145,20 @@ test('每個建築入口都站得住：被牆推開後離門口不到 1 公尺�
     assert.ok(Math.hypot(p[0] - e.pos[0], p[1] - e.pos[1]) < 1, `${place.name} 門口被擋住`);
   }
 });
+
+test('校門：加上門柱與伸縮門後，從和平東路走得進校門', async () => {
+  const { findGate, gateFixtures } = await import('../src/logic/gate.js');
+  const gate = findGate(campus.buildings, campus.meta.spawn);
+  const fx = gateFixtures(gate);
+  const extra = [...fx.pillars.map((p) => post(p, fx.pillarSize / 2 + 0.15)), boxCapsule(fx.folded.center, Math.atan2(gate.along[0], gate.along[1]), fx.folded.len + 0.5, 0.5)];
+  const w = campusColliders(campus, { capsules: extra });
+  const start = [gate.center[0] + gate.out[0] * 6, gate.center[1] + gate.out[1] * 6];
+  assert.equal(blocked(w, start, R), false, '門外的起點被擋住');
+  const end = walk(w, start, [-gate.out[0], -gate.out[1]], 4, 4);
+  const inward = -((end[0] - gate.center[0]) * gate.out[0] + (end[1] - gate.center[1]) * gate.out[1]);
+  assert.ok(inward > 5, `只走到門內 ${inward.toFixed(1)} 公尺`);
+  // 門柱本身擋得住
+  const p = fx.pillars[0];
+  const hit = walk(w, [p[0] + gate.out[0] * 4, p[1] + gate.out[1] * 4], [-gate.out[0], -gate.out[1]], 4, 3);
+  assert.ok(Math.hypot(hit[0] - p[0], hit[1] - p[1]) >= fx.pillarSize / 2 + R, '穿過門柱');
+});

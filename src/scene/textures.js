@@ -6,7 +6,7 @@ export const BAY_WIDTH = 4;
 export const FLOOR_HEIGHT = 3.6;
 
 // 固定種子的亂數，讓每次產生的貼圖一樣
-function rng(seed) {
+export function rng(seed) {
   let s = seed >>> 0;
   return () => {
     s = (s * 1664525 + 1013904223) >>> 0;
@@ -14,7 +14,7 @@ function rng(seed) {
   };
 }
 
-function canvasTexture(size, draw, repeat) {
+export function canvasTexture(size, draw, repeat) {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = size;
   draw(canvas.getContext('2d'), size);
