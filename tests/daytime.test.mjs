@@ -45,3 +45,11 @@ test('顏色混合：0 取夜色、1 取日色、中間平均', () => {
   assert.equal(mixColor(0x000000, 0xffffff, 1), 0xffffff);
   assert.equal(mixColor(0x000000, 0x204060, 0.5), 0x102030);
 });
+
+test('時間切換：依序循環，未知的回到第一個之後', async () => {
+  const { nextTimeMode, TIME_MODES } = await import('../src/logic/daytime.js');
+  assert.equal(nextTimeMode('now').key, 'day');
+  assert.equal(nextTimeMode('night').key, 'now');
+  assert.equal(nextTimeMode('???').key, TIME_MODES[0].key);
+  assert.equal(TIME_MODES.find((m) => m.key === 'now').hour, null);
+});

@@ -30,3 +30,15 @@ export function mixColor(night, dayColor, t) {
   const m = (s) => Math.round(c(night, s) + (c(dayColor, s) - c(night, s)) * t);
   return (m(16) << 16) | (m(8) << 8) | m(0);
 }
+
+/** 時間切換按鈕：現在時間 → 白天 → 黃昏 → 夜晚 → 現在時間… hour 為 null 表示跟現在的時間 */
+export const TIME_MODES = [
+  { key: 'now', label: '現在', hour: null },
+  { key: 'day', label: '白天', hour: 14 },
+  { key: 'dusk', label: '黃昏', hour: 18 },
+  { key: 'night', label: '夜晚', hour: 21 },
+];
+export function nextTimeMode(key) {
+  const i = TIME_MODES.findIndex((m) => m.key === key);
+  return TIME_MODES[(i + 1) % TIME_MODES.length];
+}
