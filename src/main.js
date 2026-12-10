@@ -3,7 +3,8 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/OrbitControls.js';
 import { CSS2DRenderer, CSS2DObject } from 'three/addons/CSS2DRenderer.js';
 import { Sky } from 'three/addons/objects/Sky.js';
-import { createGrid, findPath, findPathTo, isWalkable, pathLength, NAV_CELL_SIZE } from './logic/nav.js';
+import { createGrid, findPath, findPathTo, isWalkable, pathLength, worldToCell, NAV_CELL_SIZE } from './logic/nav.js';
+import { chatSpots } from './logic/agents.js';
 import { buildPlaces, placesInReach, distanceToPlace, findPathToPlace } from './logic/places.js';
 import { searchPlaces } from './logic/search.js';
 import { isQuestComplete, questProgress, visitPlace, nextQuest } from './logic/quests.js';
@@ -42,7 +43,7 @@ import { reachableMask } from './logic/nav.js';
 import { entranceFor } from './logic/places.js';
 import { buildInteriorScene } from './scene/interiors.js';
 import { createMinimap } from './scene/minimap.js';
-import { createStreetLife } from './scene/traffic.js';
+import { createStreetLife, setTrafficNight } from './scene/traffic.js';
 
 const $ = (id) => document.getElementById(id);
 // 主角速度與動作原速對齊，腳步才不會滑（src/logic/gait.js）
@@ -85,6 +86,7 @@ async function main() {
   // 斑馬線：只留在汽車道上的，貼齊道路、長度等於路寬、去掉重複（停止線、車道線也用整理後的）
   campus.crossings = tidyCrossings(campus.crossings ?? [], campus.roads);
   const places = buildPlaces(campus, guide);
+  const placeById = new Map(places.map((p) => [p.id, p]));
   // 科工、機械大樓的樓層與房間改用現場平面圖（plans.json）
   const floorData = withPlans(floorDataRaw, plans);
   const buildingByRef = new Map(campus.buildings.filter((b) => b.ref).map((b) => [b.ref, b]));
@@ -295,8 +297,6 @@ async function main() {
   addRooftops(scene, campus.buildings, state.highQuality);
   addVerticalSigns(scene, campus.buildings, campus.roads.filter((rd) => ['primary', 'secondary', 'tertiary', 'residential'].includes(rd.kind)), campus.meta.spawn);
   await modelReady;
-  // 街頭生活：車、機車、路人、公車站、YouBike（以校園為中心）
-  const life = createStreetLife(scene, campus, { center: campus.meta.spawn, radius: 330, highQuality: state.highQuality });
   // 室外碰撞：建築外牆、水池、圍牆、樹幹、路燈、號誌桿、停放的機車、候車亭
   // 依街景照片加的建築配件（科工學院柱列、冷氣機、美術館門廊）；柱子和門廊也會擋路
   const mask = reachableMask(grid, campus.meta.spawn);
@@ -316,6 +316,15 @@ async function main() {
     }
     place.entrance = place.entrances[0] ?? null; // 主要入口（存檔、離開建築、任務提示用）
   }
+  // 街頭生活：車、機車、路人、公車站、YouBike（以校園為中心）；路人也走大馬路的人行道，幾棟樓門口有人站著聊天
+  const reachable = (p) => {
+    const c = worldToCell(grid, p);
+    return !!c && !!mask[c[1] * grid.cols + c[0]];
+  };
+  const chatDoors = ['H101', 'H202', 'H201', 'H106', 'H207', 'H102', 'H203'].map((id) => placeById.get(id)?.entrance).filter(Boolean);
+  const life = createStreetLife(scene, campus, {
+    center: campus.meta.spawn, radius: 330, highQuality: state.highQuality, walkable: reachable, groupSpots: chatSpots(chatDoors, reachable),
+  });
   const extrasColliders = [];
   const acSpots = [];
   for (const place of places) {
@@ -346,7 +355,6 @@ async function main() {
 
   // 校內建築：每個地點一個網格，可點選、可變色
   const placeMeshes = [];
-  const placeById = new Map(places.map((p) => [p.id, p]));
   const buildingById = new Map(campus.buildings.map((x) => [x.id, x]));
   const labels = new Map();
   for (const place of places) {
@@ -1414,6 +1422,7 @@ async function main() {
     renderer.toneMappingExposure = 0.85 + s.day * 0.2;
     for (const m of nightMats) m.emissiveIntensity = night * (m === shopMat ? 0.75 : 0.5);
     lamps.setNight(s.lightsOn ? night : 0);
+    setTrafficNight(s.lightsOn ? night : 0); // 車頭燈、車尾燈
     return s;
   }
 

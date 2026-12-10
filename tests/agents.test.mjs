@@ -47,3 +47,46 @@ test('只有擋在正前方才算被擋住', () => {
   assert.equal(blockedBy([0, 0], [1, 0], [3, 4]), false); // 在旁邊
   assert.equal(blockedBy([0, 0], [1, 0], [10, 0]), false); // 太遠
 });
+
+test('路人走到底先停一下再掉頭', async () => {
+  const { buildPath: bp, createAgent: ca, stepAgent: st } = await import('../src/logic/agents.js');
+  const a = ca({ path: bp([[0, 0], [10, 0]]), speed: 2, s: 9, restAtEnds: 2 });
+  st(a, 1); // 撞到端點掉頭
+  assert.equal(a.dir, -1);
+  assert.equal(a.rest, 2);
+  const s0 = a.s;
+  st(a, 1.5);
+  st(a, 0.5);
+  assert.equal(a.s, s0, '休息中不該移動');
+  st(a, 1);
+  assert.ok(a.s < s0);
+});
+
+test('路人互相閃避：前面有人就往右讓，沒人再回到原位', async () => {
+  const { avoidOffset } = await import('../src/logic/agents.js');
+  const agent = { offset: 0, home: 0.3 };
+  const pose = { pos: [0, 0], forward: [1, 0] };
+  assert.equal(avoidOffset(agent, pose, [[2, 0.2]]), 0.9);
+  assert.equal(avoidOffset(agent, pose, [[-2, 0]]), 0.3, '後面的人不用讓');
+  assert.equal(avoidOffset({ offset: 1.5, home: 0 }, pose, [[1, 0]]), 1.6, '最多讓 1.6 公尺');
+});
+
+test('人行道路線：在路面外、走得到的段落才算', async () => {
+  const { sidewalkLines } = await import('../src/logic/agents.js');
+  const roads = [{ kind: 'secondary', width: 14, line: [[0, 0], [60, 0]] }, { kind: 'footway', width: 2, line: [[0, 30], [60, 30]] }];
+  // z>0 那側整段走得到；z<0 那側 x 在 20～30 之間有建築擋住，前面那段只有 18 公尺太短不算
+  const walkable = ([x, z]) => z > 0 || x < 20 || x > 30;
+  const lines = sidewalkLines(roads, walkable);
+  assert.equal(lines.length, 2);
+  assert.ok(lines.every((l) => l.every(([x, z]) => z > 0 || x > 30)));
+  for (const l of lines) for (const [, z] of l) assert.ok(Math.abs(Math.abs(z) - 8.6) < 0.01);
+});
+
+test('聊天小團體：在門口外、走得到的地方，2～3 人', async () => {
+  const { chatSpots } = await import('../src/logic/agents.js');
+  const doors = [{ pos: [0, 0], facing: 0 }, { pos: [50, 0], facing: Math.PI }];
+  const spots = chatSpots(doors, ([x]) => x < 40);
+  assert.equal(spots.length, 1);
+  assert.ok(spots[0].p[1] < -3, '應該在門口外（背對建築那側）');
+  assert.ok(spots[0].n >= 2 && spots[0].n <= 3);
+});

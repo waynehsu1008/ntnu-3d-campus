@@ -1,6 +1,6 @@
 // 街頭生活：行駛的汽車與機車、走路的行人、路邊停的機車、公車站、YouBike 站
 import * as THREE from 'three';
-import { buildPath, createAgent, stepAgent, agentPose, blockedBy } from '../logic/agents.js';
+import { buildPath, createAgent, stepAgent, agentPose, blockedBy, avoidOffset, sidewalkLines } from '../logic/agents.js';
 import { boxCapsule, post } from '../logic/collision.js';
 import { createNpc } from './character.js';
 import { genderOf } from '../logic/people.js';
@@ -70,23 +70,76 @@ function makeCar(color, taxi) {
   return g;
 }
 
-/** 機車加騎士（戴安全帽），車頭朝 +z */
-function makeScooter(color, helmet, withRider = true) {
+// 車燈材質共用：晚上一起變亮（setTrafficNight）
+const headLamp = lam(0xfff6d8, { emissive: 0xfff0c0, emissiveIntensity: 0.15 });
+const tailLamp = lam(0xd0302a, { emissive: 0xff2a1a, emissiveIntensity: 0.2 });
+/** 晚上 f=1、白天 f=0：車頭燈、車尾燈的亮度 */
+export function setTrafficNight(f) {
+  headLamp.emissiveIntensity = 0.15 + f * 1.6;
+  tailLamp.emissiveIntensity = 0.2 + f * 1.4;
+}
+
+/**
+ * 速克達＋騎士（台灣常見的樣子），車頭朝 +z。
+ * 回傳外層群組（位置、方向），lean 是內層群組：轉彎時繞前後軸傾斜
+ */
+function makeScooter(color, helmet, withRider = true, seed = 0) {
   const g = new THREE.Group();
+  const lean = new THREE.Group();
+  g.add(lean);
+  g.userData.lean = lean;
   const paint = lam(color);
-  part(new THREE.BoxGeometry(0.5, 0.45, 1.5), paint, 0, 0.55, 0, g);
-  part(new THREE.BoxGeometry(0.45, 0.12, 0.7), lam(0x1d1f24), 0, 0.84, -0.2, g); // 座墊
-  part(new THREE.BoxGeometry(0.42, 0.7, 0.25), paint, 0, 0.75, 0.62, g); // 車頭
-  part(new THREE.BoxGeometry(0.75, 0.05, 0.05), lam(0x333333), 0, 1.15, 0.6, g); // 把手
-  const w = new THREE.CylinderGeometry(0.24, 0.24, 0.12, 10);
+  const dark = lam(0x1d1f24);
+  const grey = lam(0x6b7078);
+  // 車身：踏板、前擋板、車頭、後車殼（膠囊）、座墊
+  part(new THREE.BoxGeometry(0.4, 0.08, 0.62), dark, 0, 0.3, 0.08, lean); // 腳踏板
+  const apron = part(new THREE.BoxGeometry(0.46, 0.72, 0.1), paint, 0, 0.66, 0.46, lean); // 前擋板
+  apron.rotation.x = -0.22;
+  part(new THREE.BoxGeometry(0.36, 0.22, 0.28), paint, 0, 1.04, 0.56, lean); // 車頭
+  part(new THREE.BoxGeometry(0.2, 0.1, 0.04), headLamp, 0, 1.05, 0.71, lean); // 頭燈
+  const rear = part(new THREE.CapsuleGeometry(0.21, 0.5, 4, 10), paint, 0, 0.6, -0.36, lean);
+  rear.rotation.x = Math.PI / 2;
+  rear.scale.set(1.05, 1, 0.9);
+  part(new THREE.BoxGeometry(0.34, 0.1, 0.66), dark, 0, 0.86, -0.3, lean); // 座墊
+  part(new THREE.BoxGeometry(0.22, 0.07, 0.04), tailLamp, 0, 0.74, -0.74, lean); // 尾燈
+  part(new THREE.BoxGeometry(0.2, 0.12, 0.02), lam(0xf4f4f0), 0, 0.56, -0.74, lean); // 車牌
+  part(new THREE.BoxGeometry(0.06, 0.5, 0.06), grey, 0, 0.62, 0.62, lean).rotation.x = -0.3; // 前叉
+  part(new THREE.BoxGeometry(0.72, 0.04, 0.04), grey, 0, 1.17, 0.5, lean); // 把手
+  for (const x of [-0.36, 0.36]) part(new THREE.CylinderGeometry(0.025, 0.025, 0.12, 6), dark, x, 1.17, 0.5, lean).rotation.z = Math.PI / 2;
+  // 照後鏡
+  for (const x of [-0.29, 0.29]) {
+    part(new THREE.CylinderGeometry(0.012, 0.012, 0.2, 4), grey, x, 1.27, 0.5, lean);
+    part(new THREE.BoxGeometry(0.11, 0.07, 0.02), dark, x, 1.39, 0.5, lean);
+  }
+  const w = new THREE.CylinderGeometry(0.22, 0.22, 0.11, 12);
   w.rotateZ(Math.PI / 2);
-  part(w, tire, 0, 0.24, 0.6, g);
-  part(w, tire, 0, 0.24, -0.6, g);
+  part(w, tire, 0, 0.22, 0.62, lean);
+  part(w, tire, 0, 0.22, -0.56, lean);
   if (withRider) {
-    part(new THREE.CapsuleGeometry(0.2, 0.4, 3, 8), lam([0x2f3540, 0x6d8798, 0xc0392b, 0xe9e2d6][Math.floor(color % 4)]), 0, 1.3, -0.15, g);
-    part(new THREE.SphereGeometry(0.19, 10, 8), lam(helmet), 0, 1.72, -0.12, g);
-    part(new THREE.CapsuleGeometry(0.08, 0.4, 3, 6), lam(0x2f3540), -0.15, 0.95, 0.1, g).rotation.x = -1.2;
-    part(new THREE.CapsuleGeometry(0.08, 0.4, 3, 6), lam(0x2f3540), 0.15, 0.95, 0.1, g).rotation.x = -1.2;
+    const shirts = [0x2f3540, 0x6d8798, 0xc0392b, 0xe9e2d6, 0x3d6b4a, 0x8a6d4e];
+    const shirt = lam(shirts[Math.floor(seed * shirts.length) % shirts.length]);
+    const pants = lam(seed > 0.5 ? 0x2a3140 : 0x4b5563);
+    const skin = lam(0xd9a98a);
+    // 上半身略往前傾
+    const torso = part(new THREE.CapsuleGeometry(0.17, 0.36, 4, 8), shirt, 0, 1.28, -0.22, lean);
+    torso.rotation.x = 0.22;
+    // 安全帽與深色護目鏡
+    part(new THREE.SphereGeometry(0.17, 12, 10), lam(helmet), 0, 1.72, -0.12, lean);
+    part(new THREE.SphereGeometry(0.175, 12, 8, Math.PI * 0.15, Math.PI * 0.7, Math.PI * 0.32, Math.PI * 0.26), lam(0x14181d), 0, 1.7, -0.1, lean);
+    part(new THREE.SphereGeometry(0.1, 8, 6), skin, 0, 1.6, -0.09, lean); // 下巴
+    // 手臂：肩膀到把手
+    for (const sx of [-1, 1]) {
+      const arm = part(new THREE.CapsuleGeometry(0.055, 0.5, 3, 6), shirt, sx * 0.24, 1.3, 0.14, lean);
+      arm.rotation.x = 1.05;
+      arm.rotation.z = -sx * 0.18;
+      part(new THREE.SphereGeometry(0.05, 6, 5), skin, sx * 0.34, 1.18, 0.48, lean);
+      // 大腿往前、小腿往下踩在踏板
+      const thigh = part(new THREE.CapsuleGeometry(0.075, 0.36, 3, 6), pants, sx * 0.12, 0.96, -0.02, lean);
+      thigh.rotation.x = 1.35;
+      const shin = part(new THREE.CapsuleGeometry(0.065, 0.42, 3, 6), pants, sx * 0.13, 0.62, 0.18, lean);
+      shin.rotation.x = 0.2;
+      part(new THREE.BoxGeometry(0.1, 0.07, 0.22), dark, sx * 0.13, 0.37, 0.24, lean); // 鞋
+    }
   }
   return g;
 }
@@ -149,11 +202,15 @@ function makeBikeStation(name) {
 /**
  * 建立街頭生活。回傳 update(dt, playerPos, camPos)
  */
-export function createStreetLife(scene, campus, { center = [0, 0], radius = 320, highQuality = true } = {}) {
+export function createStreetLife(scene, campus, { center = [0, 0], radius = 320, highQuality = true, walkable = null, groupSpots = [] } = {}) {
   const r = rand(20261209);
   const near = (line) => line.some(([x, z]) => Math.hypot(x - center[0], z - center[1]) < radius);
   const carRoads = campus.roads.filter((rd) => CAR_KINDS.has(rd.kind) && rd.line.length >= 2 && near(rd.line)).map((rd) => ({ rd, path: buildPath(rd.line) })).filter((x) => x.path.length > 40);
   const walkRoads = campus.roads.filter((rd) => WALK_KINDS.has(rd.kind) && near(rd.line)).map((rd) => ({ rd, path: buildPath(rd.line) })).filter((x) => x.path.length > 15);
+  // 大馬路兩側的人行道（走得到的段落），讓和平東路、師大路上也有人走
+  const sidewalks = walkable
+    ? sidewalkLines(campus.roads, walkable).filter((l) => near(l)).map((line) => ({ rd: { width: 2.4 }, path: buildPath(line) }))
+    : [];
 
   // 依道路長度加權挑選
   const pickRoad = (list) => {
@@ -192,7 +249,7 @@ export function createStreetLife(scene, campus, { center = [0, 0], radius = 320,
     }
     // 台北特色：機車很多，靠路邊騎
     for (let i = 0; i < 40; i++) {
-      const obj = makeScooter([0xf4f4f2, 0x1f2328, 0xc0392b, 0x2f6db5, 0x9aa0a6, 0xe8b923][Math.floor(r() * 6)], [0xffffff, 0xe8b923, 0x2f6db5, 0x1f2328, 0xd94f8a][Math.floor(r() * 5)]);
+      const obj = makeScooter([0xf4f4f2, 0x1f2328, 0xc0392b, 0x2f6db5, 0x9aa0a6, 0xe8b923][Math.floor(r() * 6)], [0xffffff, 0xe8b923, 0x2f6db5, 0x1f2328, 0xd94f8a][Math.floor(r() * 5)], true, r());
       const id = pickEdge();
       const v = createVehicle(graph, id, { forward: r() < 0.5, t: r() * graph.edges[id].len, speed: 6 + r() * 4, laneRatio: 0.4 });
       vehicles.push({ obj, v, base: v.speed, len: 1.8 });
@@ -282,11 +339,33 @@ export function createStreetLife(scene, campus, { center = [0, 0], radius = 320,
 
   // 路人
   const walkers = [];
+  // 站著聊天的小團體：校內建築門口外幾公尺，兩三個人面對面
+  const nWalk = 26;
+  const nSide = sidewalks.length ? 10 : 0;
+  const total = nWalk + nSide + groupSpots.reduce((s, g) => s + g.n, 0);
   if (walkRoads.length) {
-    for (let i = 0; i < 34; i++) {
-      const { rd, path } = pickRoad(walkRoads);
-      const agent = createAgent({ path, speed: 1.0 + r() * 0.5, offset: (r() - 0.5) * Math.min(rd.width, 3), s: r() * path.length, dir: r() < 0.5 ? 1 : -1 });
-      const w = { npc: null, agent, seed: i * 17 + 3, gender: genderOf(i, i * 17 + 3), talkCount: 0, talkUntil: 0 };
+    let gi = 0;
+    let gk = 0;
+    for (let i = 0; i < total; i++) {
+      let agent;
+      let face = null;
+      if (i < nWalk + nSide) {
+        const { rd, path } = pickRoad(i < nWalk ? walkRoads : sidewalks);
+        agent = createAgent({ path, speed: 1.0 + r() * 0.5, offset: (r() - 0.5) * Math.min(rd.width, 3), s: r() * path.length, dir: r() < 0.5 ? 1 : -1, restAtEnds: 1 + r() * 3 });
+      } else {
+        // 小團體的第 gk 個人：圍著中心點站
+        const g = groupSpots[gi];
+        const a = (gk / g.n) * Math.PI * 2 + g.turn;
+        const pos = [g.p[0] + Math.sin(a) * 0.75, g.p[1] + Math.cos(a) * 0.75];
+        agent = createAgent({ path: buildPath([pos, [pos[0] + 0.01, pos[1]]]), speed: 0 });
+        agent.paused = true;
+        face = Math.atan2(g.p[0] - pos[0], g.p[1] - pos[1]);
+        if (++gk >= g.n) {
+          gk = 0;
+          gi++;
+        }
+      }
+      const w = { npc: null, agent, idle: face !== null, face, seed: i * 17 + 3, gender: genderOf(i, i * 17 + 3), talkCount: 0, talkUntil: 0 };
       walkers.push(w);
       // 模型是非同步複製的，好了再放進場景
       createNpc(i * 17 + 3, i).then((npc) => {
@@ -422,12 +501,36 @@ export function createStreetLife(scene, campus, { center = [0, 0], radius = 320,
         stepVehicle(graph, x.v, dt, { canEnter, rnd: r });
         const p = vehiclePose(graph, x.v);
         x.obj.position.set(p.pos[0], 0.12, p.pos[1]);
-        // 轉彎時平滑轉向
+        // 轉彎時平滑轉向；機車往彎的內側傾斜
         let d = p.heading - x.obj.rotation.y;
         d = Math.atan2(Math.sin(d), Math.cos(d));
-        x.obj.rotation.y += d * Math.min(1, dt * 8);
+        const turn = d * Math.min(1, dt * 8);
+        x.obj.rotation.y += turn;
+        const lean = x.obj.userData.lean;
+        if (lean && dt > 0) {
+          const want = Math.max(-0.35, Math.min(0.35, -(turn / dt) * 0.22 * (x.v.speed / 6)));
+          lean.rotation.z += (want - lean.rotation.z) * Math.min(1, dt * 5);
+        }
       });
-      for (const w of walkers) {
+      const walkerPos = walkers.map((w) => agentPose(w.agent).pos);
+      for (const [wi, w] of walkers.entries()) {
+        if (w.idle) {
+          // 站著聊天的人：不走動，偶爾比手勢；被玩家搭話時轉向玩家
+          if (!w.npc) continue;
+          const talking = w.talkUntil > clockT;
+          const p = agentPose(w.agent).pos;
+          w.npc.object.position.set(p[0], 0.14, p[1]);
+          w.npc.object.rotation.y = talking ? Math.atan2(playerPos[0] - p[0], playerPos[1] - p[1]) : w.face;
+          const nearCam = Math.hypot(p[0] - camPos[0], p[1] - camPos[1]);
+          w.npc.object.visible = nearCam < 260;
+          if (nearCam < 90) w.npc.update(dt, 0);
+          continue;
+        }
+        // 前方有其他路人：往右手邊讓開，過了再慢慢回到原本的位置
+        const pose = agentPose(w.agent);
+        const others = walkerPos.filter((q, j) => j !== wi && Math.abs(q[0] - pose.pos[0]) < 4 && Math.abs(q[1] - pose.pos[1]) < 4);
+        const wantOff = avoidOffset(w.agent, pose, others);
+        w.agent.offset += (wantOff - w.agent.offset) * Math.min(1, dt * 2.5);
         stepAgent(w.agent, dt);
         if (!w.npc) continue;
         // 聊天中：停下來面向玩家
@@ -441,13 +544,14 @@ export function createStreetLife(scene, campus, { center = [0, 0], radius = 320,
           w.waitT = 0;
         }
         w.agent.paused = talking || waiting;
+        const resting = w.agent.rest > 0;
         const p = agentPose(w.agent);
         w.npc.object.position.set(p.pos[0], 0.14, p.pos[1]);
         w.npc.object.rotation.y = talking ? Math.atan2(playerPos[0] - p.pos[0], playerPos[1] - p.pos[1]) : p.heading;
         // 只有鏡頭附近的路人才算手腳動作，省效能
         const near = Math.hypot(p.pos[0] - camPos[0], p.pos[1] - camPos[1]) < 90;
         w.npc.object.visible = Math.hypot(p.pos[0] - camPos[0], p.pos[1] - camPos[1]) < 260;
-        if (near) w.npc.update(dt, w.agent.paused ? 0 : w.agent.speed);
+        if (near) w.npc.update(dt, w.agent.paused || resting ? 0 : w.agent.speed);
       }
     },
   };
