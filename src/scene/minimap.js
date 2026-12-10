@@ -1,4 +1,6 @@
-// 小地圖（圓形、跟著鏡頭旋轉）與大地圖（M 鍵，點一下設定目的地）
+// 小地圖（圓形、跟著鏡頭旋轉）與大地圖（M 鍵：滾輪／雙指縮放、拖曳平移；點建築看介紹與平面圖，點空地設定目的地）
+import { fitView, clampView, zoomAt, panBy, centerOn, toMap as viewToMap, isTap } from '../logic/mapview.js';
+import { pointInPolygon } from '../logic/geometry.js';
 const PX = 2; // 底圖每公尺幾個像素
 
 const COLORS = {
@@ -98,15 +100,16 @@ function drawBlip(g, x, y, color, label) {
 }
 
 /**
- * @param {{campus, places, mini: HTMLCanvasElement, big: HTMLCanvasElement, onWaypoint:(p:[number,number])=>void}} opts
+ * @param {{campus, places, mini: HTMLCanvasElement, big: HTMLCanvasElement, onWaypoint:(p:[number,number])=>void, onPlace?:(place)=>void}} opts
  */
-export function createMinimap({ campus, places, mini, big, onWaypoint }) {
+export function createMinimap({ campus, places, mini, big, onWaypoint, onPlace = null }) {
   const base = renderBase(campus, places);
   const ctx = mini.getContext('2d');
   const bctx = big.getContext('2d');
   let bigOpen = false;
   let lastState = null;
-  let bigView = null;
+  let bigView = null; // { s, ox, oy }：大地圖目前的縮放與位置（關掉再開會保留）
+  let selected = null; // 大地圖上選中的建築（畫外框）
 
   function resize(canvas) {
     const dpr = Math.min(devicePixelRatio, 2);
@@ -217,16 +220,33 @@ export function createMinimap({ campus, places, mini, big, onWaypoint }) {
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.fillStyle = '#151b21';
     g.fillRect(0, 0, w, h);
-    const s = Math.min((w - 40) / base.canvas.width, (h - 40) / base.canvas.height);
-    const ox = (w - base.canvas.width * s) / 2;
-    const oy = (h - base.canvas.height * s) / 2;
-    bigView = { s, ox, oy };
-    g.drawImage(base.canvas, ox, oy, base.canvas.width * s, base.canvas.height * s);
+    const cw = base.canvas.width;
+    const ch = base.canvas.height;
+    if (!bigView) {
+      // 第一次打開：放大 2.5 倍、以玩家為中心
+      const fit = fitView(cw, ch, w, h);
+      bigView = { ...fit, s: fit.s * 2.5 };
+      if (lastState) bigView = centerOn(bigView, base.toMap(...lastState.player), w, h);
+    }
+    bigView = clampView(bigView, cw, ch, w, h);
+    const { s, ox, oy } = bigView;
+    g.imageSmoothingEnabled = s < 2;
+    g.drawImage(base.canvas, ox, oy, cw * s, ch * s);
     const at = (p) => {
       const [mx, mz] = base.toMap(...p);
       return [ox + mx * s, oy + mz * s];
     };
-    g.font = 'bold 12px "Microsoft JhengHei", sans-serif';
+    if (selected) {
+      g.strokeStyle = '#ffd23f';
+      g.lineWidth = 3;
+      for (const poly of selected.polys) {
+        g.beginPath();
+        poly.forEach((pt, i) => (i ? g.lineTo(...at(pt)) : g.moveTo(...at(pt))));
+        g.closePath();
+        g.stroke();
+      }
+    }
+    g.font = `bold ${Math.round(Math.min(16, 10 + s * 1.5))}px "Microsoft JhengHei", sans-serif`;
     g.textAlign = 'center';
     g.textBaseline = 'middle';
     for (const p of places) {
@@ -260,14 +280,78 @@ export function createMinimap({ campus, places, mini, big, onWaypoint }) {
     g.restore();
   }
 
-  big.addEventListener('click', (e) => {
+  // 操作：滾輪縮放、單指／滑鼠拖曳平移、雙指縮放；沒有移動的點一下才算選取
+  const pointers = new Map();
+  let down = null;
+  let pinch = null;
+  const local = (e) => {
+    const r = big.getBoundingClientRect();
+    return [e.clientX - r.left, e.clientY - r.top];
+  };
+  const redraw = () => bigOpen && drawBig();
+  big.addEventListener('wheel', (e) => {
     if (!bigView) return;
-    const rect = big.getBoundingClientRect();
-    const mx = (e.clientX - rect.left - bigView.ox) / bigView.s;
-    const mz = (e.clientY - rect.top - bigView.oy) / bigView.s;
-    if (mx < 0 || mz < 0 || mx > base.canvas.width || mz > base.canvas.height) return;
-    onWaypoint(base.toWorld(mx, mz));
+    e.preventDefault();
+    bigView = zoomAt(bigView, Math.exp(-e.deltaY * 0.0015), local(e));
+    redraw();
+  }, { passive: false });
+  big.addEventListener('pointerdown', (e) => {
+    big.setPointerCapture(e.pointerId);
+    pointers.set(e.pointerId, local(e));
+    if (pointers.size === 1) down = { x: e.clientX, y: e.clientY, t: performance.now() };
+    if (pointers.size === 2) {
+      const [a, b] = [...pointers.values()];
+      pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]) };
+      down = null; // 雙指不算點一下
+    }
   });
+  big.addEventListener('pointermove', (e) => {
+    if (!pointers.has(e.pointerId) || !bigView) return;
+    const prev = pointers.get(e.pointerId);
+    const cur = local(e);
+    pointers.set(e.pointerId, cur);
+    if (pointers.size === 1) {
+      bigView = panBy(bigView, cur[0] - prev[0], cur[1] - prev[1]);
+      big.style.cursor = 'grabbing';
+    } else if (pointers.size === 2 && pinch) {
+      const [a, b] = [...pointers.values()];
+      const d = Math.hypot(a[0] - b[0], a[1] - b[1]);
+      if (pinch.d > 0) bigView = zoomAt(bigView, d / pinch.d, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]);
+      pinch.d = d;
+    }
+    redraw();
+  });
+  const release = (e) => {
+    if (!pointers.has(e.pointerId)) return;
+    pointers.delete(e.pointerId);
+    if (pointers.size < 2) pinch = null;
+    big.style.cursor = '';
+    if (e.type !== 'pointerup' || !down || !bigView) return;
+    const tap = isTap(down, { x: e.clientX, y: e.clientY, t: performance.now() });
+    down = null;
+    if (!tap) return;
+    const [mx, mz] = viewToMap(bigView, local(e));
+    if (mx < 0 || mz < 0 || mx > base.canvas.width || mz > base.canvas.height) return;
+    const world = base.toWorld(mx, mz);
+    const hit = onPlace && places.find((pl) => pl.polys.some((poly) => pointInPolygon(world, poly)));
+    if (hit) {
+      selected = hit;
+      redraw();
+      onPlace(hit);
+    } else {
+      selected = null;
+      onWaypoint(world);
+    }
+  };
+  big.addEventListener('pointerup', release);
+  big.addEventListener('pointercancel', release);
+
+  /** 按鈕用：以畫面中心縮放 */
+  const zoomCenter = (f) => {
+    if (!bigView) return;
+    bigView = zoomAt(bigView, f, [big.clientWidth / 2, big.clientHeight / 2]);
+    redraw();
+  };
 
   return {
     draw,
@@ -276,5 +360,17 @@ export function createMinimap({ campus, places, mini, big, onWaypoint }) {
       if (open) drawBig();
     },
     isBigOpen: () => bigOpen,
+    zoomIn: () => zoomCenter(1.5),
+    zoomOut: () => zoomCenter(1 / 1.5),
+    /** 回到玩家位置 */
+    centerOnPlayer() {
+      if (!bigView || !lastState) return;
+      bigView = centerOn(bigView, base.toMap(...lastState.player), big.clientWidth, big.clientHeight);
+      redraw();
+    },
+    clearSelection() {
+      selected = null;
+      redraw();
+    },
   };
 }

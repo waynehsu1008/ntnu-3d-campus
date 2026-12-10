@@ -237,3 +237,35 @@ kbd {
   text-align: center;
 }
 .subtitle b { color: #ff8fb1; }
+
+/* 大地圖：縮放按鈕與建築卡片 */
+.bigmap__canvas { cursor: grab; touch-action: none; }
+.bigmap__zoom { position: absolute; right: 16px; top: 16px; display: flex; flex-direction: column; gap: 6px; }
+.bigmap__zoom .btn { width: 42px; height: 42px; padding: 0; font-size: 20px; }
+.mapcard {
+  position: absolute; left: 16px; top: 16px; width: min(320px, calc(100% - 90px)); background: #fff; color: #222;
+  border-radius: 10px; padding: 12px 14px; box-shadow: 0 6px 24px rgba(0,0,0,.35);
+}
+.mapcard b { font-size: 16px; }
+.mapcard p { margin: 6px 0 10px; font-size: 13px; color: #555; line-height: 1.5; max-height: 6em; overflow: auto; }
+.mapcard__actions { display: flex; gap: 6px; flex-wrap: wrap; }
+
+/* 平面圖視窗 */
+.planview {
+  position: fixed; inset: 4vh 4vw; z-index: 50; background: #fff; border-radius: 12px; box-shadow: 0 10px 40px rgba(0,0,0,.45);
+  display: flex; flex-direction: column; overflow: hidden;
+}
+.planview__head { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; border-bottom: 1px solid #eee; font-size: 17px; }
+.planview__tabs { display: flex; gap: 4px; padding: 8px 12px; overflow-x: auto; border-bottom: 1px solid #eee; }
+.planview__tab { border: 1px solid #d5cfc4; background: #f7f4ee; border-radius: 16px; padding: 4px 12px; font-size: 13px; cursor: pointer; white-space: nowrap; }
+.planview__tab.is-active { background: #b5543c; border-color: #b5543c; color: #fff; }
+.planview__body { flex: 1; position: relative; min-height: 0; }
+.planview__canvas { width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
+.planview__list { position: absolute; inset: 0; overflow: auto; padding: 14px; display: flex; flex-wrap: wrap; align-content: flex-start; gap: 8px; font-size: 14px; color: #555; }
+.planview__chip { border: 1px solid #cfc7b8; background: #fbf8f1; border-radius: 6px; padding: 8px 10px; cursor: pointer; font-size: 14px; }
+.planview__chip.is-target { background: #fff3c4; }
+.planview__chip.is-picked { background: #ffd23f; border-color: #c9a100; }
+.planview__foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 14px; border-top: 1px solid #eee; font-size: 14px; }
+.planview__note { padding: 0 14px 8px; color: #8a7a68; }
+@media (max-width: 720px) { .planview { inset: 0; border-radius: 0; } }
+.planview[hidden], .planview [hidden], .mapcard[hidden] { display: none !important; }

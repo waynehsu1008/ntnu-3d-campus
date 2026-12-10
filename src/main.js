@@ -15,6 +15,7 @@ import { windowMask } from './scene/textures.js';
 import { sunState, mixColor } from './logic/daytime.js';
 import { pickLine } from './logic/dialogue.js';
 import { tidyCrossings } from './logic/roadmarks.js';
+import { createPlanViewer } from './scene/planview.js';
 import { styleFor, seedOf } from './logic/styles.js';
 import { brickFacade, cityFacades, roofTexture, asphaltTexture, pavingTexture, grassTexture, trackTexture } from './scene/textures.js';
 import { scatterTrees, addTrees, addCrossings, addRoadMarkings, addLamps, addBarriers, addRooftops, addVerticalSigns, addCurbs } from './scene/streetscape.js';
@@ -442,8 +443,71 @@ async function main() {
       setRoute(path, false);
       toast(`已設定目的地，約 ${Math.round(pathLength(path))} 公尺`);
     },
+    onPlace: (place) => showMapCard(place),
   });
   $('bigmap-close').onclick = closeBigMap;
+  $('bigmap-in').onclick = () => minimap.zoomIn();
+  $('bigmap-out').onclick = () => minimap.zoomOut();
+  $('bigmap-me').onclick = () => minimap.centerOnPlayer();
+  $('mapcard-close').onclick = () => {
+    $('mapcard').hidden = true;
+    minimap.clearSelection();
+  };
+
+  // 平面圖：大地圖的建築卡片、或在室內按「平面圖」（P）打開
+  const planViewer = createPlanViewer({
+    root: $('planview'),
+    title: $('planview-title'),
+    tabs: $('planview-tabs'),
+    canvas: $('planview-canvas'),
+    list: $('planview-list'),
+    info: $('planview-info'),
+    go: $('planview-go'),
+    close: $('planview-close'),
+    note: $('planview-note'),
+    onGo: (place, floor, label) => goToRoom(place, floor, label),
+  });
+  function openPlan(place) {
+    const here = indoor?.place === place && indoor.mode === 'floor' ? { floor: indoor.floor, pos: playerPos() } : null;
+    planViewer.open({
+      place,
+      floors: floorsOf(place),
+      floor: here?.floor ?? (state.targetRoom?.placeId === place.id ? state.targetRoom.floor : undefined),
+      getPlan: (f) => plans.buildings[place.id]?.floors[floorLabel(f)] ?? null,
+      getDoors: (f) => floorDoors(floorData.buildings[place.id], f),
+      here,
+      target: state.targetRoom?.placeId === place.id ? state.targetRoom.label : null,
+    });
+  }
+  /** 從平面圖選的房間：同一棟樓裡直接換到那一層，不然先走到那棟樓 */
+  function goToRoom(place, floor, label) {
+    state.targetRoom = { placeId: place.id, floor, floorLabel: floorLabel(floor), label, code: label };
+    if (indoor?.place === place && indoor.mode === 'floor') {
+      enterPlace(place, { floor, via: indoor.via });
+      toast(`到 ${floorName(floor)} 找 ${label}（黃色的門）`);
+      return;
+    }
+    if (indoor) exitIndoor(true);
+    closeBigMap();
+    selectPlace(place, true);
+    routeToPlace(place, true);
+    toast(`前往 ${place.name}，進門後會直接到 ${floorName(floor)}`);
+  }
+  function showMapCard(place) {
+    $('mapcard').hidden = false;
+    $('mapcard-title').textContent = `${place.name}`;
+    $('mapcard-sub').textContent = place.summary;
+    $('mapcard-plan').hidden = !hasFloors(place);
+    $('mapcard-plan').onclick = () => openPlan(place);
+    $('mapcard-go').onclick = () => {
+      $('mapcard').hidden = true;
+      if (indoor) exitIndoor(true);
+      closeBigMap();
+      selectPlace(place, true);
+      routeToPlace(place, true);
+    };
+  }
+  $('btn-plan').onclick = () => indoor && openPlan(indoor.place);
   $('btn-map').onclick = () => (minimap.isBigOpen() ? closeBigMap() : openBigMap());
   $('prompt').onclick = () => interact();
 
@@ -614,6 +678,7 @@ async function main() {
     if (k === 'v' && !indoor) setFollowCamera(state.overview);
     if (k === 'e' && !e.repeat) interact();
     if (k === 'm' && !e.repeat) (minimap.isBigOpen() ? closeBigMap() : openBigMap());
+    if (k === 'p' && !e.repeat && indoor && hasFloors(indoor.place)) (planViewer.isOpen() ? planViewer.close() : openPlan(indoor.place));
     if (k === 'h') $('help').hidden = !$('help').hidden;
     // 走廊裡換樓層：PageUp／PageDown，或 Q（下樓）／R（上樓）
     if (indoor?.mode === 'floor' && !e.repeat && ['pageup', 'r', 'pagedown', 'q'].includes(k)) {
@@ -621,6 +686,7 @@ async function main() {
       stepFloor(k === 'pageup' || k === 'r' ? 1 : -1);
     }
     if (k === 'escape') {
+      if (planViewer.isOpen()) return planViewer.close(); // 先關平面圖，大地圖留著
       closeBigMap();
       closeInfo();
       $('help').hidden = true;
@@ -974,6 +1040,7 @@ async function main() {
       $('room-banner').hidden = false;
       $('room-name').textContent = mode === 'floor' ? `${place.name} ${floorName(floor)}` : mode === 'classroom' ? layout.title : place.name;
       $('room-type').textContent = mode === 'floor' ? layout.notes : `${layout.title}（示意）`;
+      $('btn-plan').hidden = !hasFloors(place);
       renderFloorBar();
       persist();
     });
@@ -1037,6 +1104,7 @@ async function main() {
       setFollowCamera(true);
       $('room-banner').hidden = true;
       $('floor-bar').hidden = true;
+      $('btn-plan').hidden = true;
       clearRoute();
     };
     if (instant) go();
@@ -1068,6 +1136,7 @@ async function main() {
   }
   function closeBigMap() {
     $('bigmap').hidden = true;
+    $('mapcard').hidden = true;
     minimap.setBigOpen(false);
   }
 

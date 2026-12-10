@@ -64,6 +64,7 @@
 
   <div class="toolbar">
     <button id="btn-map" class="btn btn--tool" title="大地圖 (M)">地圖</button>
+    <button id="btn-plan" class="btn btn--tool" title="平面圖 (P)" hidden>平面圖</button>
     <button id="btn-view" class="btn btn--tool" title="切換視角 (V)">俯瞰</button>
     <button id="btn-quality" class="btn btn--tool" title="切換畫質">高畫質</button>
     <button id="btn-help" class="btn btn--tool" title="操作說明 (H)">說明</button>
@@ -92,10 +93,40 @@
   <div id="fade" class="fade"></div>
   <div id="bigmap" class="bigmap" hidden>
     <canvas id="bigmap-canvas" class="bigmap__canvas"></canvas>
+    <div class="bigmap__zoom">
+      <button id="bigmap-in" class="btn" title="放大">＋</button>
+      <button id="bigmap-out" class="btn" title="縮小">－</button>
+      <button id="bigmap-me" class="btn" title="回到我的位置">◎</button>
+    </div>
+    <section id="mapcard" class="mapcard" hidden>
+      <b id="mapcard-title"></b>
+      <p id="mapcard-sub"></p>
+      <div class="mapcard__actions">
+        <button id="mapcard-go" class="btn btn--primary">帶我去</button>
+        <button id="mapcard-plan" class="btn">平面圖</button>
+        <button id="mapcard-close" class="btn">關閉</button>
+      </div>
+    </section>
     <div class="bigmap__bar">
-      <span>點一下地圖設定目的地（紫色路線）・<kbd>M</kbd> 或 <kbd>Esc</kbd> 關閉</span>
+      <span>拖曳移動、滾輪或雙指縮放・點建築看平面圖、點空地設定目的地・<kbd>M</kbd> 或 <kbd>Esc</kbd> 關閉</span>
       <button id="bigmap-close" class="btn">關閉</button>
     </div>
+  </div>
+  <div id="planview" class="planview" hidden>
+    <div class="planview__head">
+      <b id="planview-title"></b>
+      <button id="planview-close" class="btn">關閉</button>
+    </div>
+    <div id="planview-tabs" class="planview__tabs"></div>
+    <div class="planview__body">
+      <canvas id="planview-canvas" class="planview__canvas"></canvas>
+      <div id="planview-list" class="planview__list" hidden></div>
+    </div>
+    <div class="planview__foot">
+      <span id="planview-info"></span>
+      <button id="planview-go" class="btn btn--primary" hidden>帶我去</button>
+    </div>
+    <small id="planview-note" class="planview__note"></small>
   </div>
 
   <div id="help" class="modal" hidden>
