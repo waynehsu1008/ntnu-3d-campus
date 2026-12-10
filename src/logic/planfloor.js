@@ -119,15 +119,16 @@ function furnish(r, door) {
 
 /**
  * 一層樓的完整配置
- * @returns {{rects, walls:{a,b}[], doors:{rect,code,name,label,x,z,n,w}[], solids:[number,number][][], furniture, spawn, exit, bounds}}
+ * @returns {{rects, walls:{a,b,face}[], doors:{rect,code,name,label,x,z,n,w}[], solids:[number,number][][], furniture, spawn, exit, bounds}}
  */
 export function buildPlanFloor(floor, { doorWidth = 1.2 } = {}) {
   const { rects, toMeters } = planRects(floor);
   const walls = [];
   const doors = [];
-  const add = (e, t0, t1) => {
+  // face：牆朝走廊那一面的法向（走廊那面要貼牆板、踢腳板、開高窗）；兩面都不是走廊為 null
+  const add = (e, t0, t1, face = null) => {
     if (t1 - t0 < 0.05) return;
-    walls.push({ a: [e.a[0] + e.d[0] * t0, e.a[1] + e.d[1] * t0], b: [e.a[0] + e.d[0] * t1, e.a[1] + e.d[1] * t1] });
+    walls.push({ a: [e.a[0] + e.d[0] * t0, e.a[1] + e.d[1] * t0], b: [e.a[0] + e.d[0] * t1, e.a[1] + e.d[1] * t1], face });
   };
   // 先決定每間房的門：接走廊最長的那一段，門開在中間
   const doorOf = new Map();
@@ -168,11 +169,15 @@ export function buildPlanFloor(floor, { doorWidth = 1.2 } = {}) {
           // 鄰房開門到這間的那一段也要留空
           && !(s.nb?.kind === 'R' && doorOf.get(s.nb.id) && doorOnPoint(doorOf.get(s.nb.id), e, s.t));
       } else if (r.kind === 'C') {
-        test = (s) => s.nb === null;
+        // 走廊的外牆：走廊在內側
+        for (const run of runs(samples, (s) => s.nb === null)) add(e, run.t0, run.t1, [-e.n[0], -e.n[1]]);
+        continue;
       } else {
         test = (s) => s.nb === null || (r.kind === 'V' && s.nb.kind === 'C');
       }
-      for (const run of runs(samples, test)) add(e, run.t0, run.t1);
+      const toCorridor = (s) => s.nb?.kind === 'C';
+      for (const run of runs(samples, (s) => test(s) && toCorridor(s))) add(e, run.t0, run.t1, e.n);
+      for (const run of runs(samples, (s) => test(s) && !toCorridor(s))) add(e, run.t0, run.t1);
     }
   }
   const furniture = rects.filter((r) => r.kind === 'R').flatMap((r) => furnish(r, doorOf.get(r.id)));

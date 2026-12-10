@@ -93,3 +93,24 @@ test('同名的房間（TD405 兩塊）之間不隔牆；家具不擋門口', ()
   }
   assert.equal(isWalkable(createGrid(L.bounds, 0.2, planObstacles(L).polygons, planObstacles(L).lines), L.spawn), true);
 });
+
+test('走廊那面的牆有標方向（face 指向走廊），走廊樣式依照片設定', () => {
+  const styles = JSON.parse(fs.readFileSync(new URL('../src/data/styles.json', import.meta.url), 'utf8'));
+  assert.equal(styles.buildings.H207.interior.corridor, 'wood');
+  assert.equal(styles.buildings.H208.interior.corridor, 'white');
+  for (const [id, b] of Object.entries(plans.buildings)) {
+    for (const [fl, floor] of Object.entries(b.floors)) {
+      const L = buildPlanFloor(floor);
+      const faced = L.walls.filter((w) => w.face);
+      assert.ok(faced.length > 0, `${id} ${fl} 沒有朝走廊的牆`);
+      for (const w of faced) {
+        // 走廊自己的外牆緊貼走廊（0.15 m 內），房間的牆與走廊之間可能有描圖縫（0.6 m 內）
+        const at = (k) => [(w.a[0] + w.b[0]) / 2 + w.face[0] * k, (w.a[1] + w.b[1]) / 2 + w.face[1] * k];
+        const inC = (m) => L.rects.some((r) => r.kind === 'C' && m[0] >= r.x0 - 0.01 && m[0] <= r.x1 + 0.01 && m[1] >= r.z0 - 0.01 && m[1] <= r.z1 + 0.01);
+        const m = at(0.6);
+        assert.ok(inC(at(0.15)) || inC(m),
+          `${id} ${fl} 牆 (${m.map((v) => v.toFixed(1))}) 的 face 沒有指向走廊`);
+      }
+    }
+  }
+});

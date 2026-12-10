@@ -892,6 +892,7 @@ async function main() {
       ...L, type: 'plan', title: `${place.name} ${floorName(floor)}`, floorLabel: floorLabel(floor), floors: floorsOf(place),
       notes: '房間照現場平面圖（位置與大小約略）', exitLabel: floor === 1 || floor === 1001 ? '出口' : '樓梯口', targetLabel: tr?.label ?? null,
       width: w, depth: d, height: 2.6,
+      corridor: styleFor(place.id, styles).interior.corridor ?? 'white', // 走廊樣式（依現場照片）
     };
   }
 

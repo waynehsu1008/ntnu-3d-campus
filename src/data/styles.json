@@ -237,7 +237,8 @@
       "facade": "techBrick",
       "interior": {
         "type": "classroom",
-        "variant": "lab"
+        "variant": "lab",
+        "corridor": "white"
       },
       "extras": "acUnits",
       "doors": [
@@ -278,7 +279,8 @@
       "extras": "colonnade",
       "interior": {
         "type": "classroom",
-        "variant": "lab"
+        "variant": "lab",
+        "corridor": "wood"
       },
       "doors": [
         {
