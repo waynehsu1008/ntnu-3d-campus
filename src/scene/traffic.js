@@ -210,10 +210,14 @@ export function createStreetLife(scene, campus, { center = [0, 0], radius = 320,
   if (walkRoads.length) {
     for (let i = 0; i < 34; i++) {
       const { rd, path } = pickRoad(walkRoads);
-      const npc = createNpc(i * 17 + 3);
       const agent = createAgent({ path, speed: 1.1 + r() * 0.6, offset: (r() - 0.5) * Math.min(rd.width, 3), s: r() * path.length, dir: r() < 0.5 ? 1 : -1 });
-      walkers.push({ npc, agent });
-      scene.add(npc.object);
+      const w = { npc: null, agent };
+      walkers.push(w);
+      // 模型是非同步複製的，好了再放進場景
+      createNpc(i * 17 + 3).then((npc) => {
+        w.npc = npc;
+        scene.add(npc.object);
+      });
     }
   }
 
@@ -298,6 +302,7 @@ export function createStreetLife(scene, campus, { center = [0, 0], radius = 320,
       });
       for (const w of walkers) {
         stepAgent(w.agent, dt);
+        if (!w.npc) continue;
         const p = agentPose(w.agent);
         w.npc.object.position.set(p.pos[0], 0.14, p.pos[1]);
         w.npc.object.rotation.y = p.heading;

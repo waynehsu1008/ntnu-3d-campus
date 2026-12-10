@@ -15,7 +15,7 @@ import { styleFor, seedOf } from './logic/styles.js';
 import { brickFacade, cityFacades, roofTexture, asphaltTexture, pavingTexture, grassTexture, trackTexture } from './scene/textures.js';
 import { scatterTrees, addTrees, addCrossings, addRoadMarkings, addLamps, addBarriers, addRooftops, addVerticalSigns, addCurbs } from './scene/streetscape.js';
 import { shopfrontTexture } from './scene/textures.js';
-import { createCharacter } from './scene/character.js';
+import { createCharacter, preloadCharacterModel } from './scene/character.js';
 import { createHeightField, firstBlock } from './logic/heightfield.js';
 import { createRunDetector } from './logic/input.js';
 import { buildInterior, interiorTypeFor, interiorObstacles, interiorBounds } from './logic/interior.js';
@@ -64,6 +64,8 @@ async function main() {
     ),
   );
   const places = buildPlaces(campus, guide);
+  // 人物模型和其他資料一起先載好，路人才能直接用模型
+  const modelReady = preloadCharacterModel();
 
   if (!webglAvailable()) {
     showFallback(places);
@@ -217,6 +219,7 @@ async function main() {
   addBarriers(scene, campus.barriers ?? []);
   addRooftops(scene, campus.buildings, state.highQuality);
   addVerticalSigns(scene, campus.buildings, campus.roads.filter((rd) => ['primary', 'secondary', 'tertiary', 'residential'].includes(rd.kind)), campus.meta.spawn);
+  await modelReady;
   // 街頭生活：車、機車、路人、公車站、YouBike（以校園為中心）
   const life = createStreetLife(scene, campus, { center: campus.meta.spawn, radius: 330, highQuality: state.highQuality });
 

@@ -1,5 +1,13 @@
 # VERIFY
 
+## v0.8 glTF 人物模型（2026-12-10）
+
+- 經使用者同意，從 OpenGameArt 下載 KayKit Character Animations 1.2（CC0，約 8 MB），只取 `KayKit_AnimatedCharacter_v1.2.glb`（450 KB）放到 `assets/character.glb`，授權檔放 `assets/KayKit-License.txt`
+- 主角與 34 位路人改用模型（SkeletonUtils 複製、各自的動作混合器），路人依種子換色調；Idle／Walk／Run 依移動速度切換並調整播放速度
+- 模型載入失敗時自動退回程式組成的角色
+- 實測：35 個骨架角色、主控台無錯誤、約 50 FPS；走路動作正常
+- 限制：這個模型是黃色 Q 版原型假人，不是寫實學生造型
+
 ## v0.7 路網、紅綠燈、台北街景細節（2026-12-10）
 
 ### 改了什麼

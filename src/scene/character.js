@@ -1,47 +1,69 @@
-// 玩家角色。MODEL_PATH 有設定時載入 glTF 模型（需含 Idle / Walk / Run 動作）；
-// 沒設定或載入失敗時，改用程式組出來的低多邊形學生，遊戲照樣能玩。
+// 玩家與路人角色：使用 KayKit「Prototype Pete」glTF 模型（CC0，Kay Lousberg，assets/KayKit-License.txt），
+// 含 Idle / Walk / Run 等骨架動作。模型載入失敗時，改用程式組出來的低多邊形學生，遊戲照樣能玩。
 import * as THREE from 'three';
 
-// 放入模型後改成 '../../assets/character.glb'
-const MODEL_PATH = null;
+const MODEL_URL = new URL('../../assets/character.glb', import.meta.url);
+const HEIGHT = 1.75; // 統一身高（公尺）
+
+let template = null; // 載入一次，之後複製給每個角色
+let loading = null;
+
+/** 先載入模型（main 在建立路人之前呼叫）；失敗回傳 false */
+export async function preloadCharacterModel() {
+  loading ??= (async () => {
+    try {
+      const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
+      const gltf = await new GLTFLoader().loadAsync(MODEL_URL.href);
+      const box = new THREE.Box3().setFromObject(gltf.scene);
+      const s = HEIGHT / (box.max.y - box.min.y || 1);
+      template = { gltf, scale: s, lift: -box.min.y * s };
+      return true;
+    } catch (err) {
+      console.warn('人物模型載入失敗，改用內建角色', err);
+      return false;
+    }
+  })();
+  return loading;
+}
 
 /**
  * @returns {Promise<{object: THREE.Object3D, update(dt:number, speed:number):void, kind:string}>}
  * speed：0 靜止、約 6 走路、約 14 跑步（公尺/秒）
  */
 export async function createCharacter() {
-  try {
-    return await loadModel();
-  } catch (err) {
-    if (err?.message !== 'no-model') console.warn('人物模型載入失敗，改用內建角色', err);
-    return proceduralStudent();
-  }
+  await preloadCharacterModel();
+  return template ? await modelCharacter({ ring: true, shadow: true }) : proceduralStudent();
 }
 
-async function loadModel() {
-  if (!MODEL_PATH) throw new Error('no-model');
-  const MODEL_URL = new URL(MODEL_PATH, import.meta.url);
-  const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
-  const gltf = await new GLTFLoader().loadAsync(MODEL_URL.href);
-  const model = gltf.scene;
+const clipByName = (name) => template.gltf.animations.find((c) => c.name === name);
+
+/** 依模板複製一個會動的角色；tint 會乘在原本的顏色上（路人換衣服顏色） */
+async function modelCharacter({ ring = false, shadow = false, tint = null } = {}) {
+  const { clone } = await import('three/addons/utils/SkeletonUtils.js');
+  const model = clone(template.gltf.scene);
+  model.scale.setScalar(template.scale);
+  model.position.y = template.lift;
   model.traverse((o) => {
-    if (o.isMesh) o.castShadow = true;
+    if (!o.isMesh) return;
+    o.castShadow = shadow;
+    if (tint !== null) {
+      o.material = o.material.clone();
+      o.material.color.multiply(new THREE.Color(tint));
+    }
   });
-  // 統一身高約 1.75 公尺
-  const box = new THREE.Box3().setFromObject(model);
-  const h = box.max.y - box.min.y || 1;
-  model.scale.setScalar(1.75 / h);
-  model.position.y = -box.min.y * (1.75 / h);
   const object = new THREE.Group();
-  object.add(model, footRing());
+  object.add(model);
+  if (ring) object.add(footRing());
 
   const mixer = new THREE.AnimationMixer(model);
-  const find = (re) => gltf.animations.find((c) => re.test(c.name));
-  const clips = { idle: find(/idle/i), walk: find(/walk/i), run: find(/run/i) };
-  const actions = Object.fromEntries(Object.entries(clips).filter(([, c]) => c).map(([k, c]) => [k, mixer.clipAction(c)]));
+  const actions = {};
+  for (const [k, name] of [['idle', 'Idle'], ['walk', 'Walk'], ['run', 'Run'], ['wave', 'Wave']]) {
+    const c = clipByName(name);
+    if (c) actions[k] = mixer.clipAction(c);
+  }
   let current = null;
   const play = (name) => {
-    const next = actions[name] ?? actions.walk ?? actions.idle;
+    const next = actions[name] ?? actions.idle;
     if (!next || next === current) return;
     next.reset().fadeIn(0.2).play();
     current?.fadeOut(0.2);
@@ -52,7 +74,11 @@ async function loadModel() {
     object,
     kind: 'gltf',
     update(dt, speed) {
-      play(speed > 9 ? 'run' : speed > 0.1 ? 'walk' : 'idle');
+      const mode = speed > 9 ? 'run' : speed > 0.1 ? 'walk' : 'idle';
+      play(mode);
+      // 動作快慢跟著移動速度，腳步比較不會滑
+      if (mode === 'walk') actions.walk.timeScale = Math.min(1.8, Math.max(0.8, speed / 4));
+      if (mode === 'run') actions.run.timeScale = Math.min(1.6, Math.max(0.8, speed / 10));
       mixer.update(dt);
     },
   };
@@ -73,8 +99,11 @@ const NPC_SHIRTS = [0xf4f4f2, 0x2f3540, 0xc0392b, 0x2f8f5b, 0xe8b923, 0x8e44ad, 
 const NPC_JACKETS = [0x2f5fa3, 0x1f2328, 0x9a6b43, 0x6b7078, 0xc9a98a, 0x3f7a3a, 0xb5543c, 0xf4f4f2];
 const NPC_PANTS = [0x2f3540, 0x1d1f24, 0x3c4f6e, 0x7a6a58, 0xd9d0c4];
 const NPC_HAIR = [0x2b211c, 0x1a1512, 0x4a3326, 0x6b4a2e];
-export function createNpc(seed) {
+// 模型路人的色調（乘在原色上）
+const NPC_TINTS = [0xffffff, 0xffd6c8, 0xc8dcff, 0xd6ffd0, 0xfff0b0, 0xe6ccff, 0xbfbfbf, 0xffc0c0];
+export async function createNpc(seed) {
   const pick = (arr, k) => arr[Math.floor(((seed * 9301 + k * 49297) % 233280) / 233280 * arr.length) % arr.length];
+  if (template) return modelCharacter({ tint: pick(NPC_TINTS, 7) });
   return proceduralStudent({
     shirt: pick(NPC_SHIRTS, 1), vest: pick(NPC_JACKETS, 2), pants: pick(NPC_PANTS, 3), hair: pick(NPC_HAIR, 4),
     bag: (seed * 7) % 3 < 1 ? null : pick([0xb5543c, 0x2f6db5, 0x1f2328, 0xe8b923], 5),
