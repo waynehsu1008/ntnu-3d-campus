@@ -64,8 +64,8 @@ function makeCar(color, taxi) {
   part(new THREE.BoxGeometry(1.6, 0.6, 2.2), glass, 0, 1.2, -0.2, g);
   part(new THREE.BoxGeometry(1.62, 0.08, 2.0), body, 0, 1.52, -0.2, g);
   for (const [x, z] of [[-0.85, 1.35], [0.85, 1.35], [-0.85, -1.35], [0.85, -1.35]]) part(wheelGeo, tire, x, 0.33, z, g);
-  part(new THREE.BoxGeometry(1.5, 0.15, 0.05), lam(0xfff6d8, { emissive: 0x8a7a40 }), 0, 0.7, 2.16, g); // 車頭燈
-  part(new THREE.BoxGeometry(1.5, 0.15, 0.05), lam(0xc0392b, { emissive: 0x500000 }), 0, 0.75, -2.16, g); // 車尾燈
+  part(new THREE.BoxGeometry(1.5, 0.15, 0.05), headLamp, 0, 0.7, 2.16, g); // 車頭燈（晚上變亮）
+  part(new THREE.BoxGeometry(1.5, 0.15, 0.05), tailLamp, 0, 0.75, -2.16, g); // 車尾燈
   if (taxi) part(new THREE.BoxGeometry(0.5, 0.2, 0.25), lam(0xffffff, { emissive: 0x555555 }), 0, 1.66, -0.2, g);
   return g;
 }
