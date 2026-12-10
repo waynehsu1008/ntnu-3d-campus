@@ -338,6 +338,9 @@ export function createStreetLife(scene, campus, { center = [0, 0], radius = 320,
     }
   }
   scene.add(signals);
+  // 燈桿、懸臂、燈箱不會動：合併；會變色的燈留著單獨畫
+  const lampSet = new Set([...Object.values(carLamps), ...Object.values(pedLamps)].flatMap((ax) => Object.values(ax).flat()));
+  scene.add(mergeStatic(signals, { keep: (o) => lampSet.has(o) }));
   const signalState0 = {};
   let clockT = 0;
   const canEnter = (node, forward) => !lit.has(node) || signalState(clockT, axisOf(forward)) === 'green';
