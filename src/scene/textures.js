@@ -373,6 +373,55 @@ export function techBrickFacade() {
 }
 
 /**
+ * 綜合大樓（依 Google 街景）：米灰色洗石子外牆，粗的直向壁柱把窗分成一格一格凹進去，
+ * 每層窗下有橫向窗台；淺綠玻璃、白色鋁窗框（冷氣機另外用立體物件掛在窗下）
+ */
+export function graniteBayFacade() {
+  return canvasTexture(128, (g, s) => {
+    const r = rng(201);
+    // 洗石子：米灰底上細碎的深淺石粒
+    g.fillStyle = '#bdb5a6';
+    g.fillRect(0, 0, s, s);
+    for (let i = 0; i < 1400; i++) {
+      const v = 150 + r() * 80;
+      g.fillStyle = `rgba(${v},${v - 6},${v - 16},0.5)`;
+      g.fillRect(r() * s, r() * s, 1, 1);
+    }
+    // 凹進去的窗格（比壁柱暗一點）
+    g.fillStyle = 'rgba(70,60,45,0.16)';
+    g.fillRect(24, 0, 104, s);
+    // 窗：淺綠玻璃、白鋁框、中間分隔
+    g.fillStyle = '#eef0ec';
+    g.fillRect(44, 30, 66, 56);
+    g.fillStyle = '#8fb3b0';
+    g.fillRect(47, 33, 29, 50);
+    g.fillRect(79, 33, 28, 50);
+    g.fillStyle = 'rgba(255,255,255,0.28)';
+    g.fillRect(49, 35, 10, 46);
+    g.fillStyle = 'rgba(0,0,0,0.18)';
+    g.fillRect(44, 30, 66, 3); // 窗頂陰影
+    // 窗台（橫向突出）與下方陰影
+    g.fillStyle = '#d6d0c4';
+    g.fillRect(24, 90, 104, 7);
+    g.fillStyle = 'rgba(0,0,0,0.22)';
+    g.fillRect(24, 97, 104, 4);
+    // 樓層之間的淺色橫帶
+    g.fillStyle = '#cfc8ba';
+    g.fillRect(24, 118, 104, 10);
+    // 直向壁柱：較亮、右側有陰影
+    g.fillStyle = '#cbc4b5';
+    g.fillRect(0, 0, 24, s);
+    for (let i = 0; i < 160; i++) {
+      const v = 160 + r() * 70;
+      g.fillStyle = `rgba(${v},${v - 6},${v - 14},0.5)`;
+      g.fillRect(r() * 24, r() * s, 1, 1);
+    }
+    g.fillStyle = 'rgba(0,0,0,0.25)';
+    g.fillRect(24, 0, 4, s);
+  }, [BAY_WIDTH, FLOOR_HEIGHT]);
+}
+
+/**
  * 師大美術館（依街景）：深灰石板斜拼的外牆，夾著耐候鋼（鏽紅）板與窄長窗。
  * 一張貼圖涵蓋 2 開間 × 2 層，石板與鋼板交錯，不會每格都一樣
  */

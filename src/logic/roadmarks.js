@@ -42,6 +42,39 @@ export function roadAt(p, dir, roads, maxDist = 3) {
 }
 
 /**
+ * 整理 OSM 的斑馬線（原始資料有的標在校內車道、人行道上，有的穿越道橫跨好幾條路，也有重複的）：
+ * - 只留在一般汽車道上的（離中心線 maxDist 內）；校內車道（service）、人行道上的不畫
+ * - 優先找方向一致的道路（斑馬線長條沿著道路方向）；路口附近方向不明時取最近的道路
+ * - 中心貼到道路中心線、方向改成道路方向、長度＝路寬（不再蓋到人行道）
+ * - 同一條路上相距 minGap 公尺內的只留一個
+ * @returns {{p:[number,number], dir:[number,number], width:number}[]}
+ */
+export function tidyCrossings(crossings, roads, { maxDist = 4, minGap = 9 } = {}) {
+  const out = [];
+  for (const { p, dir } of crossings) {
+    let best = null;
+    for (const r of roads) {
+      if (!CAR_KINDS.has(r.kind)) continue;
+      for (const { a, len, d } of segments(r)) {
+        const t = Math.max(0, Math.min(len, (p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]));
+        const q = [a[0] + d[0] * t, a[1] + d[1] * t];
+        const dist = Math.hypot(q[0] - p[0], q[1] - p[1]);
+        if (dist > maxDist) continue;
+        const aligned = Math.abs(d[0] * dir[0] + d[1] * dir[1]) >= 0.85;
+        // 方向一致的優先；同樣一致（或都不一致）時取近的
+        const score = dist + (aligned ? 0 : 100);
+        if (!best || score < best.score) best = { score, road: r, q, d };
+      }
+    }
+    if (!best) continue;
+    const c = [Math.round(best.q[0] * 10) / 10, Math.round(best.q[1] * 10) / 10];
+    if (out.some((o) => o.road === best.road && Math.hypot(o.p[0] - c[0], o.p[1] - c[1]) < minGap)) continue;
+    out.push({ p: c, dir: [Math.round(best.d[0] * 100) / 100, Math.round(best.d[1] * 100) / 100], width: best.road.width, road: best.road });
+  }
+  return out.map(({ road, ...x }) => x);
+}
+
+/**
  * 斑馬線前的停止線與機車停等區（台灣右側通行：往 +dir 的車道在法向 n=(-dir.z, dir.x) 那一側）
  * 8 公尺以上的路才畫停止線；10 公尺以上、而且是有紅綠燈的路口（signals 25 公尺內），在停止線與斑馬線之間加機車停等區
  */

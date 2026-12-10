@@ -119,15 +119,16 @@ function furnish(r, door) {
 
 /**
  * 一層樓的完整配置
- * @returns {{rects, walls:{a,b}[], doors:{rect,code,name,label,x,z,n,w}[], solids:[number,number][][], furniture, spawn, exit, bounds}}
+ * @returns {{rects, walls:{a,b,face}[], doors:{rect,code,name,label,x,z,n,w}[], solids:[number,number][][], furniture, spawn, exit, bounds}}
  */
 export function buildPlanFloor(floor, { doorWidth = 1.2 } = {}) {
   const { rects, toMeters } = planRects(floor);
   const walls = [];
   const doors = [];
-  const add = (e, t0, t1) => {
+  // face：牆朝走廊那一面的法向（走廊那面要貼牆板、踢腳板、開高窗）；兩面都不是走廊為 null
+  const add = (e, t0, t1, face = null) => {
     if (t1 - t0 < 0.05) return;
-    walls.push({ a: [e.a[0] + e.d[0] * t0, e.a[1] + e.d[1] * t0], b: [e.a[0] + e.d[0] * t1, e.a[1] + e.d[1] * t1] });
+    walls.push({ a: [e.a[0] + e.d[0] * t0, e.a[1] + e.d[1] * t0], b: [e.a[0] + e.d[0] * t1, e.a[1] + e.d[1] * t1], face });
   };
   // 先決定每間房的門：接走廊最長的那一段，門開在中間
   const doorOf = new Map();
@@ -168,11 +169,15 @@ export function buildPlanFloor(floor, { doorWidth = 1.2 } = {}) {
           // 鄰房開門到這間的那一段也要留空
           && !(s.nb?.kind === 'R' && doorOf.get(s.nb.id) && doorOnPoint(doorOf.get(s.nb.id), e, s.t));
       } else if (r.kind === 'C') {
-        test = (s) => s.nb === null;
+        // 走廊的外牆：走廊在內側
+        for (const run of runs(samples, (s) => s.nb === null)) add(e, run.t0, run.t1, [-e.n[0], -e.n[1]]);
+        continue;
       } else {
         test = (s) => s.nb === null || (r.kind === 'V' && s.nb.kind === 'C');
       }
-      for (const run of runs(samples, test)) add(e, run.t0, run.t1);
+      const toCorridor = (s) => s.nb?.kind === 'C';
+      for (const run of runs(samples, (s) => test(s) && toCorridor(s))) add(e, run.t0, run.t1, e.n);
+      for (const run of runs(samples, (s) => test(s) && !toCorridor(s))) add(e, run.t0, run.t1);
     }
   }
   const furniture = rects.filter((r) => r.kind === 'R').flatMap((r) => furnish(r, doorOf.get(r.id)));
@@ -206,4 +211,51 @@ export function planObstacles(layout) {
 /** 玩家在哪一間房（給畫面顯示「現在在 TC115」） */
 export function roomAt(layout, [x, z]) {
   return layout.rects.find((r) => r.kind === 'R' && inside(r, x, z)) ?? null;
+}
+
+/** 字串 → 0～1 的固定亂數 */
+function hash01(text) {
+  let h = 2166136261;
+  for (const ch of String(text)) {
+    h ^= ch.codePointAt(0);
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0) / 2 ** 32;
+}
+
+/**
+ * 每段走廊的樣式：'white'（白牆酒紅門）或 'wood'（木紋牆板黑格柵天花板）
+ * mode 是 'white'／'wood' 時整層一樣；'mixed'（科工大樓：同一棟兩種都有）時依樓層與走廊段固定亂數決定，
+ * 每層木紋的比例不同（25%～75%），同一層至少兩種都有（只有一段走廊時除外）
+ * @returns {Map<string, 'white'|'wood'>} 走廊矩形 id → 樣式
+ */
+export function corridorStyles(layout, mode = 'white', seedKey = '') {
+  const cs = layout.rects.filter((r) => r.kind === 'C');
+  const out = new Map();
+  if (mode !== 'mixed') {
+    for (const r of cs) out.set(r.id, mode === 'wood' ? 'wood' : 'white');
+    return out;
+  }
+  const share = 0.25 + hash01(`${seedKey}|share`) * 0.5;
+  for (const r of cs) out.set(r.id, hash01(`${seedKey}|${r.id}`) < share ? 'wood' : 'white');
+  const kinds = new Set(out.values());
+  if (cs.length > 1 && kinds.size === 1) {
+    // 全部抽到同一種：最長的那段改成另一種
+    const longest = [...cs].sort((a, b) => Math.max(b.x1 - b.x0, b.z1 - b.z0) - Math.max(a.x1 - a.x0, a.z1 - a.z0))[0];
+    out.set(longest.id, out.get(longest.id) === 'wood' ? 'white' : 'wood');
+  }
+  return out;
+}
+
+/** 某一點所在（或 tol 公尺內最近）的走廊段樣式 */
+export function styleAt(layout, styles, [x, z], tol = 0.8) {
+  let best = null;
+  for (const r of layout.rects) {
+    if (r.kind !== 'C') continue;
+    const dx = Math.max(r.x0 - x, 0, x - r.x1);
+    const dz = Math.max(r.z0 - z, 0, z - r.z1);
+    const d = Math.hypot(dx, dz);
+    if (d <= tol && (!best || d < best.d)) best = { d, r };
+  }
+  return best ? styles.get(best.r.id) : null;
 }

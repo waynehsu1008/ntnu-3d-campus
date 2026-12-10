@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { stopMarks, laneDashes, curbRedLines, manholes, drainGrates, roadAt, CROSSING_HALF } from '../src/logic/roadmarks.js';
+import { stopMarks, laneDashes, curbRedLines, manholes, drainGrates, roadAt, CROSSING_HALF, tidyCrossings } from '../src/logic/roadmarks.js';
 import { findGate, gateFixtures } from '../src/logic/gate.js';
 import { pointInPolygon } from '../src/logic/geometry.js';
 
@@ -106,4 +106,38 @@ test('門柱貼著警衛室、不擋開口中間；校名牌在門柱朝外那�
   const s = [fx.sign.center[0] - fx.pillars[1][0], fx.sign.center[1] - fx.pillars[1][1]];
   assert.ok(s[0] * gate.out[0] + s[1] * gate.out[1] > 0, '校名牌朝內');
   assert.equal(findGate([], [0, 0]), null);
+});
+
+test('斑馬線整理：校內車道與人行道上的不畫、斜穿的貼齊道路、長度等於路寬、重複的只留一個', () => {
+  const roads = [
+    { kind: 'secondary', width: 14, line: [[-50, 0], [50, 0]] },
+    { kind: 'service', width: 5, line: [[0, 20], [0, 60]] },
+    { kind: 'footway', width: 2.5, line: [[-50, 10], [50, 10]] },
+  ];
+  const out = tidyCrossings([
+    { p: [10, 1.2], dir: [0.9, 0.44], width: 40 }, // 斜穿、太長
+    { p: [14, 0], dir: [1, 0], width: 14 }, // 跟上一個距離 4 m：重複
+    { p: [0, 40], dir: [0, 1], width: 5 }, // 校內車道
+    { p: [20, 10], dir: [1, 0], width: 2.5 }, // 人行道
+  ], roads);
+  assert.equal(out.length, 1);
+  assert.deepEqual(out[0], { p: [10, 0], dir: [1, 0], width: 14 });
+});
+
+test('實際資料：整理後的斑馬線都在汽車道中心線上、長度等於路寬、彼此不重疊', () => {
+  const campus = JSON.parse(fs.readFileSync(new URL('../src/data/campus.json', import.meta.url), 'utf8'));
+  const out = tidyCrossings(campus.crossings, campus.roads);
+  assert.ok(out.length >= 40 && out.length < campus.crossings.length);
+  for (const c of out) {
+    const r = roadAt(c.p, c.dir, campus.roads, 0.2);
+    assert.ok(r, `斑馬線 ${c.p} 不在汽車道中心線上`);
+    assert.equal(c.width, r.width);
+  }
+  for (let i = 0; i < out.length; i++) {
+    for (let j = i + 1; j < out.length; j++) {
+      const d = Math.hypot(out[i].p[0] - out[j].p[0], out[i].p[1] - out[j].p[1]);
+      const sameDir = Math.abs(out[i].dir[0] * out[j].dir[0] + out[i].dir[1] * out[j].dir[1]) > 0.9;
+      if (sameDir) assert.ok(d >= 4, `斑馬線 ${out[i].p} 與 ${out[j].p} 重疊`);
+    }
+  }
 });

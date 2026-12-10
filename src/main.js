@@ -3,17 +3,24 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/OrbitControls.js';
 import { CSS2DRenderer, CSS2DObject } from 'three/addons/CSS2DRenderer.js';
 import { Sky } from 'three/addons/objects/Sky.js';
-import { createGrid, findPath, findPathTo, isWalkable, pathLength, NAV_CELL_SIZE } from './logic/nav.js';
+import { createGrid, findPath, findPathTo, isWalkable, pathLength, worldToCell, NAV_CELL_SIZE } from './logic/nav.js';
+import { chatSpots } from './logic/agents.js';
 import { buildPlaces, placesInReach, distanceToPlace, findPathToPlace } from './logic/places.js';
 import { searchPlaces } from './logic/search.js';
 import { isQuestComplete, questProgress, visitPlace, nextQuest } from './logic/quests.js';
 import { loadSave, writeSave, clearSave } from './logic/save.js';
 import { MassBuilder, addBuilding } from './scene/buildings.js';
-import { historicBrickFacade, modernTileFacade, ribbonFacade, titaniumFacade, dormFacade, hallFacade, creamFacade, techBrickFacade, slateCortenFacade, slateRoofTexture } from './scene/textures.js';
+import { historicBrickFacade, modernTileFacade, ribbonFacade, titaniumFacade, dormFacade, hallFacade, creamFacade, techBrickFacade, slateCortenFacade, slateRoofTexture, graniteBayFacade } from './scene/textures.js';
 import { buildEntrance, buildTower } from './scene/landmarks.js';
 import { windowMask } from './scene/textures.js';
 import { sunState, mixColor } from './logic/daytime.js';
 import { pickLine } from './logic/dialogue.js';
+import { tidyCrossings } from './logic/roadmarks.js';
+import { applyPassages } from './logic/passages.js';
+import { createPlanViewer } from './scene/planview.js';
+import { addTrackDetails } from './scene/sportsfield.js';
+import { clampTarget } from './logic/mapview.js';
+import { planPhoto } from './logic/floors.js';
 import { styleFor, seedOf } from './logic/styles.js';
 import { brickFacade, cityFacades, roofTexture, asphaltTexture, pavingTexture, grassTexture, trackTexture } from './scene/textures.js';
 import { scatterTrees, addTrees, addCrossings, addRoadMarkings, addLamps, addBarriers, addRooftops, addVerticalSigns, addCurbs } from './scene/streetscape.js';
@@ -26,7 +33,7 @@ import { findGate, gateFixtures } from './logic/gate.js';
 import { parseSchedule, describeRoom, knownSerials, prefixOf, floorsFromHeight } from './logic/rooms.js';
 import { buildFloorLayout, nearestDoor, doorFront } from './logic/floorplan.js';
 import { floorList, floorDoors, floorLabel, floorName, floorNum, searchUnits, unitInterior, withPlans } from './logic/floors.js';
-import { doorFromSpec } from './logic/entrances.js';
+import { doorFromSpec, osmDoorsFor } from './logic/entrances.js';
 import { buildPlanFloor, planObstacles, planRects, roomAt } from './logic/planfloor.js';
 import { buildPlanScene } from './scene/planfloor.js';
 import { addCampusGate, addBrickWalls, plainBrickTexture, GUARD_HEIGHT } from './scene/gate.js';
@@ -40,7 +47,7 @@ import { reachableMask } from './logic/nav.js';
 import { entranceFor } from './logic/places.js';
 import { buildInteriorScene } from './scene/interiors.js';
 import { createMinimap } from './scene/minimap.js';
-import { createStreetLife } from './scene/traffic.js';
+import { createStreetLife, setTrafficNight } from './scene/traffic.js';
 
 const $ = (id) => document.getElementById(id);
 // 主角速度與動作原速對齊，腳步才不會滑（src/logic/gait.js）
@@ -72,15 +79,20 @@ main().catch((err) => {
 });
 
 async function main() {
-  const [campus, guide, quests, styles, tips, roomData, floorDataRaw, plans] = await Promise.all(
-    ['campus.json', 'guide.json', 'quests.json', 'styles.json', 'tips.json', 'rooms.json', 'floors.json', 'plans.json'].map((f) =>
+  const [campus, guide, quests, styles, tips, roomData, floorDataRaw, plans, osmEntrances] = await Promise.all(
+    ['campus.json', 'guide.json', 'quests.json', 'styles.json', 'tips.json', 'rooms.json', 'floors.json', 'plans.json', 'entrances.json'].map((f) =>
       fetch(new URL(`./data/${f}`, import.meta.url)).then((r) => {
         if (!r.ok) throw new Error(`無法載入 ${f}`);
         return r.json();
       }),
     ),
   );
+  // 斑馬線：只留在汽車道上的，貼齊道路、長度等於路寬、去掉重複（停止線、車道線也用整理後的）
+  campus.crossings = tidyCrossings(campus.crossings ?? [], campus.roads);
+  // 一樓挑空的穿廊：從底下走得過去，只有柱子擋（styles.json 的 passages）
+  Object.assign(campus, applyPassages(campus, styles.passages));
   const places = buildPlaces(campus, guide);
+  const placeById = new Map(places.map((p) => [p.id, p]));
   // 科工、機械大樓的樓層與房間改用現場平面圖（plans.json）
   const floorData = withPlans(floorDataRaw, plans);
   const buildingByRef = new Map(campus.buildings.filter((b) => b.ref).map((b) => [b.ref, b]));
@@ -185,7 +197,8 @@ async function main() {
     water: new THREE.MeshLambertMaterial({ color: 0x6fa8c8 }),
   };
   for (const ring of campus.meta.campusRings) addFlat(scene, ring, paving, 0.02);
-  for (const area of campus.areas) addFlat(scene, area.poly, areaMat[area.kind] ?? paving, area.kind === 'track' ? 0.08 : 0.05);
+  for (const area of campus.areas) addFlat(scene, area.poly, areaMat[area.kind] ?? paving, area.kind === 'track' ? 0.08 : area.kind === 'pitch' ? 0.15 : 0.05); // 球場畫在跑道上面（內場草地不被跑道蓋住）
+  addTrackDetails(scene, campus); // 操場：分道線、足球場標線、割草條紋、球門
   addRoads(scene, campus.roads);
   addRoadMarkings(scene, campus.roads);
   addCurbs(scene, campus.roads.filter((rd) => ['primary', 'secondary', 'tertiary', 'residential', 'unclassified'].includes(rd.kind)));
@@ -210,7 +223,7 @@ async function main() {
   // 依參考照片的校內立面樣式
   const facadeTex = {
     historicBrick: historicBrickFacade(), modernTile: modernTileFacade(), ribbon: ribbonFacade(), titanium: titaniumFacade(),
-    dorm: dormFacade(), hall: hallFacade(), cream: creamFacade(), techBrick: techBrickFacade(), slateCorten: slateCortenFacade(),
+    dorm: dormFacade(), hall: hallFacade(), cream: creamFacade(), techBrick: techBrickFacade(), slateCorten: slateCortenFacade(), graniteBay: graniteBayFacade(),
   };
   const historicTrim = new THREE.MeshLambertMaterial({ color: 0xefe8dc, side: THREE.DoubleSide, vertexColors: true });
   const darkTrim = new THREE.MeshLambertMaterial({ color: 0x34373a, side: THREE.DoubleSide, vertexColors: true });
@@ -254,6 +267,15 @@ async function main() {
     m.castShadow = m.receiveShadow = true;
     scene.add(m);
   }
+  // 穿廊：二樓樓板的底面（從下面看得到）＋一樓的柱子
+  const soffitMat = new THREE.MeshLambertMaterial({ color: 0xd9d6cf, side: THREE.DoubleSide });
+  for (const x of campus.buildings.filter((b) => b.open)) addFlat(scene, x.poly, soffitMat, x.clear - 0.01);
+  for (const [px, pz] of campus.pillars ?? []) {
+    const col = new THREE.Mesh(new THREE.BoxGeometry(0.45, 3.4, 0.45), new THREE.MeshLambertMaterial({ color: 0xcfc8bb }));
+    col.position.set(px, 1.7, pz);
+    col.castShadow = true;
+    scene.add(col);
+  }
 
   // 街景
   const treePoints = [...(campus.trees ?? []), ...scatterTrees(campus.areas, 17)];
@@ -291,14 +313,13 @@ async function main() {
   addRooftops(scene, campus.buildings, state.highQuality);
   addVerticalSigns(scene, campus.buildings, campus.roads.filter((rd) => ['primary', 'secondary', 'tertiary', 'residential'].includes(rd.kind)), campus.meta.spawn);
   await modelReady;
-  // 街頭生活：車、機車、路人、公車站、YouBike（以校園為中心）
-  const life = createStreetLife(scene, campus, { center: campus.meta.spawn, radius: 330, highQuality: state.highQuality });
   // 室外碰撞：建築外牆、水池、圍牆、樹幹、路燈、號誌桿、停放的機車、候車亭
   // 依街景照片加的建築配件（科工學院柱列、冷氣機、美術館門廊）；柱子和門廊也會擋路
   const mask = reachableMask(grid, campus.meta.spawn);
-  // 入口：styles.json 有指定的照指定位置（可以好幾個門、各自進到哪一層），沒有的自動找最靠近建築的走得到的位置
+  // 入口：styles.json 有指定的照指定位置（可以好幾個門、各自進到哪一層）；
+  // 沒有的用 OpenStreetMap 標的入口（entrances.json）；都沒有才自動找最靠近建築的走得到的位置
   for (const place of places) {
-    const specs = styleFor(place.id, styles).doors ?? [];
+    const specs = styleFor(place.id, styles).doors ?? osmDoorsFor(place, osmEntrances.entrances, places);
     place.entrances = specs
       .map((d) => {
         const e = doorFromSpec(place.polys, d.near, grid, mask);
@@ -311,6 +332,15 @@ async function main() {
     }
     place.entrance = place.entrances[0] ?? null; // 主要入口（存檔、離開建築、任務提示用）
   }
+  // 街頭生活：車、機車、路人、公車站、YouBike（以校園為中心）；路人也走大馬路的人行道，幾棟樓門口有人站著聊天
+  const reachable = (p) => {
+    const c = worldToCell(grid, p);
+    return !!c && !!mask[c[1] * grid.cols + c[0]];
+  };
+  const chatDoors = ['H101', 'H202', 'H201', 'H106', 'H207', 'H102', 'H203'].map((id) => placeById.get(id)?.entrance).filter(Boolean);
+  const life = createStreetLife(scene, campus, {
+    center: campus.meta.spawn, radius: 330, highQuality: state.highQuality, walkable: reachable, groupSpots: chatSpots(chatDoors, reachable),
+  });
   const extrasColliders = [];
   const acSpots = [];
   for (const place of places) {
@@ -337,11 +367,10 @@ async function main() {
   }
   addAcUnits(scene, acSpots);
   const gateColliders = gate ? [...gateFx.pillars.map((p) => post(p, gateFx.pillarSize / 2 + 0.15)), boxCapsule(gateFx.folded.center, Math.atan2(gate.along[0], gate.along[1]), gateFx.folded.len + 0.5, 0.5)] : [];
-  const colliders = campusColliders(campus, { trees: treePoints, lamps: [...(campus.lamps ?? []), ...extraLamps], capsules: [...life.staticColliders, ...gateColliders, ...extrasColliders] });
+  const colliders = campusColliders(campus, { trees: treePoints, lamps: [...(campus.lamps ?? []), ...extraLamps], signals: [], capsules: [...life.staticColliders, ...gateColliders, ...extrasColliders] });
 
   // 校內建築：每個地點一個網格，可點選、可變色
   const placeMeshes = [];
-  const placeById = new Map(places.map((p) => [p.id, p]));
   const buildingById = new Map(campus.buildings.map((x) => [x.id, x]));
   const labels = new Map();
   for (const place of places) {
@@ -438,11 +467,91 @@ async function main() {
       setRoute(path, false);
       toast(`已設定目的地，約 ${Math.round(pathLength(path))} 公尺`);
     },
+    onPlace: (place) => showMapCard(place),
   });
   $('bigmap-close').onclick = closeBigMap;
+  $('bigmap-in').onclick = () => minimap.zoomIn();
+  $('bigmap-out').onclick = () => minimap.zoomOut();
+  $('bigmap-me').onclick = () => minimap.centerOnPlayer();
+  $('mapcard-close').onclick = () => {
+    $('mapcard').hidden = true;
+    minimap.clearSelection();
+  };
+
+  // 平面圖：大地圖的建築卡片、或在室內按「平面圖」（P）打開
+  const planViewer = createPlanViewer({
+    root: $('planview'),
+    title: $('planview-title'),
+    tabs: $('planview-tabs'),
+    photoBox: $('planview-photo'),
+    img: $('planview-img'),
+    rooms: $('planview-rooms'),
+    list: $('planview-list'),
+    info: $('planview-info'),
+    go: $('planview-go'),
+    close: $('planview-close'),
+    note: $('planview-note'),
+    onGo: (place, floor, label) => goToRoom(place, floor, label),
+  });
+  function openPlan(place) {
+    const here = indoor?.place === place && indoor.mode === 'floor' ? { floor: indoor.floor } : null;
+    planViewer.open({
+      place,
+      floors: floorsOf(place),
+      floor: here?.floor ?? (state.targetRoom?.placeId === place.id ? state.targetRoom.floor : undefined),
+      // 有現場照片的樓層：assets/plans/<建築>-<樓層>.jpg（plans.json 有這一層才有照片）
+      getPhoto: (f) => (plans.buildings[place.id]?.floors[floorLabel(f)] ? planPhoto(place.id, floorLabel(f)) : null),
+      getRooms: (f) => floorDoors(floorData.buildings[place.id], f).map((d) => d.label),
+      getDoors: (f) => floorDoors(floorData.buildings[place.id], f),
+      here,
+      target: state.targetRoom?.placeId === place.id ? state.targetRoom.label : null,
+    });
+  }
+  /** 從平面圖選的房間：同一棟樓裡直接換到那一層，不然先走到那棟樓 */
+  function goToRoom(place, floor, label) {
+    state.targetRoom = { placeId: place.id, floor, floorLabel: floorLabel(floor), label, code: label };
+    if (indoor?.place === place && indoor.mode === 'floor') {
+      enterPlace(place, { floor, via: indoor.via });
+      toast(`到 ${floorName(floor)} 找 ${label}（黃色的門）`);
+      return;
+    }
+    if (indoor) exitIndoor(true);
+    closeBigMap();
+    selectPlace(place, true);
+    routeToPlace(place, true);
+    toast(`前往 ${place.name}，進門後會直接到 ${floorName(floor)}`);
+  }
+  function showMapCard(place) {
+    $('mapcard').hidden = false;
+    $('mapcard-title').textContent = `${place.name}`;
+    $('mapcard-sub').textContent = place.summary;
+    $('mapcard-plan').hidden = !hasFloors(place);
+    $('mapcard-plan').onclick = () => openPlan(place);
+    $('mapcard-go').onclick = () => {
+      $('mapcard').hidden = true;
+      if (indoor) exitIndoor(true);
+      closeBigMap();
+      selectPlace(place, true);
+      routeToPlace(place, true);
+    };
+  }
+  $('btn-plan').onclick = () => indoor && openPlan(indoor.place);
   $('btn-map').onclick = () => (minimap.isBigOpen() ? closeBigMap() : openBigMap());
   $('prompt').onclick = () => interact();
 
+  // 俯瞰時鏡頭中心不能拖出地圖
+  controls.addEventListener('change', () => {
+    if (!state.overview || indoor) return;
+    const [x, z] = clampTarget([controls.target.x, controls.target.z], campus.meta.bounds, 20);
+    const dx = x - controls.target.x;
+    const dz = z - controls.target.z;
+    if (dx || dz) {
+      controls.target.x += dx;
+      controls.target.z += dz;
+      camera.position.x += dx;
+      camera.position.z += dz;
+    }
+  });
   setFollowCamera(true);
 
   // ---------- 介面 ----------
@@ -610,6 +719,7 @@ async function main() {
     if (k === 'v' && !indoor) setFollowCamera(state.overview);
     if (k === 'e' && !e.repeat) interact();
     if (k === 'm' && !e.repeat) (minimap.isBigOpen() ? closeBigMap() : openBigMap());
+    if (k === 'p' && !e.repeat && indoor && hasFloors(indoor.place)) (planViewer.isOpen() ? planViewer.close() : openPlan(indoor.place));
     if (k === 'h') $('help').hidden = !$('help').hidden;
     // 走廊裡換樓層：PageUp／PageDown，或 Q（下樓）／R（上樓）
     if (indoor?.mode === 'floor' && !e.repeat && ['pageup', 'r', 'pagedown', 'q'].includes(k)) {
@@ -617,6 +727,7 @@ async function main() {
       stepFloor(k === 'pageup' || k === 'r' ? 1 : -1);
     }
     if (k === 'escape') {
+      if (planViewer.isOpen()) return planViewer.close(); // 先關平面圖，大地圖留著
       closeBigMap();
       closeInfo();
       $('help').hidden = true;
@@ -777,7 +888,7 @@ async function main() {
     const w = life.nearestWalker(playerPos());
     if (w) {
       const nq = nextQuest(quests, state.visited);
-      const line = pickLine(tips, { npcSeed: w.seed, talkCount: w.talkCount++, quest: nq });
+      const line = pickLine(tips, { npcSeed: w.seed, talkCount: w.talkCount++, gender: w.gender, quest: nq });
       life.talk(w, 6);
       showSubtitle(line.speaker, line.text);
     }
@@ -891,6 +1002,8 @@ async function main() {
       ...L, type: 'plan', title: `${place.name} ${floorName(floor)}`, floorLabel: floorLabel(floor), floors: floorsOf(place),
       notes: '房間照現場平面圖（位置與大小約略）', exitLabel: floor === 1 || floor === 1001 ? '出口' : '樓梯口', targetLabel: tr?.label ?? null,
       width: w, depth: d, height: 2.6,
+      corridor: styleFor(place.id, styles).interior.corridor ?? 'white', // 走廊樣式（依現場照片；mixed＝同一棟兩種都有）
+      placeId: place.id,
     };
   }
 
@@ -969,6 +1082,7 @@ async function main() {
       $('room-banner').hidden = false;
       $('room-name').textContent = mode === 'floor' ? `${place.name} ${floorName(floor)}` : mode === 'classroom' ? layout.title : place.name;
       $('room-type').textContent = mode === 'floor' ? layout.notes : `${layout.title}（示意）`;
+      $('btn-plan').hidden = !hasFloors(place);
       renderFloorBar();
       persist();
     });
@@ -1032,6 +1146,7 @@ async function main() {
       setFollowCamera(true);
       $('room-banner').hidden = true;
       $('floor-bar').hidden = true;
+      $('btn-plan').hidden = true;
       clearRoute();
     };
     if (instant) go();
@@ -1063,6 +1178,7 @@ async function main() {
   }
   function closeBigMap() {
     $('bigmap').hidden = true;
+    $('mapcard').hidden = true;
     minimap.setBigOpen(false);
   }
 
@@ -1216,6 +1332,8 @@ async function main() {
     $('info-summary').textContent = place.summary;
     $('info-verified').hidden = place.verified;
     renderInfoFloors(place);
+    $('btn-info-plan').hidden = !hasFloors(place);
+    $('btn-info-plan').onclick = () => openPlan(place);
     updateDistance();
     for (const p of places) tintPlace(p);
     refreshLabels();
@@ -1340,6 +1458,7 @@ async function main() {
     renderer.toneMappingExposure = 0.85 + s.day * 0.2;
     for (const m of nightMats) m.emissiveIntensity = night * (m === shopMat ? 0.75 : 0.5);
     lamps.setNight(s.lightsOn ? night : 0);
+    setTrafficNight(s.lightsOn ? night : 0); // 車頭燈、車尾燈
     return s;
   }
 
@@ -1366,9 +1485,18 @@ async function main() {
       controls.target.set(player.position.x, 1.5, player.position.z);
       camera.position.set(player.position.x - Math.sin(r) * 6, 2.8, player.position.z - Math.cos(r) * 6);
     } else {
-      controls.target.set(0, 0, 0);
-      camera.position.set(0, 520, 300);
+      // 從玩家上方斜看下去
+      controls.target.set(player.position.x, 0, player.position.z);
+      camera.position.set(player.position.x, 230, player.position.z + 150);
     }
+    // 俯瞰像看地圖：左鍵（單指）拖曳平移、滾輪往游標縮放、右鍵（雙指）旋轉；跟隨時左鍵轉視角
+    controls.mouseButtons = follow
+      ? { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN }
+      : { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };
+    controls.touches = follow ? { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN } : { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_ROTATE };
+    controls.screenSpacePanning = false; // 平移沿著地面
+    controls.zoomToCursor = !follow;
+    controls.panSpeed = follow ? 1 : 1.4;
     controls.update();
     refreshLabels();
   }

@@ -188,7 +188,9 @@ export const SIZES = { tree: 0.25, lamp: 0.15, signal: 0.15 }; // 樹幹、燈�
 export function campusBarriers(campus) {
   return {
     polygons: [
-      ...campus.buildings.map((b) => b.poly),
+      // 一樓挑空的穿廊（open）不擋路，只有柱子擋
+      ...campus.buildings.filter((b) => !b.open).map((b) => b.poly),
+      ...(campus.pillars ?? []).map(([x, z]) => [[x - 0.25, z - 0.25], [x + 0.25, z - 0.25], [x + 0.25, z + 0.25], [x - 0.25, z + 0.25]]),
       ...campus.areas.filter((a) => a.kind === 'water').map((a) => a.poly),
     ],
     lines: (campus.barriers ?? []).map((b) => ({ line: b.line, r: WALL_HALF[b.kind] ?? 0.1 })),
@@ -199,7 +201,7 @@ export function campusBarriers(campus) {
  * 室外完整的靜態碰撞：地形＋樹、路燈、號誌桿，再加上場景另外擺的東西（候車亭、停放的機車）
  * @param {{trees?: [number,number][], lamps?: [number,number][], capsules?: Capsule[]}} extra
  */
-export function campusColliders(campus, { trees = campus.trees ?? [], lamps = campus.lamps ?? [], capsules = [] } = {}) {
+export function campusColliders(campus, { trees = campus.trees ?? [], lamps = campus.lamps ?? [], signals = campus.signals ?? [], capsules = [] } = {}) {
   const { polygons, lines } = campusBarriers(campus);
   return createColliders({
     polygons,
@@ -207,7 +209,7 @@ export function campusColliders(campus, { trees = campus.trees ?? [], lamps = ca
     capsules: [
       ...trees.map((p) => post(p, SIZES.tree)),
       ...lamps.map((p) => post(p, SIZES.lamp)),
-      ...(campus.signals ?? []).map((p) => post(p, SIZES.signal)),
+      ...signals.map((p) => post(p, SIZES.signal)),
       ...capsules,
     ],
   });

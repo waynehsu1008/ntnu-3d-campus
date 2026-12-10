@@ -1,6 +1,7 @@
 // 室內場景：依 logic/interior.js 的配置組出家具。
 // 牆面只朝內（從房間外看是透明的），鏡頭在房外也能看進來，像剖面模型。
 import * as THREE from 'three';
+import { terrazzo, ceilingTexture } from './planfloor.js';
 
 const mats = new Map();
 function mat(color, extra = {}) {
@@ -414,8 +415,8 @@ function furniture(it) {
         m.position.set(x, y, z);
         return m;
       };
-      add(plane(w + 0.16, h + 0.08, mat(0x8a8f96), 0, (h + 0.08) / 2, 0.005));
-      add(plane(w, h, mat(0x9a6b43), 0, h / 2, 0.01));
+      add(plane(w + 0.16, h + 0.08, mat(it.frameColor ?? 0x8a8f96), 0, (h + 0.08) / 2, 0.005));
+      add(plane(w, h, mat(it.leaf ?? 0x9a6b43), 0, h / 2, 0.01));
       add(plane(w * 0.35, 0.5, new THREE.MeshLambertMaterial({ color: 0xbfe3f5, emissive: 0x31505f }), 0.2, h - 0.55, 0.015));
       add(plane(0.14, 0.05, mat(0xd6d6d6), -w / 2 + 0.15, 1.0, 0.02));
       if (it.unit) add(plane(1.5, 0.47, new THREE.MeshBasicMaterial({ map: doorPlate(it.code, it.target, true) }), 0, h + 0.4, 0.02));
@@ -520,10 +521,14 @@ export function buildInteriorScene(layout, highQuality) {
 
   // 地板
   const historic = layout.era === 'historic';
-  const floorTex = (FLOORS[historic ? 'wood' : layout.floor] ?? FLOORS.tile)();
+  // 教學大樓走廊：照現場照片的樣子（灰色水磨石微亮、白牆黑踢腳板、門上高窗、白天花板日光燈）
+  const hall = layout.type === 'corridor';
+  const floorTex = hall ? terrazzo('#a3a4a1', 'light') : (FLOORS[historic ? 'wood' : layout.floor] ?? FLOORS.tile)();
   floorTex.wrapS = floorTex.wrapT = THREE.RepeatWrapping;
-  floorTex.repeat.set(W / 4, D / 4);
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(W, D), new THREE.MeshLambertMaterial({ map: floorTex }));
+  floorTex.repeat.set(W / (hall ? 1.8 : 4), D / (hall ? 1.8 : 4));
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(W, D), hall
+    ? new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.38, metalness: 0 })
+    : new THREE.MeshLambertMaterial({ map: floorTex }));
   floor.rotation.x = -Math.PI / 2;
   floor.receiveShadow = true;
   scene.add(floor);
@@ -531,9 +536,9 @@ export function buildInteriorScene(layout, highQuality) {
   // 牆面（只朝內）：牆壁 + 踢腳板；有窗的牆加窗戶
   // 古蹟：米白牆＋深色木護牆板；現代：依建築種子挑一個淡色牆面
   const pastel = [0xf1ece3, 0xe6eef2, 0xf3ead8, 0xe9f0e4, 0xf0e4e4, 0xe8e4f0];
-  const wallMat = new THREE.MeshLambertMaterial({ color: historic ? 0xf2ead8 : pastel[Math.floor((layout.wallHue ?? 0) * pastel.length) % pastel.length] });
+  const wallMat = new THREE.MeshLambertMaterial({ color: hall ? 0xf1f0ec : historic ? 0xf2ead8 : pastel[Math.floor((layout.wallHue ?? 0) * pastel.length) % pastel.length] });
   const wainscot = mat(0x6a4630);
-  const base = mat(0x8a7a6a);
+  const base = mat(hall ? 0x18181a : 0x8a7a6a);
   const glass = new THREE.MeshLambertMaterial({ color: 0xbfe3f5, emissive: 0x6a8fa5 });
   const wall = (w, x, z, rotY, windows) => {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(w, H), wallMat);
@@ -567,8 +572,44 @@ export function buildInteriorScene(layout, highQuality) {
   wall(D, -W / 2, 0, Math.PI / 2, winLeft);
   wall(D, W / 2, 0, -Math.PI / 2, winRight);
 
-  // 天花板燈（漂浮的燈板，配合剖面視角不畫天花板）
-  for (let x = -W / 2 + 3; x < W / 2 - 1; x += 4) {
+  if (hall) {
+    scene.add(new THREE.AmbientLight(0xfffaf0, 0.6));
+    // 天花板只從下面看得到（朝下的單面），從上方俯看是透明的
+    const ct = ceilingTexture('white');
+    ct.repeat.set(W / 1.2, D / 1.2);
+    const ceil = new THREE.Mesh(new THREE.PlaneGeometry(W, D), new THREE.MeshBasicMaterial({ map: ct, side: THREE.BackSide, color: 0xe6e6e6 }));
+    ceil.rotation.x = -Math.PI / 2;
+    ceil.position.y = H;
+    scene.add(ceil);
+    // 兩側長牆上緣一排高窗（深咖啡框），門的正上方、樓梯電梯與出口那段不開
+    const glassHi = new THREE.MeshLambertMaterial({ color: 0x33424d, emissive: 0x1c2a33 });
+    const frameHi = mat(0x3b2b22);
+    const lo = 2.45;
+    const hi = H - 0.25;
+    for (const side of [-1, 1]) {
+      const busy = layout.doors.filter((d) => d.side === side).map((d) => [d.x - 1.0, d.x + 1.0]);
+      if (side > 0) busy.push([-5, 5]); // 出口那面牆中間有樓梯、電梯、出口
+      for (let x = -W / 2 + 1; x + 1.3 <= W / 2 - 1; x += 1.3) {
+        const cx = x + 0.65;
+        if (busy.some(([a, b]) => cx + 0.65 > a && cx - 0.65 < b)) continue;
+        const z = side * (D / 2 - 0.02);
+        const g = new THREE.Mesh(new THREE.PlaneGeometry(1.22, hi - lo), glassHi);
+        g.position.set(cx, (lo + hi) / 2, z);
+        g.rotation.y = side > 0 ? Math.PI : 0;
+        scene.add(g);
+        for (const y of [lo, hi]) {
+          const bar = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.05, 0.05), frameHi);
+          bar.position.set(cx, y, z);
+          scene.add(bar);
+        }
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.05, hi - lo, 0.05), frameHi);
+        post.position.set(x, (lo + hi) / 2, z);
+        scene.add(post);
+      }
+    }
+  }
+  // 天花板燈（漂浮的燈板，配合剖面視角不畫天花板）；走廊已經有天花板就不畫
+  for (let x = -W / 2 + 3; x < W / 2 - 1 && !hall; x += 4) {
     for (let z = -D / 2 + 3; z < D / 2 - 1; z += 4) {
       const lamp = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.05, 0.3), new THREE.MeshBasicMaterial({ color: 0xfffbea }));
       lamp.position.set(x, H - 0.05, z);
@@ -597,7 +638,9 @@ export function buildInteriorScene(layout, highQuality) {
   door.add(mat2);
   scene.add(door);
 
+  const leafColor = (layout.wallHue ?? 0) < 0.5 ? 0x6a2730 : 0x2f2a27;
   for (const it of layout.items) {
+    if (hall && it.kind === 'classDoor') Object.assign(it, { leaf: leafColor, frameColor: 0x1b1b1d });
     const f = furniture(it);
     f.position.set(it.x, it.y ?? 0, it.z);
     if (it.rot) f.rotation.y = it.rot;

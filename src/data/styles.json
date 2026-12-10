@@ -9,7 +9,8 @@
     "hall",
     "cream",
     "techBrick",
-    "slateCorten"
+    "slateCorten",
+    "graniteBay"
   ],
   "roofs": [
     "flat",
@@ -29,6 +30,11 @@
       "variant": "rows",
       "era": "modern"
     }
+  },
+  "passages": {
+    "_note": "一樓挑空、可以從底下走過去的穿廊（使用者現場確認：科技大樓與機械大樓之間的連接走廊，機械大樓這頭是樓梯口）。clear：一樓淨高（公尺，約略）",
+    "w602157709": { "clear": 3.4 },
+    "w602157712": { "clear": 3.4 }
   },
   "buildings": {
     "H101": {
@@ -189,7 +195,9 @@
       }
     },
     "H201": {
-      "facade": "ribbon",
+      "facade": "graniteBay",
+      "extras": "acUnits",
+      "facadeNote": "依 Google 街景：米灰洗石子、壁柱分格凹窗、窗下冷氣",
       "interior": {
         "type": "classroom",
         "variant": "tiered"
@@ -237,7 +245,8 @@
       "facade": "techBrick",
       "interior": {
         "type": "classroom",
-        "variant": "lab"
+        "variant": "lab",
+        "corridor": "white"
       },
       "extras": "acUnits",
       "doors": [
@@ -278,7 +287,8 @@
       "extras": "colonnade",
       "interior": {
         "type": "classroom",
-        "variant": "lab"
+        "variant": "lab",
+        "corridor": "mixed"
       },
       "doors": [
         {
