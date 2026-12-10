@@ -23,7 +23,6 @@ import { campusProps, bikeRackSpots } from './logic/props.js';
 import { pointInPolygon } from './logic/geometry.js';
 import { addCampusProps, addBikeRacks } from './scene/props.js';
 import { clampTarget } from './logic/mapview.js';
-import { parseDeepLink, shareUrl } from './logic/deeplink.js';
 import { planPhoto } from './logic/floors.js';
 import { styleFor, seedOf } from './logic/styles.js';
 import { brickFacade, cityFacades, roofTexture, asphaltTexture, pavingTexture, grassTexture, trackTexture } from './scene/textures.js';
@@ -623,19 +622,6 @@ async function main() {
   setQuality(state.highQuality);
 
   $('help-close').onclick = () => ($('help').hidden = true);
-  // 分享連結打開時：?place= 直接選到那棟樓、?room= 直接顯示教室（等主程式其他部分都建好再做）
-  const link = parseDeepLink(location.search);
-  if (link.place || link.room) {
-    setTimeout(() => {
-      $('help').hidden = true;
-      if (link.place && placeById.has(link.place)) selectPlace(placeById.get(link.place), true);
-      if (link.room) {
-        const parsed = parseSchedule(link.room, roomPrefixes);
-        if (parsed) showRoomCard(parsed);
-        else toast(`找不到教室「${link.room}」`);
-      }
-    }, 0);
-  }
   $('btn-help').onclick = () => ($('help').hidden = false);
   $('btn-view').onclick = () => setFollowCamera(state.overview);
   $('btn-quality').onclick = () => setQuality(!state.highQuality);
@@ -744,8 +730,6 @@ async function main() {
     }
     const go = $('roomcard-go');
     go.hidden = !info.ok;
-    $('roomcard-share').hidden = !info.ok;
-    $('roomcard-share').onclick = () => copyLink(shareUrl(location.origin, location.pathname, { room: info.code }), info.code);
     go.onclick = () => {
       card.hidden = true;
       const place = placeById.get(info.placeId);
@@ -1457,7 +1441,6 @@ async function main() {
     renderInfoFloors(place);
     $('btn-info-plan').hidden = !hasFloors(place);
     $('btn-info-plan').onclick = () => openPlan(place);
-    $('btn-share').onclick = () => copyLink(shareUrl(location.origin, location.pathname, { place: place.id }), place.name);
     updateDistance();
     for (const p of places) tintPlace(p);
     refreshLabels();
@@ -1465,16 +1448,6 @@ async function main() {
       const target = new THREE.Vector3(place.center[0], 0, place.center[1]);
       if (state.overview) controls.target.copy(target);
       else lookToward(target);
-    }
-  }
-
-  /** 複製分享連結；瀏覽器不讓複製時把網址顯示出來 */
-  async function copyLink(url, name) {
-    try {
-      await navigator.clipboard.writeText(url);
-      toast(`已複製「${name}」的連結`);
-    } catch {
-      toast(url);
     }
   }
 
