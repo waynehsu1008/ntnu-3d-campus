@@ -8,8 +8,9 @@ import { bbox, pointInPolygon } from './geometry.js';
  * @param {{minX:number,maxX:number,minZ:number,maxZ:number}} bounds 世界範圍（公尺）
  * @param {number} cellSize 格子邊長（公尺）
  * @param {Array<[number,number][]>} obstacles 障礙多邊形
+ * @param {{line:[number,number][], r?:number}[]} [lines] 擋路的折線（圍牆、欄杆）：經過的格子都不可通行
  */
-export function createGrid(bounds, cellSize, obstacles) {
+export function createGrid(bounds, cellSize, obstacles, lines = []) {
   const cols = Math.ceil((bounds.maxX - bounds.minX) / cellSize);
   const rows = Math.ceil((bounds.maxZ - bounds.minZ) / cellSize);
   const blocked = new Uint8Array(cols * rows);
@@ -24,6 +25,17 @@ export function createGrid(bounds, cellSize, obstacles) {
     for (let r = r0; r <= r1; r++) {
       for (let c = c0; c <= c1; c++) {
         if (pointInPolygon(cellCenter(grid, c, r), poly)) blocked[r * cols + c] = 1;
+      }
+    }
+  }
+  for (const { line } of lines) {
+    for (let i = 0; i < line.length - 1; i++) {
+      const [x1, z1] = line[i];
+      const [x2, z2] = line[i + 1];
+      const n = Math.max(1, Math.ceil(Math.hypot(x2 - x1, z2 - z1) / (cellSize / 4)));
+      for (let k = 0; k <= n; k++) {
+        const cell = worldToCell(grid, [x1 + ((x2 - x1) * k) / n, z1 + ((z2 - z1) * k) / n]);
+        if (cell) blocked[cell[1] * cols + cell[0]] = 1;
       }
     }
   }
@@ -249,4 +261,33 @@ export function pathLength(points) {
     len += Math.hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1]);
   }
   return len;
+}
+
+/** 從起點出發走得到的所有格子（BFS，4 方向） */
+export function reachableMask(grid, startWorld) {
+  const mask = new Uint8Array(grid.cols * grid.rows);
+  const s0 = worldToCell(grid, startWorld);
+  const s = s0 && nearestWalkableCell(grid, s0);
+  if (!s) return mask;
+  const queue = new Int32Array(grid.cols * grid.rows);
+  let head = 0;
+  let tail = 0;
+  const start = s[1] * grid.cols + s[0];
+  mask[start] = 1;
+  queue[tail++] = start;
+  while (head < tail) {
+    const i = queue[head++];
+    const c = i % grid.cols;
+    const r = (i - c) / grid.cols;
+    for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const nc = c + dc;
+      const nr = r + dr;
+      if (!isWalkableCell(grid, nc, nr)) continue;
+      const ni = nr * grid.cols + nc;
+      if (mask[ni]) continue;
+      mask[ni] = 1;
+      queue[tail++] = ni;
+    }
+  }
+  return mask;
 }

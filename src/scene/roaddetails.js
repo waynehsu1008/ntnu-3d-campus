@@ -1,0 +1,183 @@
+// 道路細節：停止線、機車停等區、車道虛線、路緣紅線、人孔蓋、排水溝蓋、補丁柏油。
+// 位置由 src/logic/roadmarks.js 算（有測試），這裡只負責畫。同一種東西合併成一個網格，物件數少。
+import * as THREE from 'three';
+import { canvasTexture, rng } from './textures.js';
+import { stopMarks, laneDashes, curbRedLines, manholes, drainGrates } from '../logic/roadmarks.js';
+
+const MARK_Y = 0.19; // 與 streetscape 的標線同高（柏油在 0.12）
+
+/** 矩形 {c,u,hu,hv} → 兩個朝上的三角形（含 0～1 的 UV） */
+function pushRect(pos, uv, { c, u, hu, hv }, y, flipV = false) {
+  const n = [-u[1], u[0]];
+  const p = (a, b) => [c[0] + u[0] * hu * a + n[0] * hv * b, y, c[1] + u[1] * hu * a + n[1] * hv * b];
+  const A = p(-1, -1), B = p(1, -1), C = p(1, 1), D = p(-1, 1);
+  // three.js 的 y 朝上，(A→B)×(A→C) 的 y 分量要是正的才朝上
+  const up = (B[2] - A[2]) * (C[0] - A[0]) - (B[0] - A[0]) * (C[2] - A[2]) > 0;
+  if (up) pos.push(...A, ...B, ...C, ...A, ...C, ...D);
+  else pos.push(...A, ...C, ...B, ...A, ...D, ...C);
+  if (uv) {
+    const q = up ? [0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1] : [0, 0, 1, 1, 1, 0, 0, 0, 0, 1, 1, 1];
+    for (let i = 0; i < q.length; i += 2) uv.push(q[i], flipV ? 1 - q[i + 1] : q[i + 1]);
+  }
+}
+
+function mesh(pos, uv, material, y = 0) {
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  if (uv) geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geo.computeVertexNormals();
+  const m = new THREE.Mesh(geo, material);
+  m.position.y = y;
+  m.receiveShadow = true;
+  return m;
+}
+
+/** 機車停等區的白框：四條邊 */
+function boxOutline(r, w = 0.1) {
+  const { c, u, hu, hv } = r;
+  const n = [-u[1], u[0]];
+  const at = (a, b) => [c[0] + u[0] * a + n[0] * b, c[1] + u[1] * a + n[1] * b];
+  return [
+    { c: at(0, hv - w), u, hu, hv: w },
+    { c: at(0, -hv + w), u, hu, hv: w },
+    { c: at(hu - w, 0), u, hu: w, hv },
+    { c: at(-hu + w, 0), u, hu: w, hv },
+  ];
+}
+
+/** 停等區裡的機車圖示（白色剪影＋「機車停等區」字樣），透明背景 */
+function scooterDecalTexture() {
+  return canvasTexture(256, (g, s) => {
+    g.clearRect(0, 0, s, s);
+    g.fillStyle = 'rgba(244,244,240,0.95)';
+    // 機車側面剪影：兩個輪子、車身、龍頭
+    g.beginPath(); g.arc(s * 0.3, s * 0.52, s * 0.09, 0, Math.PI * 2); g.fill();
+    g.beginPath(); g.arc(s * 0.72, s * 0.52, s * 0.09, 0, Math.PI * 2); g.fill();
+    g.fillRect(s * 0.28, s * 0.36, s * 0.42, s * 0.1);
+    g.fillRect(s * 0.62, s * 0.18, s * 0.06, s * 0.22);
+    g.fillRect(s * 0.56, s * 0.16, s * 0.18, s * 0.04);
+    g.fillRect(s * 0.3, s * 0.3, s * 0.2, s * 0.06);
+    g.font = `bold ${s * 0.13}px "Noto Sans TC", "Microsoft JhengHei", sans-serif`;
+    g.textAlign = 'center';
+    g.fillText('機車停等區', s / 2, s * 0.85);
+  });
+}
+
+/** 人孔蓋：鑄鐵圓蓋、同心圓紋、中間字樣 */
+function manholeTexture() {
+  return canvasTexture(128, (g, s) => {
+    const c = s / 2;
+    g.fillStyle = '#3b3d40';
+    g.beginPath(); g.arc(c, c, c - 1, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = '#5a5d62';
+    g.lineWidth = 4;
+    for (const r of [c - 6, c * 0.7, c * 0.45]) { g.beginPath(); g.arc(c, c, r, 0, Math.PI * 2); g.stroke(); }
+    g.lineWidth = 3;
+    for (let a = 0; a < Math.PI; a += Math.PI / 6) {
+      g.beginPath(); g.moveTo(c + Math.cos(a) * c * 0.45, c + Math.sin(a) * c * 0.45); g.lineTo(c + Math.cos(a) * (c - 8), c + Math.sin(a) * (c - 8)); g.stroke();
+      g.beginPath(); g.moveTo(c - Math.cos(a) * c * 0.45, c - Math.sin(a) * c * 0.45); g.lineTo(c - Math.cos(a) * (c - 8), c - Math.sin(a) * (c - 8)); g.stroke();
+    }
+    g.fillStyle = '#6a6d72';
+    g.font = `bold ${s * 0.16}px sans-serif`;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText('污水', c, c);
+  });
+}
+
+/** 排水溝蓋：鐵柵 */
+function grateTexture() {
+  return canvasTexture(128, (g, s) => {
+    g.fillStyle = '#2f3134';
+    g.fillRect(0, 0, s, s);
+    g.fillStyle = '#121314';
+    for (let x = 10; x < s - 6; x += 12) g.fillRect(x, 12, 6, s - 24);
+    g.strokeStyle = '#55585d';
+    g.lineWidth = 6;
+    g.strokeRect(3, 3, s - 6, s - 6);
+  });
+}
+
+/** 補過的柏油：深色不規則塊 */
+function patchTexture() {
+  return canvasTexture(128, (g, s) => {
+    g.clearRect(0, 0, s, s);
+    const r = rng(5);
+    g.fillStyle = 'rgba(52,55,60,0.55)';
+    g.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * Math.PI * 2;
+      const rad = s * (0.36 + r() * 0.12);
+      g.lineTo(s / 2 + Math.cos(a) * rad, s / 2 + Math.sin(a) * rad);
+    }
+    g.fill();
+    for (let i = 0; i < 300; i++) {
+      g.fillStyle = `rgba(30,30,34,${0.15 + r() * 0.2})`;
+      g.fillRect(s * 0.2 + r() * s * 0.6, s * 0.2 + r() * s * 0.6, 2, 2);
+    }
+  });
+}
+
+/**
+ * @param {THREE.Scene} scene
+ * @param {{roads, crossings, signals}} campus
+ * @param {(p:[number,number]) => boolean} [nearby] 只畫這個範圍內的細節（省效能）
+ */
+export function addRoadDetails(scene, campus, nearby = () => true) {
+  const { roads, crossings = [], signals = [] } = campus;
+  const keep = (r) => nearby(r.c);
+
+  // 白色：停止線、停等區外框、車道虛線
+  const { stopLines, scooterBoxes } = stopMarks(crossings, roads, { signals });
+  const boxes = scooterBoxes.filter(keep);
+  const white = [];
+  for (const r of [...stopLines.filter(keep), ...laneDashes(roads, { crossings }).filter(keep), ...boxes.flatMap((b) => boxOutline(b))]) pushRect(white, null, r, 0);
+  if (white.length) scene.add(mesh(white, null, new THREE.MeshLambertMaterial({ color: 0xf2f2ee }), MARK_Y + 0.004));
+
+  // 停等區裡的機車圖示：給等紅燈的騎士看。b.u 是騎士的右手方向（文字由左往右），
+  // 矩形法向 (-u.z, u.x) 剛好指向騎士背後，所以貼圖上下要翻過來，字的上方才會朝向斑馬線
+  const decal = [];
+  const decalUv = [];
+  for (const b of boxes) pushRect(decal, decalUv, { c: b.c, u: b.u, hu: Math.min(b.hu, 1.6), hv: Math.min(b.hv, 1.6) }, 0, true);
+  if (decal.length) {
+    scene.add(mesh(decal, decalUv, new THREE.MeshLambertMaterial({ map: scooterDecalTexture(), transparent: true, depthWrite: false }), MARK_Y + 0.006));
+  }
+
+  // 路緣紅線
+  const red = [];
+  for (const r of curbRedLines(roads).filter(keep)) pushRect(red, null, r, 0);
+  if (red.length) scene.add(mesh(red, null, new THREE.MeshLambertMaterial({ color: 0xc0392b }), MARK_Y + 0.002));
+
+  // 排水溝蓋
+  const grates = [];
+  const grateUv = [];
+  for (const r of drainGrates(roads, crossings).filter(keep)) pushRect(grates, grateUv, r, 0);
+  if (grates.length) scene.add(mesh(grates, grateUv, new THREE.MeshLambertMaterial({ map: grateTexture() }), MARK_Y + 0.003));
+
+  // 人孔蓋（圓形，用 InstancedMesh）與柏油補丁
+  const holes = manholes(roads, crossings).filter((p) => nearby(p));
+  if (holes.length) {
+    const geo = new THREE.CircleGeometry(0.45, 20);
+    geo.rotateX(-Math.PI / 2);
+    const im = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial({ map: manholeTexture() }), holes.length);
+    const m = new THREE.Matrix4();
+    holes.forEach(([x, z], i) => {
+      m.makeRotationY((i * 2.399) % (Math.PI * 2));
+      m.setPosition(x, MARK_Y + 0.003, z);
+      im.setMatrixAt(i, m);
+    });
+    im.receiveShadow = true;
+    scene.add(im);
+
+    // 每隔兩個人孔蓋，旁邊有一塊補過的柏油
+    const patch = [];
+    const patchUv = [];
+    const r = rng(17);
+    holes.forEach(([x, z], i) => {
+      if (i % 2) return;
+      const a = r() * Math.PI;
+      pushRect(patch, patchUv, { c: [x + (r() - 0.5) * 3, z + (r() - 0.5) * 3], u: [Math.cos(a), Math.sin(a)], hu: 1.2 + r() * 1.5, hv: 0.8 + r() }, 0);
+    });
+    scene.add(mesh(patch, patchUv, new THREE.MeshLambertMaterial({ map: patchTexture(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), 0.125));
+  }
+}

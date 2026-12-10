@@ -2,17 +2,45 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/OrbitControls.js';
 import { CSS2DRenderer, CSS2DObject } from 'three/addons/CSS2DRenderer.js';
+import { Sky } from 'three/addons/objects/Sky.js';
 import { createGrid, findPath, findPathTo, isWalkable, pathLength, NAV_CELL_SIZE } from './logic/nav.js';
 import { buildPlaces, placesInReach, distanceToPlace, findPathToPlace } from './logic/places.js';
 import { searchPlaces } from './logic/search.js';
 import { isQuestComplete, questProgress, visitPlace, nextQuest } from './logic/quests.js';
 import { loadSave, writeSave, clearSave } from './logic/save.js';
+import { MassBuilder, addBuilding } from './scene/buildings.js';
+import { historicBrickFacade, modernTileFacade, ribbonFacade, titaniumFacade, dormFacade, hallFacade, creamFacade, slateRoofTexture } from './scene/textures.js';
+import { buildEntrance, buildTower } from './scene/landmarks.js';
+import { windowMask } from './scene/textures.js';
+import { sunState, mixColor } from './logic/daytime.js';
+import { pickLine } from './logic/dialogue.js';
+import { styleFor, seedOf } from './logic/styles.js';
+import { brickFacade, cityFacades, roofTexture, asphaltTexture, pavingTexture, grassTexture, trackTexture } from './scene/textures.js';
+import { scatterTrees, addTrees, addCrossings, addRoadMarkings, addLamps, addBarriers, addRooftops, addVerticalSigns, addCurbs } from './scene/streetscape.js';
+import { shopfrontTexture } from './scene/textures.js';
+import { createCharacter, preloadCharacterModel } from './scene/character.js';
+import { PLAYER_SPEED } from './logic/gait.js';
+import { shouldFollow, followYaw, turnToward } from './logic/camera.js';
+import { campusBarriers, campusColliders, roomColliders, moveCircle, blocked, post, boxCapsule } from './logic/collision.js';
+import { findGate, gateFixtures } from './logic/gate.js';
+import { addCampusGate, addBrickWalls, plainBrickTexture, GUARD_HEIGHT } from './scene/gate.js';
+import { addRoadDetails } from './scene/roaddetails.js';
+import { createHeightField, firstBlock } from './logic/heightfield.js';
+import { createRunDetector } from './logic/input.js';
+import { buildInterior, interiorTypeFor, interiorObstacles, interiorBounds } from './logic/interior.js';
+import { reachableMask } from './logic/nav.js';
+import { entranceFor } from './logic/places.js';
+import { buildInteriorScene } from './scene/interiors.js';
+import { createMinimap } from './scene/minimap.js';
+import { createStreetLife } from './scene/traffic.js';
 
 const $ = (id) => document.getElementById(id);
-const WALK_SPEED = 6; // 公尺/秒
-const RUN_SPEED = 14;
-const PLAYER_RADIUS = 0.6;
-const LABEL_RANGE = 260; // 超過這個距離的建築標籤隱藏
+// 主角速度與動作原速對齊，腳步才不會滑（src/logic/gait.js）
+const { walk: WALK_SPEED, run: RUN_SPEED, indoor: INDOOR_SLOW } = PLAYER_SPEED;
+const PLAYER_RADIUS = 0.35; // 角色碰撞半徑（公尺）
+const INDOOR_RADIUS = 0.3;
+const ENTER_DISTANCE = 3.5; // 離門口多近會出現「按 E 進入」
+const LABEL_RANGE = 140; // 超過這個距離的建築標籤隱藏
 
 const COLORS = {
   ground: 0xdfe5d8,
@@ -36,8 +64,8 @@ main().catch((err) => {
 });
 
 async function main() {
-  const [campus, guide, quests] = await Promise.all(
-    ['campus.json', 'guide.json', 'quests.json'].map((f) =>
+  const [campus, guide, quests, styles, tips] = await Promise.all(
+    ['campus.json', 'guide.json', 'quests.json', 'styles.json', 'tips.json'].map((f) =>
       fetch(new URL(`./data/${f}`, import.meta.url)).then((r) => {
         if (!r.ok) throw new Error(`無法載入 ${f}`);
         return r.json();
@@ -45,13 +73,23 @@ async function main() {
     ),
   );
   const places = buildPlaces(campus, guide);
+  // 人物模型和其他資料一起先載好，路人才能直接用模型
+  const modelReady = preloadCharacterModel();
 
   if (!webglAvailable()) {
     showFallback(places);
     return;
   }
 
-  const grid = createGrid(campus.meta.bounds, NAV_CELL_SIZE, campus.buildings.map((b) => b.poly));
+  // 導航格子：建築、水池、圍牆欄杆都不可通行（和碰撞用同一份資料，導航才不會帶人撞牆）
+  const barriers = campusBarriers(campus);
+  const grid = createGrid(campus.meta.bounds, NAV_CELL_SIZE, barriers.polygons, barriers.lines);
+  // 鏡頭防穿牆用的建築高度圖
+  const heightField = createHeightField(
+    campus.meta.bounds,
+    2,
+    campus.buildings.flatMap((x) => (x.parts?.length ? x.parts.map((p) => ({ poly: p.poly, height: p.height })) : [{ poly: x.poly, height: x.height }])),
+  );
   const { save, status } = loadSave(safeStorage());
   const state = {
     visited: new Set(save.visited.filter((id) => places.some((p) => p.id === id))),
@@ -70,6 +108,9 @@ async function main() {
   renderer.setSize(innerWidth, innerHeight);
   renderer.shadowMap.enabled = state.highQuality;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  // 電影感色調（ACES），讓亮部不死白、暗部有層次
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.05;
   app.appendChild(renderer.domElement);
 
   const labelRenderer = new CSS2DRenderer();
@@ -78,19 +119,33 @@ async function main() {
   app.appendChild(labelRenderer.domElement);
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0xcfe3ef);
-  scene.fog = new THREE.Fog(0xcfe3ef, 380, 900);
+  scene.background = new THREE.Color(0xbfd3e3);
+  // 遠景霧化：越遠越淡，城市才有空氣感
+  scene.fog = new THREE.Fog(0xc8d6e2, 90, 620);
+  const sky = new Sky();
+  sky.scale.setScalar(5000);
+  Object.assign(sky.material.uniforms.turbidity, { value: 6 });
+  sky.material.uniforms.rayleigh.value = 1.6;
+  sky.material.uniforms.mieCoefficient.value = 0.006;
+  sky.material.uniforms.mieDirectionalG.value = 0.8;
+  scene.add(sky);
 
-  const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.5, 3000);
+  const camera = new THREE.PerspectiveCamera(58, innerWidth / innerHeight, 0.15, 6000);
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
   controls.maxPolarAngle = Math.PI * 0.47;
-  controls.minDistance = 12;
+  controls.minDistance = 2.5;
   controls.maxDistance = 700;
+  // 使用者拖曳視角後的一段時間內，不自動把鏡頭轉回角色身後
+  let lastDrag = -10;
+  let lastInput = {}; // 這一格的方向鍵（決定鏡頭要不要跟到背後）
+  controls.addEventListener('start', () => (lastDrag = performance.now() / 1000));
 
-  scene.add(new THREE.HemisphereLight(0xffffff, 0xb9a48f, 1.6));
+  const hemi = new THREE.HemisphereLight(0xffffff, 0xb9a48f, 1.6);
+  scene.add(hemi);
   const sun = new THREE.DirectionalLight(0xfff2df, 2.2);
   sun.position.set(-180, 260, 140);
+  sky.material.uniforms.sunPosition.value.copy(sun.position).normalize();
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
   Object.assign(sun.shadow.camera, { left: -380, right: 380, top: 380, bottom: -380, near: 10, far: 900 });
@@ -106,26 +161,147 @@ async function main() {
   ground.receiveShadow = true;
   scene.add(ground);
 
-  for (const ring of campus.meta.campusRings) addFlat(scene, ring, COLORS.campusGround, 0.02);
-  for (const area of campus.areas) addFlat(scene, area.poly, COLORS[area.kind] ?? COLORS.plaza, area.kind === 'track' ? 0.08 : 0.05);
+  // 地面：校園鋪面、草地、跑道、水池
+  const paving = new THREE.MeshLambertMaterial({ map: pavingTexture() });
+  const grass = new THREE.MeshLambertMaterial({ map: grassTexture() });
+  const forest = new THREE.MeshLambertMaterial({ map: grassTexture('#5f8f4f') });
+  const areaMat = {
+    pitch: new THREE.MeshLambertMaterial({ map: grassTexture('#6fae5a') }),
+    track: new THREE.MeshLambertMaterial({ map: trackTexture() }),
+    park: grass,
+    forest,
+    plaza: paving,
+    water: new THREE.MeshLambertMaterial({ color: 0x6fa8c8 }),
+  };
+  for (const ring of campus.meta.campusRings) addFlat(scene, ring, paving, 0.02);
+  for (const area of campus.areas) addFlat(scene, area.poly, areaMat[area.kind] ?? paving, area.kind === 'track' ? 0.08 : 0.05);
   addRoads(scene, campus.roads);
+  addRoadMarkings(scene, campus.roads);
+  addCurbs(scene, campus.roads.filter((rd) => ['primary', 'secondary', 'tertiary', 'residential', 'unclassified'].includes(rd.kind)));
+  addCrossings(scene, campus.crossings ?? []);
 
-  // 校外建築合併成一個網格，減少繪製次數
-  const others = campus.buildings.filter((x) => !(x.campus && x.ref));
-  const otherMesh = new THREE.Mesh(
-    mergeGeometries(others.map((x) => extrude(x.poly, x.height))),
-    new THREE.MeshLambertMaterial({ color: COLORS.otherBuilding }),
-  );
-  otherMesh.castShadow = otherMesh.receiveShadow = true;
-  scene.add(otherMesh);
+  // 建築材質：校內紅磚，校外三種立面
+  const roofMat = new THREE.MeshLambertMaterial({ map: roofTexture(), vertexColors: true });
+  const campusTrim = new THREE.MeshLambertMaterial({ color: 0xe9e2d6, side: THREE.DoubleSide, vertexColors: true });
+  const cityTrim = new THREE.MeshLambertMaterial({ color: 0xa9a49b, side: THREE.DoubleSide, vertexColors: true });
+  const brick = brickFacade();
+  const slateMat = new THREE.MeshLambertMaterial({ map: slateRoofTexture(), side: THREE.DoubleSide, vertexColors: true });
+  // 夜間窗戶燈光：emissiveMap 只有窗戶，白天強度 0
+  const nightMats = [];
+  const withWindows = (mat, kind) => {
+    mat.emissive.setHex(0xffffff);
+    mat.emissiveMap = windowMask(kind);
+    mat.emissiveIntensity = 0;
+    nightMats.push(mat);
+    return mat;
+  };
+  const cityMats = cityFacades().map((map, i) => withWindows(new THREE.MeshLambertMaterial({ map, vertexColors: true }), ['cityTile', 'cityPlaster', 'cityGlass'][i]));
+  // 依參考照片的校內立面樣式
+  const facadeTex = {
+    historicBrick: historicBrickFacade(), modernTile: modernTileFacade(), ribbon: ribbonFacade(), titanium: titaniumFacade(),
+    dorm: dormFacade(), hall: hallFacade(), cream: creamFacade(),
+  };
+  const historicTrim = new THREE.MeshLambertMaterial({ color: 0xefe8dc, side: THREE.DoubleSide, vertexColors: true });
+  const brickMat = withWindows(new THREE.MeshLambertMaterial({ map: facadeTex.historicBrick, vertexColors: true }), 'historicBrick');
+
+  // 校外建築依立面樣式分三批合併，減少繪製次數；校內沒有代號的小建築也合併
+  // 每棟建築一個固定色調，避免整排看起來一模一樣
+  const CITY_TINTS = [[1, 1, 1], [1, 0.93, 0.86], [0.92, 0.95, 1], [1, 0.9, 0.9], [0.88, 0.88, 0.86], [0.95, 1, 0.92], [1, 0.97, 0.8], [0.8, 0.78, 0.76]];
+  const tintFor = (id, strength = 1) => {
+    const t = CITY_TINTS[Math.floor(seedOf(id) * CITY_TINTS.length) % CITY_TINTS.length];
+    return t.map((v) => 1 - (1 - v) * strength);
+  };
+  const shopTex = shopfrontTexture();
+  const shopMat = new THREE.MeshLambertMaterial({ map: shopTex, vertexColors: true, emissive: 0xffffff, emissiveMap: shopTex, emissiveIntensity: 0 });
+  nightMats.push(shopMat); // 夜裡店面招牌亮起來
+  const cityBuilders = cityMats.map(() => new MassBuilder());
+  const campusMisc = new MassBuilder();
+  const historicMisc = new MassBuilder();
+  // 古蹟群附近沒有代號的小建築（校門門柱、警衛室）也用古蹟紅磚
+  const adminPlace = places.find((p) => p.id === 'H101');
+  // 校門：由兩間警衛室推出位置（src/logic/gate.js）；警衛室 OSM 沒有高度，改成一層樓
+  const gate = findGate(campus.buildings, campus.meta.spawn);
+  const gateFx = gate && gateFixtures(gate);
+  const guardIds = new Set(gate?.houses.map((h) => h.id) ?? []);
+  for (const x of campus.buildings) {
+    if (x.campus && x.ref) continue;
+    if (guardIds.has(x.id)) {
+      addBuilding(historicMisc, { ...x, height: GUARD_HEIGHT, parts: undefined });
+      continue;
+    }
+    const c = x.poly[0];
+    const nearHistoric = adminPlace && Math.hypot(c[0] - adminPlace.center[0], c[1] - adminPlace.center[1]) < 90 && x.height < 15;
+    if (x.campus && nearHistoric) addBuilding(historicMisc, x, { crenel: true });
+    else if (x.campus) addBuilding(campusMisc, x);
+    else addBuilding(cityBuilders[(parseInt(x.id.slice(1), 10) || 0) % cityBuilders.length], x, { tint: tintFor(x.id), shop: true });
+  }
+  const otherMeshes = cityBuilders.map((bld, i) => new THREE.Mesh(bld.build(), [cityMats[i], roofMat, cityTrim, slateMat, shopMat]));
+  otherMeshes.push(new THREE.Mesh(campusMisc.build(), [new THREE.MeshLambertMaterial({ map: facadeTex.modernTile, vertexColors: true }), roofMat, campusTrim, slateMat]));
+  otherMeshes.push(new THREE.Mesh(historicMisc.build(), [brickMat, roofMat, historicTrim, slateMat]));
+  for (const m of otherMeshes) {
+    m.castShadow = m.receiveShadow = true;
+    scene.add(m);
+  }
+
+  // 街景
+  const treePoints = [...(campus.trees ?? []), ...scatterTrees(campus.areas, 17)];
+  const trees = addTrees(scene, treePoints, state.highQuality);
+  // 路燈：OSM 標記的路燈，加上沿主要道路每 28 公尺補一盞（兩側交錯）
+  const extraLamps = [];
+  for (const rd of campus.roads) {
+    if (!['primary', 'secondary', 'tertiary'].includes(rd.kind)) continue;
+    let carry = 0;
+    let side = 1;
+    for (let i = 1; i < rd.line.length; i++) {
+      const [x1, z1] = rd.line[i - 1];
+      const [x2, z2] = rd.line[i];
+      const len = Math.hypot(x2 - x1, z2 - z1);
+      if (len < 0.1) continue;
+      const nx = -(z2 - z1) / len, nz = (x2 - x1) / len;
+      for (let d = carry; d < len; d += 28) {
+        const off = side * (rd.width / 2 + 0.8);
+        extraLamps.push([x1 + ((x2 - x1) * d) / len + nx * off, z1 + ((z2 - z1) * d) / len + nz * off]);
+        side = -side;
+      }
+      carry = (carry - len) % 28;
+      if (carry < 0) carry += 28;
+    }
+  }
+  const lamps = addLamps(scene, [...(campus.lamps ?? []), ...extraLamps]);
+  // 紅綠燈改由 traffic.js 產生（會變色）
+  // 圍牆：紅磚矮牆＋磚柱＋鐵欄杆；欄杆維持原本的畫法
+  const brickTex = plainBrickTexture();
+  addBarriers(scene, (campus.barriers ?? []).filter((b) => b.kind !== 'wall'));
+  addBrickWalls(scene, (campus.barriers ?? []).filter((b) => b.kind === 'wall'), { brickTex });
+  if (gate) addCampusGate(scene, gate, gateFx, { brickTex });
+  // 道路細節：停止線、機車停等區、車道線、紅線、人孔蓋、排水溝蓋（只畫出生點 450 公尺內）
+  addRoadDetails(scene, campus, ([x, z]) => Math.hypot(x - campus.meta.spawn[0], z - campus.meta.spawn[1]) < 450);
+  addRooftops(scene, campus.buildings, state.highQuality);
+  addVerticalSigns(scene, campus.buildings, campus.roads.filter((rd) => ['primary', 'secondary', 'tertiary', 'residential'].includes(rd.kind)), campus.meta.spawn);
+  await modelReady;
+  // 街頭生活：車、機車、路人、公車站、YouBike（以校園為中心）
+  const life = createStreetLife(scene, campus, { center: campus.meta.spawn, radius: 330, highQuality: state.highQuality });
+  // 室外碰撞：建築外牆、水池、圍牆、樹幹、路燈、號誌桿、停放的機車、候車亭
+  const gateColliders = gate ? [...gateFx.pillars.map((p) => post(p, gateFx.pillarSize / 2 + 0.15)), boxCapsule(gateFx.folded.center, Math.atan2(gate.along[0], gate.along[1]), gateFx.folded.len + 0.5, 0.5)] : [];
+  const colliders = campusColliders(campus, { trees: treePoints, lamps: [...(campus.lamps ?? []), ...extraLamps], capsules: [...life.staticColliders, ...gateColliders] });
 
   // 校內建築：每個地點一個網格，可點選、可變色
   const placeMeshes = [];
   const placeById = new Map(places.map((p) => [p.id, p]));
+  const buildingById = new Map(campus.buildings.map((x) => [x.id, x]));
   const labels = new Map();
   for (const place of places) {
-    const material = new THREE.MeshLambertMaterial({ color: COLORS.campusBuilding });
-    const mesh = new THREE.Mesh(mergeGeometries(place.polys.map((poly) => extrude(poly, place.height))), material);
+    place.style = styleFor(place.id, styles);
+    const builder = new MassBuilder();
+    const historic = place.style.facade === 'historicBrick';
+    // 校內建築：同一種立面也依建築換窗型與色調
+    const tint = historic ? [1, 1, 1] : tintFor(place.id, 0.45);
+    for (const id of place.buildingIds) addBuilding(builder, buildingById.get(id), { roof: place.style.roof, crenel: place.style.parapet === 'crenel', tint });
+    const variant = Math.floor(seedOf(place.id + 'w') * 3);
+    const tex = place.style.facade === 'modernTile' ? modernTileFacade(variant) : facadeTex[place.style.facade] ?? brick;
+    const wallMat = withWindows(new THREE.MeshLambertMaterial({ map: tex, vertexColors: true }), place.style.facade === 'modernTile' ? `modernTile${variant}` : place.style.facade);
+    const mesh = new THREE.Mesh(builder.build(), [wallMat, roofMat, historic ? historicTrim : campusTrim, slateMat]);
+    place.wallMat = wallMat;
     mesh.castShadow = mesh.receiveShadow = true;
     mesh.userData.placeId = place.id;
     scene.add(mesh);
@@ -141,9 +317,11 @@ async function main() {
     labels.set(place.id, { el, label });
   }
 
-  // 玩家
-  const player = makePlayer();
-  const start = save.player && isWalkable(grid, save.player) ? save.player : campus.meta.spawn;
+  // 玩家（assets/people/ 的人物模型；載入失敗就用內建角色）
+  const character = await createCharacter();
+  const player = character.object;
+  player.scale.setScalar(1);
+  const start = save.player && isWalkable(grid, save.player) && !blocked(colliders, save.player, PLAYER_RADIUS) ? save.player : campus.meta.spawn;
   player.position.set(start[0], 0, start[1]);
   scene.add(player);
 
@@ -156,6 +334,57 @@ async function main() {
   marker.rotation.x = Math.PI;
   marker.visible = false;
   scene.add(marker);
+
+  // 入口：門口的黃色光圈，走進去按 E 進入室內
+  const mask = reachableMask(grid, campus.meta.spawn);
+  const doorMarkers = [];
+  const ringGeo = new THREE.RingGeometry(1.1, 1.5, 40);
+  const beamGeo = new THREE.CylinderGeometry(1.3, 1.3, 3, 24, 1, true);
+  beamGeo.translate(0, 1.5, 0);
+  const ringMat = new THREE.MeshBasicMaterial({ color: 0xffd23f, transparent: true, opacity: 0.8, side: THREE.DoubleSide, depthWrite: false });
+  const beamMat = new THREE.MeshBasicMaterial({ color: 0xffd23f, transparent: true, opacity: 0.18, side: THREE.DoubleSide, depthWrite: false });
+  for (const place of places) {
+    place.entrance = entranceFor(grid, mask, place);
+    if (!place.entrance) continue;
+    const g = new THREE.Group();
+    const ring = new THREE.Mesh(ringGeo, ringMat);
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.25;
+    g.add(ring, new THREE.Mesh(beamGeo, beamMat));
+    g.position.set(place.entrance.pos[0], 0, place.entrance.pos[1]);
+    scene.add(g);
+    doorMarkers.push(g);
+    // 入口門廊／雨遮與招牌、行政大樓塔樓
+    const lm = { brick: brickMat, trim: place.style.facade === 'historicBrick' ? historicTrim : campusTrim };
+    scene.add(buildEntrance(place, place.style, lm));
+    if (place.style.tower) scene.add(buildTower(place, place.style, lm));
+  }
+
+  // 室內狀態
+  const runDetector = createRunDetector(300);
+  let indoor = null; // { place, layout, scene, grid, exitMat, armed }
+  let activeScene = scene;
+  let lastHeading = 0;
+  let nearDoor = null;
+
+  // 小地圖
+  const minimap = createMinimap({
+    campus,
+    places,
+    mini: $('minimap'),
+    big: $('bigmap-canvas'),
+    onWaypoint: (p) => {
+      if (indoor) return toast('先離開室內再設定目的地');
+      const path = findPath(grid, playerPos(), p);
+      if (!path) return toast('那裡走不到');
+      closeBigMap();
+      setRoute(path, false);
+      toast(`已設定目的地，約 ${Math.round(pathLength(path))} 公尺`);
+    },
+  });
+  $('bigmap-close').onclick = closeBigMap;
+  $('btn-map').onclick = () => (minimap.isBigOpen() ? closeBigMap() : openBigMap());
+  $('prompt').onclick = () => interact();
 
   setFollowCamera(true);
 
@@ -175,6 +404,7 @@ async function main() {
   $('btn-quality').onclick = () => setQuality(!state.highQuality);
   $('btn-reset').onclick = () => {
     if (!confirm('確定要清除任務進度並回到起點嗎？')) return;
+    if (indoor) exitIndoor(true);
     clearSave(safeStorage());
     state.visited.clear();
     player.position.set(campus.meta.spawn[0], 0, campus.meta.spawn[1]);
@@ -247,18 +477,29 @@ async function main() {
     const k = e.key.toLowerCase();
     if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'shift'].includes(k)) {
       state.keys.add(k);
+      if (!e.repeat) runDetector.keyDown(k, performance.now());
       if (k !== 'shift') state.autoWalk = false;
       if (k.startsWith('arrow')) e.preventDefault();
     }
-    if (k === 'v') setFollowCamera(state.overview);
+    if (k === 'v' && !indoor) setFollowCamera(state.overview);
+    if (k === 'e' && !e.repeat) interact();
+    if (k === 'm' && !e.repeat) (minimap.isBigOpen() ? closeBigMap() : openBigMap());
     if (k === 'h') $('help').hidden = !$('help').hidden;
     if (k === 'escape') {
+      closeBigMap();
       closeInfo();
       $('help').hidden = true;
     }
   });
-  addEventListener('keyup', (e) => state.keys.delete(e.key.toLowerCase()));
-  addEventListener('blur', () => state.keys.clear());
+  addEventListener('keyup', (e) => {
+    const k = e.key.toLowerCase();
+    state.keys.delete(k);
+    runDetector.keyUp(k);
+  });
+  addEventListener('blur', () => {
+    state.keys.clear();
+    runDetector.reset();
+  });
 
   // 點擊：區分「點一下」與「拖曳轉視角」
   const raycaster = new THREE.Raycaster();
@@ -268,7 +509,14 @@ async function main() {
     if (!downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 6) return;
     const ndc = new THREE.Vector2((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
     raycaster.setFromCamera(ndc, camera);
-    const hit = raycaster.intersectObjects([...placeMeshes, otherMesh, ground], false)[0];
+    if (indoor) {
+      const p = new THREE.Vector3();
+      if (!raycaster.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), p)) return;
+      const path = findPath(indoor.grid, playerPos(), [p.x, p.z]);
+      if (path) setRoute(path, true, true);
+      return;
+    }
+    const hit = raycaster.intersectObjects([...placeMeshes, ...otherMeshes, ground], false)[0];
     if (!hit) return;
     const id = hit.object.userData.placeId;
     if (id) {
@@ -299,7 +547,13 @@ async function main() {
     const before = player.position.clone();
     // 低幀率時分段移動，每段最多 0.05 秒，避免一步跨過牆
     for (let left = dt; left > 1e-6; left -= 0.05) updateMovement(Math.min(left, 0.05));
-    if (!perf.checked) {
+    const moved = Math.hypot(player.position.x - before.x, player.position.z - before.z);
+    character.update(dt, dt > 0 ? moved / dt : 0);
+    if (!indoor) life.update(dt, playerPos(), [camera.position.x, camera.position.z]);
+    if (!indoor && reachTimer === 0) trees.hideNear(camera.position);
+    // 前 2 秒是載入與著色器編譯，不算進效能偵測
+    perf.warm = (perf.warm ?? 0) + dt;
+    if (!perf.checked && perf.warm > 2) {
       perf.frames++;
       perf.time += dt;
       if (perf.time > 4) {
@@ -316,7 +570,11 @@ async function main() {
       camera.position.add(delta);
       controls.target.add(delta);
     }
+    // 只在按前進或自動走路時把鏡頭帶到背後；側移、後退時鏡頭不動，角色才不會繞圈打轉
+    if (!state.overview && moved > 0.01 && shouldFollow(lastInput) && performance.now() / 1000 - lastDrag > 1.5) followBehind(dt);
     controls.update();
+    if (!state.overview && !indoor) avoidOcclusion();
+    for (const d of doorMarkers) d.children[0].scale.setScalar(1 + Math.sin(clock.elapsedTime * 4) * 0.08);
 
     if (marker.visible) {
       marker.position.y = (marker.userData.baseY ?? 10) + Math.sin(clock.elapsedTime * 3) * 1.2;
@@ -325,8 +583,11 @@ async function main() {
     reachTimer += dt;
     if (reachTimer > 0.25) {
       reachTimer = 0;
-      checkArrival();
-      refreshLabels();
+      if (!indoor) {
+        checkArrival();
+        refreshLabels();
+      }
+      updatePrompt();
       if (state.selected) updateDistance();
     }
     saveTimer += dt;
@@ -334,17 +595,216 @@ async function main() {
       saveTimer = 0;
       persist();
     }
-    const azimuth = controls.getAzimuthalAngle();
-    $('compass').style.transform = `rotate(${azimuth}rad)`;
-    renderer.render(scene, camera);
-    labelRenderer.render(scene, camera);
+    if (indoor) checkExit();
+    if (!indoor) lastHeading = controls.getAzimuthalAngle();
+    if (reachTimer === 0) {
+      applyDaytime();
+      const now = new Date();
+      const hh = hourOverride ?? now.getHours() + now.getMinutes() / 60;
+      $('hud-time').textContent = `${String(Math.floor(hh) % 24).padStart(2, '0')}:${String(Math.floor((hh % 1) * 60)).padStart(2, '0')}`;
+    }
+    const nq = nextQuest(quests, state.visited);
+    minimap.draw({
+      player: indoor ? indoor.place.entrance.pos : playerPos(),
+      facing: indoor ? indoor.place.entrance.facing : player.rotation.y,
+      heading: lastHeading,
+      route: indoor ? null : state.route,
+      target: indoor ? null : state.route?.length ? state.route.at(-1) : state.selected?.center ?? null,
+      quests: nq ? nq.targets.filter((id) => !state.visited.has(id)).map((id) => placeById.get(id)?.entrance?.pos ?? placeById.get(id)?.center).filter(Boolean) : [],
+      indoor: !!indoor,
+    });
+    renderer.render(activeScene, camera);
+    if (!indoor) labelRenderer.render(scene, camera);
   });
   addEventListener('pagehide', persist);
 
   // 測試與除錯用（E2E 測試透過它讀取狀態）
-  window.__campus = { state, player, grid, places, quests, isWalkable: (p) => isWalkable(grid, p) };
+  window.__campus = { scene, camera, controls, state, player, grid, places, quests, isWalkable: (p) => isWalkable(grid, p), enter: (id) => enterPlace(placeById.get(id)), setHour: (h) => { hourOverride = h; applyDaytime(); }, exit: () => exitIndoor(), get indoor() { return indoor; } };
 
   // ---------- 函式 ----------
+  // 移動時鏡頭慢慢轉到角色身後，保持高度與距離
+  function followBehind(dt) {
+    const tgt = controls.target;
+    const off = camera.position.clone().sub(tgt);
+    const flat = Math.hypot(off.x, off.z);
+    const a = followYaw(Math.atan2(off.x, off.z), player.rotation.y, dt);
+    camera.position.set(tgt.x + Math.sin(a) * flat, camera.position.y, tgt.z + Math.cos(a) * flat);
+  }
+
+  // E 鍵 / 提示按鈕：門口就進去，室內靠近出口就出來
+  function interact() {
+    if (indoor) {
+      const d = Math.hypot(player.position.x - indoor.layout.exit[0], player.position.z - indoor.layout.exit[1]);
+      if (d < 2.5) exitIndoor();
+      else toast('走到綠色出口地墊就能離開');
+      return;
+    }
+    if (nearDoor) return enterPlace(nearDoor);
+    const w = life.nearestWalker(playerPos());
+    if (w) {
+      const nq = nextQuest(quests, state.visited);
+      const line = pickLine(tips, { npcSeed: w.seed, talkCount: w.talkCount++, quest: nq });
+      life.talk(w, 6);
+      showSubtitle(line.speaker, line.text);
+    }
+  }
+
+  let subtitleTimer = null;
+  function showSubtitle(speaker, text) {
+    const el = $('subtitle');
+    el.innerHTML = '<b></b>：<span></span>';
+    el.querySelector('b').textContent = speaker;
+    el.querySelector('span').textContent = text;
+    el.hidden = false;
+    clearTimeout(subtitleTimer);
+    subtitleTimer = setTimeout(() => (el.hidden = true), 6000);
+  }
+
+  function updatePrompt() {
+    const el = $('prompt');
+    if (indoor) {
+      const d = Math.hypot(player.position.x - indoor.layout.exit[0], player.position.z - indoor.layout.exit[1]);
+      el.hidden = d > 2.5;
+      el.innerHTML = '<kbd>E</kbd> 離開';
+      return;
+    }
+    const pos = playerPos();
+    nearDoor = null;
+    let best = ENTER_DISTANCE;
+    for (const p of places) {
+      if (!p.entrance) continue;
+      const d = Math.hypot(p.entrance.pos[0] - pos[0], p.entrance.pos[1] - pos[1]);
+      if (d < best) {
+        best = d;
+        nearDoor = p;
+      }
+    }
+    if (nearDoor) {
+      el.hidden = false;
+      el.innerHTML = '<kbd>E</kbd> 進入 <b></b>';
+      el.querySelector('b').textContent = nearDoor.name;
+    } else if (life.nearestWalker(pos)) {
+      el.hidden = false;
+      el.innerHTML = '<kbd>E</kbd> 聊天';
+    } else {
+      el.hidden = true;
+    }
+  }
+
+  async function fade(fn) {
+    const f = $('fade');
+    f.classList.add('fade--on');
+    await new Promise((r) => setTimeout(r, 260));
+    fn();
+    await new Promise((r) => requestAnimationFrame(() => r()));
+    f.classList.remove('fade--on');
+  }
+
+  function enterPlace(place) {
+    if (!place?.entrance || indoor) return;
+    const layout = buildInterior(place.style.interior.type ?? interiorTypeFor(place), { ...place.style.interior, seed: seedOf(place.id) });
+    const built = buildInteriorScene(layout, state.highQuality);
+    fade(() => {
+      clearRoute();
+      closeInfo();
+      // 進入建築也算抵達
+      if (!state.visited.has(place.id)) {
+        const { visited, newlyCompleted } = visitPlace(quests, state.visited, place.id);
+        state.visited = visited;
+        renderQuests();
+        if (newlyCompleted.length) setTimeout(() => toast(`任務完成：${newlyCompleted.map((q) => q.title).join('、')}`), 600);
+      }
+      indoor = {
+        place,
+        layout,
+        scene: built.scene,
+        exitMat: built.exitMat,
+        spinners: built.spinners,
+        grid: createGrid(interiorBounds(layout), 0.25, interiorObstacles(layout)),
+        colliders: roomColliders(interiorObstacles(layout), interiorBounds(layout)),
+        armed: false,
+      };
+      built.scene.add(player);
+      player.scale.setScalar(1);
+      player.position.set(layout.spawn[0], 0, layout.spawn[1]);
+      player.rotation.y = Math.PI; // 面向房間裡面（-z）
+      activeScene = built.scene;
+      labelRenderer.domElement.hidden = true;
+      state.overview = false;
+      controls.minDistance = 3;
+      controls.maxDistance = Math.max(layout.width, layout.depth) * 1.6;
+      controls.target.set(player.position.x, 1, player.position.z);
+      camera.position.set(player.position.x, layout.height + 5, player.position.z + 9);
+      controls.update();
+      $('room-banner').hidden = false;
+      $('room-name').textContent = place.name;
+      $('room-type').textContent = `${layout.title}（示意）`;
+      persist();
+    });
+  }
+
+  function exitIndoor(instant = false) {
+    if (!indoor) return;
+    const place = indoor.place;
+    const go = () => {
+      scene.add(player);
+      player.scale.setScalar(1);
+      const [x, z] = place.entrance.pos;
+      player.position.set(x, 0, z);
+      player.rotation.y = place.entrance.facing + Math.PI; // 背對建築
+      indoor.scene.traverse((o) => {
+        o.geometry?.dispose?.();
+      });
+      indoor = null;
+      activeScene = scene;
+      labelRenderer.domElement.hidden = false;
+      controls.minDistance = 2.5;
+      controls.maxDistance = 700;
+      setFollowCamera(true);
+      $('room-banner').hidden = true;
+      clearRoute();
+    };
+    if (instant) go();
+    else fade(go);
+  }
+
+  // 站上出口地墊就離開（要先離開地墊一次，避免剛進門就被傳出去）
+  function checkExit() {
+    const d = Math.hypot(player.position.x - indoor.layout.exit[0], player.position.z - indoor.layout.exit[1]);
+    indoor.exitMat.material.opacity = 0.4 + Math.sin(clock.elapsedTime * 4) * 0.15;
+    for (const s of indoor.spinners) s.rotation.y += 0.08;
+    if (d > 1.5) indoor.armed = true;
+    if (indoor.armed && d < 0.7) exitIndoor();
+  }
+
+  function openBigMap() {
+    $('bigmap').hidden = false;
+    minimap.setBigOpen(true);
+  }
+  function closeBigMap() {
+    $('bigmap').hidden = true;
+    minimap.setBigOpen(false);
+  }
+
+  // 跟隨視角時，若建築擋在玩家與鏡頭之間，就把鏡頭拉近；沒擋住時回到原本距離
+  let camDist = null;
+  let pulled = false;
+  function avoidOcclusion() {
+    const tgt = controls.target;
+    const dir = camera.position.clone().sub(tgt);
+    if (!pulled || camDist === null) camDist = dir.length();
+    dir.normalize();
+    const far = tgt.clone().addScaledVector(dir, camDist);
+    const t = firstBlock(heightField, [tgt.x, tgt.y + 1, tgt.z], [far.x, far.y, far.z]);
+    if (t < 1) {
+      camera.position.copy(tgt).addScaledVector(dir, Math.max(3, camDist * t - 1.5));
+      pulled = true;
+    } else if (pulled) {
+      camera.position.copy(far);
+      pulled = false;
+    }
+  }
+
   function playerPos() {
     return [player.position.x, player.position.z];
   }
@@ -357,7 +817,9 @@ async function main() {
     if (k.has('s') || k.has('arrowdown')) mz -= 1;
     if (k.has('a') || k.has('arrowleft')) mx -= 1;
     if (k.has('d') || k.has('arrowright')) mx += 1;
-    const speed = (k.has('shift') ? RUN_SPEED : WALK_SPEED) * dt;
+    lastInput = { mx, mz, autoWalk: !(mx || mz) && state.autoWalk };
+    const running = k.has('shift') || runDetector.isRunning();
+    const speed = (running ? RUN_SPEED : WALK_SPEED) * (indoor ? INDOOR_SLOW : 1) * dt;
 
     let dir = null;
     if (mx || mz) {
@@ -383,26 +845,45 @@ async function main() {
       }
       dir = new THREE.Vector3(dx / d, 0, dz / d);
     }
-    if (!dir) {
-      player.userData.walk = 0;
-      return;
-    }
+    if (!dir) return;
+    const bx = player.position.x;
+    const bz = player.position.z;
     tryMove(dir.x * speed, dir.z * speed);
-    player.rotation.y = Math.atan2(dir.x, dir.z);
-    player.userData.walk = (player.userData.walk ?? 0) + dt * 12;
-    player.children[0].position.y = 1.1 + Math.abs(Math.sin(player.userData.walk)) * 0.15;
+    if (!(mx || mz)) watchAutoWalk(Math.hypot(player.position.x - bx, player.position.z - bz) / Math.max(speed, 1e-6), dt);
+    // 平滑轉身
+    player.rotation.y = turnToward(player.rotation.y, Math.atan2(dir.x, dir.z), dt);
   }
 
-  // 碰撞：先試整步，失敗就沿牆滑動（分 x、z 兩軸）
+  // 自動走路被導航格子沒記錄的東西（停放的機車、樹、車）擋住時：先跳過這個路線點，一直過不去就停下來
+  let stuckT = 0;
+  let skips = 0;
+  function watchAutoWalk(progress, dt) {
+    if (progress > 0.5) {
+      stuckT = Math.max(0, stuckT - dt);
+      if (stuckT === 0) skips = 0;
+      return;
+    }
+    stuckT += dt;
+    if (stuckT < 1) return;
+    stuckT = 0;
+    if (state.route.length > 1 && skips < 3) {
+      state.route.shift();
+      skips++;
+      return;
+    }
+    state.autoWalk = false;
+    skips = 0;
+    toast('前面被擋住了，用方向鍵繞過去吧');
+  }
+
+  // 碰撞：角色是圓，碰到牆、樹、車、路人會被推開並沿著表面滑動（src/logic/collision.js）
   function tryMove(dx, dz) {
     const p = player.position;
-    const ok = (x, z) =>
-      [[0, 0], [PLAYER_RADIUS, 0], [-PLAYER_RADIUS, 0], [0, PLAYER_RADIUS], [0, -PLAYER_RADIUS]].every(([ox, oz]) =>
-        isWalkable(grid, [x + ox, z + oz]),
-      );
-    if (ok(p.x + dx, p.z + dz)) p.set(p.x + dx, 0, p.z + dz);
-    else if (ok(p.x + dx, p.z)) p.x += dx;
-    else if (ok(p.x, p.z + dz)) p.z += dz;
+    const pos = [p.x, p.z];
+    const [x, z] = indoor
+      ? moveCircle(indoor.colliders, pos, [dx, dz], INDOOR_RADIUS)
+      : moveCircle(colliders, pos, [dx, dz], PLAYER_RADIUS, life.dynamicColliders(pos));
+    p.set(x, 0, z);
   }
 
   function checkArrival() {
@@ -410,7 +891,7 @@ async function main() {
       if (state.visited.has(place.id)) continue;
       const { visited, newlyCompleted } = visitPlace(quests, state.visited, place.id);
       state.visited = visited;
-      place.mesh.material.color.setHex(COLORS.campusVisited);
+      tintPlace(place);
       if (newlyCompleted.length) {
         toast(`任務完成：${newlyCompleted.map((q) => q.title).join('、')}`);
         if (!nextQuest(quests, state.visited)) setTimeout(() => toast('🎉 新生任務全部完成！你已經認識和平校區了'), 2200);
@@ -432,7 +913,7 @@ async function main() {
     $('info-summary').textContent = place.summary;
     $('info-verified').hidden = place.verified;
     updateDistance();
-    for (const p of places) p.mesh.material.emissive.setHex(p === place ? 0x4a1a0c : 0x000000);
+    for (const p of places) tintPlace(p);
     refreshLabels();
     if (focus) {
       const target = new THREE.Vector3(place.center[0], 0, place.center[1]);
@@ -444,7 +925,7 @@ async function main() {
   function closeInfo() {
     state.selected = null;
     $('info').hidden = true;
-    for (const p of places) p.mesh.material.emissive.setHex(0x000000);
+    for (const p of places) tintPlace(p);
     refreshLabels();
   }
 
@@ -469,10 +950,11 @@ async function main() {
     toast(`路線約 ${Math.round(pathLength(path))} 公尺`);
   }
 
-  function setRoute(path, walk) {
+  function setRoute(path, walk, inside = false) {
     clearRoute();
     state.route = path.slice(1);
     state.autoWalk = walk;
+    if (inside) return; // 室內只自動走，不畫路線
     routeMesh = new THREE.Mesh(
       ribbonGeometry([playerPos(), ...state.route], 1.4, 0.3),
       new THREE.MeshBasicMaterial({ color: COLORS.route, transparent: true, opacity: 0.85, side: THREE.DoubleSide }),
@@ -522,7 +1004,39 @@ async function main() {
     }
     $('quest-count').textContent = `${done} / ${quests.length}`;
     $('quest-bar').style.width = `${(done / quests.length) * 100}%`;
-    for (const p of places) p.mesh.material.color.setHex(state.visited.has(p.id) ? COLORS.campusVisited : COLORS.campusBuilding);
+    for (const p of places) tintPlace(p);
+  }
+
+  // 去過的建築外牆帶一點綠色
+  function tintPlace(place) {
+    const selected = state.selected?.id === place.id;
+    place.wallMat.color.setHex(selected ? 0xffb890 : state.visited.has(place.id) ? 0xcfe9cf : 0xffffff);
+  }
+
+  // 日夜：依真實時間；網址加 ?hour=21 可以指定時間（簡報展示用）
+  const hourParam = Number(new URLSearchParams(location.search).get('hour'));
+  let hourOverride = Number.isFinite(hourParam) && new URLSearchParams(location.search).has('hour') ? hourParam : null;
+  function applyDaytime() {
+    const now = new Date();
+    const hours = hourOverride ?? now.getHours() + now.getMinutes() / 60;
+    const s = sunState(hours);
+    const night = 1 - s.day;
+    const el = (Math.max(s.elevation, -10) * Math.PI) / 180;
+    const az = (s.azimuth * Math.PI) / 180;
+    // 東方 = +x、南方 = +z；太陽從東邊升起、經過南方天空、在西邊落下
+    sun.position.set(Math.cos(az) * Math.cos(el) * 300, Math.max(20, Math.sin(el) * 300), Math.sin(az) * Math.cos(el) * 120 + 80);
+    sky.material.uniforms.sunPosition.value.set(Math.cos(az) * Math.cos(el), Math.sin(el), Math.sin(az) * Math.cos(el) * 0.4);
+    sun.intensity = 0.25 + s.day * 1.95;
+    sun.color.setHex(mixColor(0x8fa8ff, s.phase === 'dusk' || s.phase === 'dawn' ? 0xffb070 : 0xfff2df, s.day));
+    hemi.intensity = 0.6 + s.day * 1.0;
+    hemi.color.setHex(mixColor(0x4a5a80, 0xffffff, s.day));
+    const fog = mixColor(0x0e1626, 0xc8d6e2, s.day);
+    scene.fog.color.setHex(fog);
+    scene.background.setHex(fog);
+    renderer.toneMappingExposure = 0.85 + s.day * 0.2;
+    for (const m of nightMats) m.emissiveIntensity = night * (m === shopMat ? 0.75 : 0.5);
+    lamps.setNight(s.lightsOn ? night : 0);
+    return s;
   }
 
   function refreshLabels() {
@@ -543,8 +1057,10 @@ async function main() {
     $('btn-view').textContent = follow ? '俯瞰' : '跟隨';
     $('btn-view').setAttribute('aria-pressed', String(!follow));
     if (follow) {
-      controls.target.set(player.position.x, 2, player.position.z);
-      camera.position.set(player.position.x - 25, 45, player.position.z - 60);
+      // 肩後低視角：在角色身後約 6 公尺、高 2.8 公尺
+      const r = player.rotation.y;
+      controls.target.set(player.position.x, 1.5, player.position.z);
+      camera.position.set(player.position.x - Math.sin(r) * 6, 2.8, player.position.z - Math.cos(r) * 6);
     } else {
       controls.target.set(0, 0, 0);
       camera.position.set(0, 520, 300);
@@ -577,25 +1093,17 @@ async function main() {
   }
 
   function persist() {
-    writeSave(safeStorage(), { visited: state.visited, player: playerPos() });
+    writeSave(safeStorage(), { visited: state.visited, player: indoor ? indoor.place.entrance.pos : playerPos() });
   }
 }
 
 // ---------- 幾何建構 ----------
 
-// 多邊形 [x,z] → 擠出成高度 h 的建築（形狀在 XY 平面以 (x,-z) 建立，再轉到水平）
-function extrude(poly, h) {
-  const shape = new THREE.Shape(poly.map(([x, z]) => new THREE.Vector2(x, -z)));
-  const geo = new THREE.ExtrudeGeometry(shape, { depth: h, bevelEnabled: false });
-  geo.rotateX(-Math.PI / 2);
-  return geo;
-}
-
-function addFlat(scene, poly, color, y) {
+function addFlat(scene, poly, material, y) {
   const shape = new THREE.Shape(poly.map(([x, z]) => new THREE.Vector2(x, -z)));
   const geo = new THREE.ShapeGeometry(shape);
   geo.rotateX(-Math.PI / 2);
-  const mesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color }));
+  const mesh = new THREE.Mesh(geo, material);
   mesh.position.y = y;
   mesh.receiveShadow = true;
   scene.add(mesh);
@@ -608,15 +1116,15 @@ function addRoads(scene, roads) {
     const g = ribbonGeometry(r.line, r.width, 0);
     (['footway', 'path', 'steps', 'pedestrian', 'cycleway'].includes(r.kind) ? foot : car).push(g);
   }
-  const make = (geos, color, y) => {
+  const make = (geos, map, y) => {
     if (!geos.length) return;
-    const m = new THREE.Mesh(mergeGeometries(geos), new THREE.MeshLambertMaterial({ color, side: THREE.DoubleSide }));
+    const m = new THREE.Mesh(mergeGeometries(geos), new THREE.MeshLambertMaterial({ map, side: THREE.DoubleSide }));
     m.position.y = y;
     m.receiveShadow = true;
     scene.add(m);
   };
-  make(car, COLORS.road, 0.12);
-  make(foot, COLORS.path, 0.14);
+  make(car, asphaltTexture(), 0.12);
+  make(foot, pavingTexture(), 0.14);
 }
 
 // 折線 → 平放的帶狀網格
@@ -637,6 +1145,10 @@ function ribbonGeometry(line, width, y) {
   }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  // 貼圖座標直接用世界座標（公尺）
+  const uv = [];
+  for (let i = 0; i < pos.length; i += 3) uv.push(pos[i], pos[i + 2]);
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   geo.computeVertexNormals();
   // 讓法線一律朝上（帶子方向不一，避免背面被剔除）
   const n = geo.attributes.normal;
@@ -654,42 +1166,21 @@ function mergeGeometries(geos) {
   });
   const position = new Float32Array(total * 3);
   const normal = new Float32Array(total * 3);
+  const uv = new Float32Array(total * 2);
   let offset = 0;
   for (const g of parts) {
     position.set(g.attributes.position.array, offset * 3);
     normal.set(g.attributes.normal.array, offset * 3);
+    if (g.attributes.uv) uv.set(g.attributes.uv.array, offset * 2);
     offset += g.attributes.position.count;
     g.dispose();
   }
   const merged = new THREE.BufferGeometry();
   merged.setAttribute('position', new THREE.BufferAttribute(position, 3));
   merged.setAttribute('normal', new THREE.BufferAttribute(normal, 3));
+  merged.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
   merged.computeBoundingSphere();
   return merged;
-}
-
-function makePlayer() {
-  const group = new THREE.Group();
-  const body = new THREE.Group();
-  const shirt = new THREE.Mesh(new THREE.CapsuleGeometry(0.45, 0.8, 4, 12), new THREE.MeshLambertMaterial({ color: 0x2f6db5 }));
-  shirt.position.y = 0;
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.38, 16, 12), new THREE.MeshLambertMaterial({ color: 0xf2c9a0 }));
-  head.position.y = 0.95;
-  const bag = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.6, 0.3), new THREE.MeshLambertMaterial({ color: 0xb5543c }));
-  bag.position.set(0, 0.1, -0.45);
-  body.add(shirt, head, bag);
-  body.position.y = 1.1;
-  for (const m of [shirt, head, bag]) m.castShadow = true;
-  // 腳下光圈，俯瞰時也看得到自己在哪
-  const ring = new THREE.Mesh(
-    new THREE.RingGeometry(1.4, 2, 32),
-    new THREE.MeshBasicMaterial({ color: 0x2f6db5, transparent: true, opacity: 0.6, side: THREE.DoubleSide }),
-  );
-  ring.rotation.x = -Math.PI / 2;
-  ring.position.y = 0.15;
-  group.add(body, ring);
-  group.scale.setScalar(1.6);
-  return group;
 }
 
 // ---------- 其他 ----------

@@ -62,7 +62,7 @@
   </section>
 
   <div class="toolbar">
-    <div id="compass" class="compass" title="北方"><span>N</span></div>
+    <button id="btn-map" class="btn btn--tool" title="大地圖 (M)">地圖</button>
     <button id="btn-view" class="btn btn--tool" title="切換視角 (V)">俯瞰</button>
     <button id="btn-quality" class="btn btn--tool" title="切換畫質">高畫質</button>
     <button id="btn-help" class="btn btn--tool" title="操作說明 (H)">說明</button>
@@ -71,12 +71,32 @@
 
   <div id="toast" class="toast" role="status" hidden></div>
 
+  <canvas id="minimap" class="minimap" aria-label="小地圖"></canvas>
+  <div class="hud-clock"><span id="hud-time">--:--</span><span class="hud-clock__place">和平校區</span></div>
+  <button id="prompt" class="prompt" hidden></button>
+  <div id="subtitle" class="subtitle" hidden></div>
+  <div id="room-banner" class="room-banner" hidden>
+    <div id="room-name" class="room-banner__name"></div>
+    <div id="room-type" class="room-banner__type"></div>
+  </div>
+  <div id="fade" class="fade"></div>
+  <div id="bigmap" class="bigmap" hidden>
+    <canvas id="bigmap-canvas" class="bigmap__canvas"></canvas>
+    <div class="bigmap__bar">
+      <span>點一下地圖設定目的地（紫色路線）・<kbd>M</kbd> 或 <kbd>Esc</kbd> 關閉</span>
+      <button id="bigmap-close" class="btn">關閉</button>
+    </div>
+  </div>
+
   <div id="help" class="modal" hidden>
     <div class="modal__card" role="dialog" aria-labelledby="help-title">
       <h2 id="help-title">歡迎來到師大和平校區</h2>
       <p>你站在和平東路上。南邊是校本部，北邊是圖書館和美術館。完成右邊的新生任務，先把校園走熟。</p>
       <table class="keys">
-        <tr><th>移動</th><td>W A S D 或方向鍵；按住 Shift 跑步</td></tr>
+        <tr><th>移動</th><td>W A S D 或方向鍵</td></tr>
+        <tr><th>跑步</th><td>連按兩下方向鍵，或按住 Shift</td></tr>
+        <tr><th>進入建築</th><td>走進門口的黃色光圈，按 E</td></tr>
+        <tr><th>地圖</th><td>M 鍵開大地圖，點一下設定目的地</td></tr>
         <tr><th>走到某處</th><td>點擊地面（手機：輕點）</td></tr>
         <tr><th>看建築介紹</th><td>點擊紅磚建築，或用上方搜尋</td></tr>
         <tr><th>轉動視角</th><td>拖曳畫面；滾輪縮放</td></tr>

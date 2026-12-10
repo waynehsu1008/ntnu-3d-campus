@@ -1,0 +1,430 @@
+// 程式產生的貼圖（canvas），不需要下載圖片檔。
+// 立面貼圖一格代表 4 公尺寬 × 3.6 公尺高（一個開間、一層樓），UV 以公尺為單位，由材質的 repeat 換算。
+import * as THREE from 'three';
+
+export const BAY_WIDTH = 4;
+export const FLOOR_HEIGHT = 3.6;
+
+// 固定種子的亂數，讓每次產生的貼圖一樣
+export function rng(seed) {
+  let s = seed >>> 0;
+  return () => {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    return s / 2 ** 32;
+  };
+}
+
+export function canvasTexture(size, draw, repeat) {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  draw(canvas.getContext('2d'), size);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  if (repeat) tex.repeat.set(1 / repeat[0], 1 / repeat[1]);
+  return tex;
+}
+
+function drawWindow(g, x, y, w, h, { frame, glass, mullions = 1 }) {
+  g.fillStyle = frame;
+  g.fillRect(x - 5, y - 5, w + 10, h + 10);
+  const grad = g.createLinearGradient(x, y, x + w, y + h);
+  grad.addColorStop(0, glass[0]);
+  grad.addColorStop(0.55, glass[1]);
+  grad.addColorStop(1, glass[0]);
+  g.fillStyle = grad;
+  g.fillRect(x, y, w, h);
+  // 反光斜線
+  g.strokeStyle = 'rgba(255,255,255,0.18)';
+  g.lineWidth = 6;
+  g.beginPath();
+  g.moveTo(x + w * 0.15, y + h);
+  g.lineTo(x + w * 0.55, y);
+  g.stroke();
+  g.fillStyle = frame;
+  for (let i = 1; i <= mullions; i++) g.fillRect(x + (w * i) / (mullions + 1) - 2, y, 4, h);
+  g.fillRect(x, y + h * 0.3, w, 4);
+  // 窗台
+  g.fillStyle = 'rgba(0,0,0,0.25)';
+  g.fillRect(x - 8, y + h + 5, w + 16, 6);
+}
+
+/** 師大紅磚立面：磚縫、白色樓板線、窗戶 */
+export function brickFacade() {
+  return canvasTexture(256, (g, s) => {
+    const r = rng(7);
+    g.fillStyle = '#a84a33';
+    g.fillRect(0, 0, s, s);
+    const rowH = 8;
+    for (let y = 0; y < s; y += rowH) {
+      const offset = (y / rowH) % 2 ? 16 : 0;
+      for (let x = -32 + offset; x < s; x += 32) {
+        const shade = 150 + Math.floor(r() * 40);
+        g.fillStyle = `rgb(${shade + 20},${Math.floor(shade * 0.42)},${Math.floor(shade * 0.3)})`;
+        g.fillRect(x + 1, y + 1, 30, rowH - 2);
+      }
+    }
+    // 樓板線（每層底部）
+    g.fillStyle = '#e8e1d6';
+    g.fillRect(0, s - 16, s, 16);
+    g.fillStyle = 'rgba(0,0,0,0.15)';
+    g.fillRect(0, s - 18, s, 2);
+    drawWindow(g, 58, 62, 140, 120, { frame: '#efe9e0', glass: ['#3c4f5e', '#6d8798'], mullions: 1 });
+  }, [BAY_WIDTH, FLOOR_HEIGHT]);
+}
+
+/** 校外建築立面：三種樣式（磁磚、米色粉刷、玻璃帷幕） */
+export function cityFacades() {
+  const tile = canvasTexture(128, (g, s) => {
+    g.fillStyle = '#cfcac2';
+    g.fillRect(0, 0, s, s);
+    g.strokeStyle = 'rgba(0,0,0,0.06)';
+    for (let i = 0; i < s; i += 8) {
+      g.beginPath(); g.moveTo(i, 0); g.lineTo(i, s); g.stroke();
+      g.beginPath(); g.moveTo(0, i); g.lineTo(s, i); g.stroke();
+    }
+    drawWindow(g, 24, 30, 80, 60, { frame: '#9b958c', glass: ['#46525c', '#7b8b96'], mullions: 1 });
+    g.fillStyle = '#8a8a8a'; // 冷氣室外機
+    g.fillRect(84, 98, 22, 14);
+  }, [BAY_WIDTH, FLOOR_HEIGHT]);
+  const plaster = canvasTexture(128, (g, s) => {
+    g.fillStyle = '#e4dccd';
+    g.fillRect(0, 0, s, s);
+    g.fillStyle = 'rgba(120,100,80,0.10)';
+    g.fillRect(0, s - 8, s, 8);
+    drawWindow(g, 30, 28, 68, 64, { frame: '#7d6f5f', glass: ['#3f4a52', '#738591'], mullions: 0 });
+    g.strokeStyle = '#5a5a5a'; // 鐵窗
+    g.lineWidth = 2;
+    for (let x = 34; x < 98; x += 10) { g.beginPath(); g.moveTo(x, 24); g.lineTo(x, 96); g.stroke(); }
+  }, [BAY_WIDTH, FLOOR_HEIGHT]);
+  const glass = canvasTexture(128, (g, s) => {
+    const grad = g.createLinearGradient(0, 0, s, s);
+    grad.addColorStop(0, '#5f7d92');
+    grad.addColorStop(1, '#9db4c3');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, s, s);
+    g.fillStyle = '#d7dde2';
+    g.fillRect(0, s - 10, s, 10);
+    g.fillRect(0, 0, 4, s);
+    g.fillRect(s / 2 - 2, 0, 4, s);
+  }, [BAY_WIDTH, FLOOR_HEIGHT]);
+  return [tile, plaster, glass];
+}
+
+/** 屋頂：水泥加一點斑駁 */
+export function roofTexture() {
+  return canvasTexture(128, (g, s) => {
+    const r = rng(3);
+    g.fillStyle = '#b8b4ac';
+    g.fillRect(0, 0, s, s);
+    for (let i = 0; i < 400; i++) {
+      g.fillStyle = `rgba(${r() > 0.5 ? '255,255,255' : '0,0,0'},${r() * 0.07})`;
+      g.fillRect(r() * s, r() * s, 2 + r() * 6, 2 + r() * 6);
+    }
+    g.strokeStyle = 'rgba(0,0,0,0.08)';
+    g.strokeRect(0, 0, s, s);
+  }, [8, 8]);
+}
+
+/** 柏油路面 */
+export function asphaltTexture() {
+  return canvasTexture(128, (g, s) => {
+    const r = rng(11);
+    g.fillStyle = '#6f747a';
+    g.fillRect(0, 0, s, s);
+    for (let i = 0; i < 900; i++) {
+      const v = Math.floor(90 + r() * 40);
+      g.fillStyle = `rgba(${v},${v},${v + 4},0.35)`;
+      g.fillRect(r() * s, r() * s, 1.5, 1.5);
+    }
+  }, [6, 6]);
+}
+
+/** 人行道地磚 */
+export function pavingTexture() {
+  return canvasTexture(128, (g, s) => {
+    g.fillStyle = '#d9d2c5';
+    g.fillRect(0, 0, s, s);
+    g.strokeStyle = 'rgba(90,70,50,0.18)';
+    g.lineWidth = 2;
+    for (let i = 0; i <= s; i += 32) {
+      g.beginPath(); g.moveTo(i, 0); g.lineTo(i, s); g.stroke();
+      g.beginPath(); g.moveTo(0, i); g.lineTo(s, i); g.stroke();
+    }
+  }, [2, 2]);
+}
+
+/** 草地 */
+export function grassTexture(base = '#7fb069') {
+  return canvasTexture(128, (g, s) => {
+    const r = rng(5);
+    g.fillStyle = base;
+    g.fillRect(0, 0, s, s);
+    for (let i = 0; i < 1400; i++) {
+      g.fillStyle = `rgba(${r() > 0.5 ? '40,80,30' : '200,230,150'},${r() * 0.18})`;
+      g.fillRect(r() * s, r() * s, 1.5, 3);
+    }
+  }, [5, 5]);
+}
+
+/** PU 跑道：紅色加白色分道線 */
+export function trackTexture() {
+  return canvasTexture(64, (g, s) => {
+    g.fillStyle = '#b9553a';
+    g.fillRect(0, 0, s, s);
+    g.fillStyle = 'rgba(255,255,255,0.08)';
+    for (let i = 0; i < 200; i++) g.fillRect(Math.random() * s, Math.random() * s, 1, 1);
+  }, [3, 3]);
+}
+
+// ---------- 依參考照片做的各種立面 ----------
+
+/** 日治時期哥德式紅磚（古蹟群）：深紅磚、白色水平飾帶、白框尖拱窗 */
+export function historicBrickFacade() {
+  return canvasTexture(256, (g, s) => {
+    const r = rng(21);
+    g.fillStyle = '#8f3a28';
+    g.fillRect(0, 0, s, s);
+    for (let y = 0; y < s; y += 7) {
+      const off = (y / 7) % 2 ? 14 : 0;
+      for (let x = -28 + off; x < s; x += 28) {
+        const v = 120 + Math.floor(r() * 45);
+        g.fillStyle = `rgb(${v + 30},${Math.floor(v * 0.36)},${Math.floor(v * 0.26)})`;
+        g.fillRect(x + 1, y + 1, 26, 5);
+      }
+    }
+    // 白色水平飾帶（窗台線與樓板線）
+    g.fillStyle = '#efe8dc';
+    g.fillRect(0, s - 20, s, 20);
+    g.fillRect(0, 186, s, 8);
+    // 尖拱窗
+    const x0 = 78, w = 100, top = 40, bottom = 182;
+    g.fillStyle = '#f3eee6';
+    g.beginPath();
+    g.moveTo(x0 - 8, bottom + 4);
+    g.lineTo(x0 - 8, top + 40);
+    g.quadraticCurveTo(x0 - 8, top - 14, x0 + w / 2, top - 22);
+    g.quadraticCurveTo(x0 + w + 8, top - 14, x0 + w + 8, top + 40);
+    g.lineTo(x0 + w + 8, bottom + 4);
+    g.closePath();
+    g.fill();
+    const grad = g.createLinearGradient(x0, top, x0 + w, bottom);
+    grad.addColorStop(0, '#2f3d48');
+    grad.addColorStop(0.6, '#5f7686');
+    grad.addColorStop(1, '#2f3d48');
+    g.fillStyle = grad;
+    g.beginPath();
+    g.moveTo(x0, bottom);
+    g.lineTo(x0, top + 40);
+    g.quadraticCurveTo(x0, top - 4, x0 + w / 2, top - 10);
+    g.quadraticCurveTo(x0 + w, top - 4, x0 + w, top + 40);
+    g.lineTo(x0 + w, bottom);
+    g.closePath();
+    g.fill();
+    g.fillStyle = '#f3eee6';
+    g.fillRect(x0 + w / 2 - 3, top - 8, 6, bottom - top + 8);
+    for (const y of [top + 40, top + 90]) g.fillRect(x0, y, w, 5);
+  }, [BAY_WIDTH, FLOOR_HEIGHT]);
+}
+
+/** 現代磁磚大樓：三種變化（紅褐方格窗、橘褐直條窗、深褐寬窗＋遮陽板） */
+const TILE_VARIANTS = [
+  { base: '#9a4f37', band: '#d9d0c4', win: [16, 22, 96, 76], mullions: 2 },
+  { base: '#b06a48', band: '#efe6d8', win: [34, 14, 60, 92], mullions: 1 },
+  { base: '#7e4436', band: '#c9c0b4', win: [8, 30, 112, 60], mullions: 3, fin: true },
+];
+const tileCache = new Map();
+export function modernTileFacade(variant = 0) {
+  const v = TILE_VARIANTS[variant % TILE_VARIANTS.length];
+  if (tileCache.has(v)) return tileCache.get(v);
+  const tex = canvasTexture(128, (g, s) => {
+    g.fillStyle = v.base;
+    g.fillRect(0, 0, s, s);
+    g.strokeStyle = 'rgba(0,0,0,0.12)';
+    for (let i = 0; i < s; i += 6) {
+      g.beginPath(); g.moveTo(0, i); g.lineTo(s, i); g.stroke();
+    }
+    g.fillStyle = v.band;
+    g.fillRect(0, s - 10, s, 10);
+    drawWindow(g, ...v.win, { frame: '#3b3b3b', glass: ['#3c4a55', '#7d93a3'], mullions: v.mullions });
+    if (v.fin) {
+      g.fillStyle = v.band;
+      g.fillRect(0, 20, s, 6); // 遮陽板
+    }
+  }, [BAY_WIDTH, FLOOR_HEIGHT]);
+  tileCache.set(v, tex);
+  return tex;
+}
+
+/** 一樓店面：四間店一組（16 公尺），每間招牌顏色不同，有鐵捲門或玻璃 */
+export function shopfrontTexture() {
+  return canvasTexture(512, (g, s) => {
+    const r = rng(77);
+    const colors = ['#c0392b', '#2f6db5', '#e8b923', '#2f8f5b', '#8e44ad', '#e8792b', '#1f2328', '#d94f8a'];
+    const words = ['小吃', '咖啡', '書店', '影印', '早餐', '飲料', '文具', '眼鏡', '麵店', '藥局'];
+    for (let i = 0; i < 4; i++) {
+      const x = i * 128;
+      g.fillStyle = '#5a5f66';
+      g.fillRect(x, 0, 128, s);
+      // 招牌
+      g.fillStyle = colors[Math.floor(r() * colors.length)];
+      g.fillRect(x + 4, 40, 120, 90);
+      g.fillStyle = '#fff';
+      g.font = 'bold 52px "Microsoft JhengHei", sans-serif';
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.fillText(words[Math.floor(r() * words.length)], x + 64, 88);
+      // 店門：玻璃或鐵捲門
+      if (r() > 0.35) {
+        const grad = g.createLinearGradient(x, 150, x, s);
+        grad.addColorStop(0, '#f6e7b8');
+        grad.addColorStop(1, '#a98f5a');
+        g.fillStyle = grad; // 亮燈的店內
+        g.fillRect(x + 10, 150, 108, s - 160);
+        g.fillStyle = 'rgba(40,40,40,0.6)';
+        g.fillRect(x + 62, 150, 4, s - 160);
+      } else {
+        g.fillStyle = '#9aa0a6';
+        g.fillRect(x + 10, 150, 108, s - 160);
+        g.fillStyle = 'rgba(0,0,0,0.15)';
+        for (let y = 154; y < s - 10; y += 8) g.fillRect(x + 10, y, 108, 2);
+      }
+    }
+  }, [16, FLOOR_HEIGHT]);
+}
+
+/** 白色清水混凝土＋水平帶狀窗（圖書館、綜合型大樓） */
+export function ribbonFacade() {
+  return canvasTexture(128, (g, s) => {
+    g.fillStyle = '#e6e3dc';
+    g.fillRect(0, 0, s, s);
+    const grad = g.createLinearGradient(0, 30, 0, 96);
+    grad.addColorStop(0, '#41566a');
+    grad.addColorStop(1, '#8aa4b8');
+    g.fillStyle = grad;
+    g.fillRect(0, 34, s, 58);
+    g.fillStyle = '#c9c5bc';
+    for (let x = 0; x < s; x += 32) g.fillRect(x, 34, 3, 58);
+    g.fillStyle = 'rgba(0,0,0,0.08)';
+    g.fillRect(0, 92, s, 4);
+  }, [BAY_WIDTH, FLOOR_HEIGHT]);
+}
+
+/** 鈦金屬板（美術館）：銀灰色金屬板、少量窄窗 */
+export function titaniumFacade() {
+  return canvasTexture(128, (g, s) => {
+    const r = rng(33);
+    for (let y = 0; y < s; y += 32) {
+      for (let x = 0; x < s; x += 64) {
+        const v = 150 + Math.floor(r() * 40);
+        const grad = g.createLinearGradient(x, y, x + 64, y + 32);
+        grad.addColorStop(0, `rgb(${v},${v + 4},${v + 10})`);
+        grad.addColorStop(1, `rgb(${v + 30},${v + 32},${v + 36})`);
+        g.fillStyle = grad;
+        g.fillRect(x + 1, y + 1, 62, 30);
+      }
+    }
+    g.fillStyle = '#2f3a44';
+    g.fillRect(88, 40, 10, 60);
+  }, [BAY_WIDTH, FLOOR_HEIGHT]);
+}
+
+/** 米色磁磚＋陽台（宿舍） */
+export function dormFacade() {
+  return canvasTexture(128, (g, s) => {
+    g.fillStyle = '#e3d6c1';
+    g.fillRect(0, 0, s, s);
+    drawWindow(g, 22, 24, 84, 62, { frame: '#8a7a66', glass: ['#3f4a52', '#738591'], mullions: 1 });
+    g.fillStyle = '#d0c2ab';
+    g.fillRect(10, 92, 108, 18); // 陽台欄杆
+    g.fillStyle = 'rgba(0,0,0,0.15)';
+    for (let x = 14; x < 118; x += 8) g.fillRect(x, 92, 2, 18);
+    g.fillStyle = '#7fa8d6'; // 晾的衣服
+    g.fillRect(30, 80, 10, 14);
+    g.fillStyle = '#e8b0a8';
+    g.fillRect(48, 80, 8, 12);
+  }, [BAY_WIDTH, FLOOR_HEIGHT]);
+}
+
+/** 灰色混凝土＋高窗（體育館、游泳館） */
+export function hallFacade() {
+  return canvasTexture(128, (g, s) => {
+    g.fillStyle = '#c9c6c0';
+    g.fillRect(0, 0, s, s);
+    g.fillStyle = 'rgba(0,0,0,0.07)';
+    for (let x = 0; x < s; x += 16) g.fillRect(x, 0, 1, s);
+    drawWindow(g, 12, 12, 104, 30, { frame: '#9a968e', glass: ['#46525c', '#8a9aa6'], mullions: 3 });
+  }, [BAY_WIDTH, FLOOR_HEIGHT]);
+}
+
+/** 奶油色粉刷（音樂、藝術系館） */
+export function creamFacade() {
+  return canvasTexture(128, (g, s) => {
+    g.fillStyle = '#efe3c8';
+    g.fillRect(0, 0, s, s);
+    g.fillStyle = '#d8c9a8';
+    g.fillRect(0, s - 10, s, 10);
+    drawWindow(g, 28, 24, 72, 70, { frame: '#ffffff', glass: ['#3f4a52', '#738591'], mullions: 1 });
+  }, [BAY_WIDTH, FLOOR_HEIGHT]);
+}
+
+/** 深灰色石板瓦斜屋頂 */
+export function slateRoofTexture() {
+  return canvasTexture(128, (g, s) => {
+    const r = rng(9);
+    g.fillStyle = '#4c5258';
+    g.fillRect(0, 0, s, s);
+    for (let y = 0; y < s; y += 10) {
+      const off = (y / 10) % 2 ? 8 : 0;
+      for (let x = -16 + off; x < s; x += 16) {
+        const v = 66 + Math.floor(r() * 22);
+        g.fillStyle = `rgb(${v},${v + 4},${v + 8})`;
+        g.fillRect(x + 1, y + 1, 14, 8);
+      }
+    }
+  }, [3, 3]);
+}
+
+// ---------- 夜間窗戶燈光 ----------
+// 每種立面在貼圖上的窗戶位置（像素，對應各自貼圖的大小）
+export const WINDOW_RECTS = {
+  brick: [256, [58, 62, 140, 120]],
+  historicBrick: [256, [78, 30, 100, 152]],
+  modernTile0: [128, [16, 22, 96, 76]],
+  modernTile1: [128, [34, 14, 60, 92]],
+  modernTile2: [128, [8, 30, 112, 60]],
+  cityTile: [128, [24, 30, 80, 60]],
+  cityPlaster: [128, [30, 28, 68, 64]],
+  cityGlass: [128, [0, 0, 128, 118]],
+  ribbon: [128, [0, 34, 128, 58]],
+  titanium: [128, [88, 40, 10, 60]],
+  dorm: [128, [22, 24, 84, 62]],
+  hall: [128, [12, 12, 104, 30]],
+  cream: [128, [28, 24, 72, 70]],
+};
+const maskCache = new Map();
+/**
+ * 夜間發光貼圖：一張涵蓋 4×4 個開間，隨機有些窗戶亮（暖黃、日光白），其餘全黑。
+ * 用在材質的 emissiveMap，白天強度設 0 就看不到。
+ */
+export function windowMask(kind) {
+  if (maskCache.has(kind)) return maskCache.get(kind);
+  const [size, [x, y, w, h]] = WINDOW_RECTS[kind] ?? WINDOW_RECTS.cityTile;
+  const N = 4;
+  const r = rng(kind.length * 131 + size);
+  const tex = canvasTexture(size * N, (g) => {
+    g.fillStyle = '#000';
+    g.fillRect(0, 0, size * N, size * N);
+    for (let i = 0; i < N; i++) {
+      for (let j = 0; j < N; j++) {
+        const v = r();
+        if (v < 0.45) continue;
+        g.fillStyle = v < 0.8 ? '#ffd9a0' : v < 0.93 ? '#f2f6ff' : '#9fd0ff';
+        g.fillRect(i * size + x, j * size + y, w, h);
+      }
+    }
+  }, [BAY_WIDTH * N, FLOOR_HEIGHT * N]);
+  maskCache.set(kind, tex);
+  return tex;
+}

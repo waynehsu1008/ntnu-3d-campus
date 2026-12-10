@@ -16,6 +16,10 @@
 | 導航 | 介紹視窗的「顯示路線」或「自動走過去」 |
 | 視角 | 拖曳轉動、滾輪縮放；V 鍵切換俯瞰 |
 | 說明 | H 鍵 |
+| 跑步 | 連按兩下方向鍵，或按住 Shift |
+| 進入建築／聊天 | 走到黃色光圈或路人旁按 E |
+| 大地圖 | M 鍵，點一下設定目的地 |
+| 指定時間 | 網址加 `?hour=21`（看夜景） |
 
 ## 本機執行
 
@@ -71,4 +75,5 @@ node --test tests/*.test.mjs
 
 - 地圖資料 © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors，ODbL 1.0
 - Three.js © three.js authors，MIT（`vendor/three/LICENSE`）
+- 人物模型：Quaternius「Ultimate Modular Men / Women」（quaternius.com，經 Poly Pizza 取得），CC0（`assets/people/LICENSE.txt`）
 - 建築介紹為學生自行整理，標示「待確認」者尚未向學校核對，實際以學校公告為準
