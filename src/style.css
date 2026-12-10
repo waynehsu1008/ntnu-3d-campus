@@ -154,7 +154,7 @@ button { font: inherit; cursor: pointer; }
   .toolbar { left: 12px; justify-content: flex-end; flex-wrap: wrap; }
 }
 
-/* GTA 風格 HUD */
+/* 遊戲畫面上的資訊列（HUD） */
 .minimap {
   position: fixed; left: 16px; bottom: 30px; z-index: 9; width: 200px; height: 200px; border-radius: 50%;
   border: 4px solid rgba(20, 24, 30, 0.85); box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35); background: #24303a;
@@ -191,7 +191,7 @@ kbd {
   .room-banner { left: 12px; bottom: auto; top: 150px; }
 }
 
-/* GTA 式右上角時鐘 */
+/* 右上角時鐘 */
 .hud-clock {
   position: fixed; top: 14px; right: 16px; z-index: 11; text-align: right; color: #fff; pointer-events: none;
   text-shadow: 0 2px 4px rgba(0, 0, 0, 0.6), 0 0 1px #000;

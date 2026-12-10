@@ -1,4 +1,4 @@
-// GTA 風格小地圖（圓形、跟著鏡頭旋轉）與大地圖（M 鍵，點一下設定目的地）
+// 小地圖（圓形、跟著鏡頭旋轉）與大地圖（M 鍵，點一下設定目的地）
 const PX = 2; // 底圖每公尺幾個像素
 
 const COLORS = {
@@ -142,7 +142,7 @@ export function createMinimap({ campus, places, mini, big, onWaypoint }) {
     g.scale(zoom, zoom);
     g.translate(-px, -pz);
     g.drawImage(base.canvas, 0, 0);
-    // 路線（GTA 紫色）
+    // 路線（紫色）
     if (state.route?.length) {
       g.strokeStyle = '#c04dd8';
       g.lineWidth = 6 / zoom;

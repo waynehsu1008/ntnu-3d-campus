@@ -335,7 +335,7 @@ async function main() {
   marker.visible = false;
   scene.add(marker);
 
-  // 入口：GTA 風格的黃色光圈，走進去按 E 進入室內
+  // 入口：門口的黃色光圈，走進去按 E 進入室內
   const mask = reachableMask(grid, campus.meta.spawn);
   const doorMarkers = [];
   const ringGeo = new THREE.RingGeometry(1.1, 1.5, 40);
