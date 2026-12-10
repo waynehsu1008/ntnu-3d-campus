@@ -16,6 +16,7 @@ import { windowMask } from './scene/textures.js';
 import { sunState, mixColor } from './logic/daytime.js';
 import { pickLine } from './logic/dialogue.js';
 import { tidyCrossings } from './logic/roadmarks.js';
+import { applyPassages } from './logic/passages.js';
 import { createPlanViewer } from './scene/planview.js';
 import { styleFor, seedOf } from './logic/styles.js';
 import { brickFacade, cityFacades, roofTexture, asphaltTexture, pavingTexture, grassTexture, trackTexture } from './scene/textures.js';
@@ -85,6 +86,8 @@ async function main() {
   );
   // 斑馬線：只留在汽車道上的，貼齊道路、長度等於路寬、去掉重複（停止線、車道線也用整理後的）
   campus.crossings = tidyCrossings(campus.crossings ?? [], campus.roads);
+  // 一樓挑空的穿廊：從底下走得過去，只有柱子擋（styles.json 的 passages）
+  Object.assign(campus, applyPassages(campus, styles.passages));
   const places = buildPlaces(campus, guide);
   const placeById = new Map(places.map((p) => [p.id, p]));
   // 科工、機械大樓的樓層與房間改用現場平面圖（plans.json）
@@ -259,6 +262,15 @@ async function main() {
   for (const m of otherMeshes) {
     m.castShadow = m.receiveShadow = true;
     scene.add(m);
+  }
+  // 穿廊：二樓樓板的底面（從下面看得到）＋一樓的柱子
+  const soffitMat = new THREE.MeshLambertMaterial({ color: 0xd9d6cf, side: THREE.DoubleSide });
+  for (const x of campus.buildings.filter((b) => b.open)) addFlat(scene, x.poly, soffitMat, x.clear - 0.01);
+  for (const [px, pz] of campus.pillars ?? []) {
+    const col = new THREE.Mesh(new THREE.BoxGeometry(0.45, 3.4, 0.45), new THREE.MeshLambertMaterial({ color: 0xcfc8bb }));
+    col.position.set(px, 1.7, pz);
+    col.castShadow = true;
+    scene.add(col);
   }
 
   // 街景

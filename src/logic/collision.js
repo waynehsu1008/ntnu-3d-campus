@@ -188,7 +188,9 @@ export const SIZES = { tree: 0.25, lamp: 0.15, signal: 0.15 }; // 樹幹、燈�
 export function campusBarriers(campus) {
   return {
     polygons: [
-      ...campus.buildings.map((b) => b.poly),
+      // 一樓挑空的穿廊（open）不擋路，只有柱子擋
+      ...campus.buildings.filter((b) => !b.open).map((b) => b.poly),
+      ...(campus.pillars ?? []).map(([x, z]) => [[x - 0.25, z - 0.25], [x + 0.25, z - 0.25], [x + 0.25, z + 0.25], [x - 0.25, z + 0.25]]),
       ...campus.areas.filter((a) => a.kind === 'water').map((a) => a.poly),
     ],
     lines: (campus.barriers ?? []).map((b) => ({ line: b.line, r: WALL_HALF[b.kind] ?? 0.1 })),

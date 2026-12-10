@@ -5,13 +5,17 @@ import { doorFromSpec, wallNear, osmDoorsFor } from '../src/logic/entrances.js';
 import { buildPlaces } from '../src/logic/places.js';
 import { styleFor } from '../src/logic/styles.js';
 import { createGrid, reachableMask, NAV_CELL_SIZE } from '../src/logic/nav.js';
-import { campusBarriers } from '../src/logic/collision.js';
+import { campusBarriers, campusColliders, blocked } from '../src/logic/collision.js';
 import { pointInPolygon } from '../src/logic/geometry.js';
 import { planRects } from '../src/logic/planfloor.js';
+import { applyPassages } from '../src/logic/passages.js';
+import { isWalkable } from '../src/logic/nav.js';
 
 const load = (f) => JSON.parse(fs.readFileSync(new URL(`../src/data/${f}`, import.meta.url), 'utf8'));
 const campus = load('campus.json');
 const styles = load('styles.json');
+// 跟 main.js 一樣：穿廊一樓挑空
+Object.assign(campus, applyPassages(campus, styles.passages));
 const plans = load('plans.json');
 const places = buildPlaces(campus, load('guide.json'));
 const { polygons, lines } = campusBarriers(campus);
@@ -102,4 +106,18 @@ test('OSM 入口：有主入口只用主入口；兩棟相連處的門不算任�
   assert.equal(bd.length, 0);
   const noMain = osmDoorsFor(a, pts.filter((e) => e.kind === 'yes'), [a, b]);
   assert.deepEqual(noMain.map((d) => d.name), ['甲樓']);
+});
+
+test('科技大樓與機械大樓之間的穿廊：一樓走得過去、柱子擋路，機械大樓北側入口就在穿廊下的樓梯口', () => {
+  const open = campus.buildings.filter((b) => b.open);
+  assert.equal(open.length, 2);
+  for (const b of open) assert.ok(b.parts[0].minH >= 3, '二樓樓板要在頭頂上');
+  // 穿廊底下走得到
+  assert.ok(isWalkable(grid, [186, -130]) && isWalkable(grid, [187, -124]));
+  const col = campusColliders(campus, { trees: [], lamps: [], signals: [] });
+  for (const p of campus.pillars) assert.equal(blocked(col, p, 0.3), true, `柱子 ${p} 沒有擋路`);
+  assert.equal(blocked(col, [186.5, -130], 0.3), false, '穿廊底下被擋住');
+  const h208 = places.find((x) => x.id === 'H208');
+  const north = doorFromSpec(h208.polys, styleFor('H208', styles).doors[1].near, grid, mask);
+  assert.ok(Math.hypot(north.pos[0] - 189, north.pos[1] + 119.5) < 1.2, `北側入口跑到 ${north.pos}`);
 });
