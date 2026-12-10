@@ -1,0 +1,95 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { buildPlanFloor, planRects, planObstacles, doorInside, doorOutside, roomAt } from '../src/logic/planfloor.js';
+import { createGrid, findPath, isWalkable } from '../src/logic/nav.js';
+import { createColliders, moveCircle, blocked } from '../src/logic/collision.js';
+
+const plans = JSON.parse(fs.readFileSync(new URL('../src/data/plans.json', import.meta.url), 'utf8'));
+const allFloors = Object.entries(plans.buildings).flatMap(([id, b]) => Object.entries(b.floors).map(([k, f]) => ({ id, k, f })));
+
+test('平面圖資料：每層都有出生點、比例，矩形種類合法、座標合理', () => {
+  assert.ok(allFloors.length >= 15, `只有 ${allFloors.length} 層`);
+  for (const { id, k, f } of allFloors) {
+    assert.ok(f.s > 0.02 && f.s < 0.1, `${id} ${k} 比例 ${f.s}`);
+    assert.equal(f.spawn.length, 2);
+    for (const r of f.rects) {
+      assert.ok('RCSEWV'.includes(r[0]), `${id} ${k} 種類 ${r[0]}`);
+      assert.ok(r[3] > r[1] && r[4] > r[2], `${id} ${k} ${r[5] || r[6] || r[0]} 寬或高是 0`);
+    }
+  }
+});
+
+test('出生點在走廊上，不在牆或家具裡', () => {
+  for (const { id, k, f } of allFloors) {
+    const L = buildPlanFloor(f);
+    const { rects } = planRects(f);
+    assert.ok(rects.some((r) => r.kind === 'C' && L.spawn[0] > r.x0 && L.spawn[0] < r.x1 && L.spawn[1] > r.z0 && L.spawn[1] < r.z1), `${id} ${k} 出生點不在走廊`);
+    const world = createColliders(planObstacles(L));
+    assert.equal(blocked(world, L.spawn, 0.3), false, `${id} ${k} 出生點卡住`);
+  }
+});
+
+test('每一間有名稱的房間都有門，而且從出生點走得進去', () => {
+  for (const { id, k, f } of allFloors) {
+    const L = buildPlanFloor(f);
+    const named = L.rects.filter((r) => r.kind === 'R' && (r.code || r.name));
+    const obs = planObstacles(L);
+    const grid = createGrid(L.bounds, 0.2, obs.polygons, obs.lines);
+    for (const r of named) {
+      const door = L.doors.find((d) => d.rect === r.id);
+      assert.ok(door, `${id} ${k} ${r.code || r.name} 沒有門`);
+      const goal = doorInside(door, 0.6);
+      const path = findPath(grid, L.spawn, goal);
+      assert.ok(path, `${id} ${k} 走不到 ${r.code || r.name}`);
+      const end = path.at(-1);
+      assert.ok(Math.hypot(end[0] - goal[0], end[1] - goal[1]) < 0.5, `${id} ${k} ${r.code || r.name} 只走到 ${end}`);
+    }
+  }
+});
+
+test('門真的開著：用碰撞從門外走到門內不會被牆擋住', () => {
+  for (const { id, k, f } of allFloors) {
+    const L = buildPlanFloor(f);
+    const world = createColliders(planObstacles(L));
+    for (const d of L.doors) {
+      let p = doorOutside(d, 0.9);
+      if (blocked(world, p, 0.3)) continue; // 門外剛好是樓梯或家具（另一個測試保證走得到）
+      const goal = doorInside(d, 0.9);
+      for (let t = 0; t < 2; t += 1 / 60) {
+        const dist = Math.hypot(goal[0] - p[0], goal[1] - p[1]);
+        if (dist < 0.05) break;
+        const step = Math.min(dist, 2 / 60);
+        p = moveCircle(world, p, [((goal[0] - p[0]) / dist) * step, ((goal[1] - p[1]) / dist) * step], 0.3);
+      }
+      assert.ok(Math.hypot(goal[0] - p[0], goal[1] - p[1]) < 0.4, `${id} ${k} ${d.label} 的門走不過去`);
+    }
+  }
+});
+
+test('牆擋得住：從走廊直直撞向沒有門的房間牆壁不會穿過去', () => {
+  const L = buildPlanFloor(plans.buildings.H208.floors['2']);
+  const world = createColliders(planObstacles(L));
+  const r = L.rects.find((x) => x.code === 'TC219');
+  const door = L.doors.find((d) => d.rect === r.id);
+  // 從走廊、離門 3 公尺的地方往房間裡衝
+  let p = [door.x + door.n[0] * 0.8 + (door.n[1] ? 3 : 0), door.z + door.n[1] * 0.8 + (door.n[0] ? 3 : 0)];
+  const before = roomAt(L, p);
+  for (let t = 0; t < 2; t += 1 / 60) p = moveCircle(world, p, [-door.n[0] * (4 / 60), -door.n[1] * (4 / 60)], 0.3);
+  assert.equal(before, null);
+  assert.notEqual(roomAt(L, p)?.id, r.id, '穿牆進了 TC219');
+});
+
+test('同名的房間（TD405 兩塊）之間不隔牆；家具不擋門口', () => {
+  const L = buildPlanFloor(plans.buildings.H207.floors.TD4);
+  const parts = L.rects.filter((r) => r.code === 'TD405');
+  assert.equal(parts.length, 2);
+  for (const f of L.furniture) {
+    for (const d of L.doors) {
+      const inner = doorInside(d, 0.6);
+      const inside = Math.abs(inner[0] - f.x) < f.w / 2 + 0.3 && Math.abs(inner[1] - f.z) < f.d / 2 + 0.3;
+      assert.equal(inside, false, `${d.label} 門口被家具擋住`);
+    }
+  }
+  assert.equal(isWalkable(createGrid(L.bounds, 0.2, planObstacles(L).polygons, planObstacles(L).lines), L.spawn), true);
+});

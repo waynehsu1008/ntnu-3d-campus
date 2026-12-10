@@ -21,11 +21,13 @@ import { shopfrontTexture } from './scene/textures.js';
 import { createCharacter, preloadCharacterModel } from './scene/character.js';
 import { PLAYER_SPEED } from './logic/gait.js';
 import { shouldFollow, followYaw, turnToward } from './logic/camera.js';
-import { campusBarriers, campusColliders, roomColliders, moveCircle, blocked, post, boxCapsule } from './logic/collision.js';
+import { campusBarriers, campusColliders, roomColliders, createColliders, moveCircle, blocked, post, boxCapsule } from './logic/collision.js';
 import { findGate, gateFixtures } from './logic/gate.js';
 import { parseSchedule, describeRoom, knownSerials, prefixOf, floorsFromHeight } from './logic/rooms.js';
 import { buildFloorLayout, nearestDoor, doorFront } from './logic/floorplan.js';
-import { floorList, floorDoors, floorLabel, searchUnits, unitInterior } from './logic/floors.js';
+import { floorList, floorDoors, floorLabel, floorName, searchUnits, unitInterior, withPlans } from './logic/floors.js';
+import { buildPlanFloor, planObstacles, roomAt } from './logic/planfloor.js';
+import { buildPlanScene } from './scene/planfloor.js';
 import { addCampusGate, addBrickWalls, plainBrickTexture, GUARD_HEIGHT } from './scene/gate.js';
 import { addRoadDetails } from './scene/roaddetails.js';
 import { entranceWall, colonnadePosts, acUnitSpots, museumPortal, postColliders } from './logic/extras.js';
@@ -69,8 +71,8 @@ main().catch((err) => {
 });
 
 async function main() {
-  const [campus, guide, quests, styles, tips, roomData, floorData] = await Promise.all(
-    ['campus.json', 'guide.json', 'quests.json', 'styles.json', 'tips.json', 'rooms.json', 'floors.json'].map((f) =>
+  const [campus, guide, quests, styles, tips, roomData, floorDataRaw, plans] = await Promise.all(
+    ['campus.json', 'guide.json', 'quests.json', 'styles.json', 'tips.json', 'rooms.json', 'floors.json', 'plans.json'].map((f) =>
       fetch(new URL(`./data/${f}`, import.meta.url)).then((r) => {
         if (!r.ok) throw new Error(`無法載入 ${f}`);
         return r.json();
@@ -78,6 +80,8 @@ async function main() {
     ),
   );
   const places = buildPlaces(campus, guide);
+  // 科工、機械大樓的樓層與房間改用現場平面圖（plans.json）
+  const floorData = withPlans(floorDataRaw, plans);
   const buildingByRef = new Map(campus.buildings.filter((b) => b.ref).map((b) => [b.ref, b]));
   // 人物模型和其他資料一起先載好，路人才能直接用模型
   const modelReady = preloadCharacterModel();
@@ -462,7 +466,6 @@ async function main() {
   let results = [];
   let active = -1;
   /** 樓層顯示：1F、10F、B1 */
-  const floorName = (f) => (f < 0 ? floorLabel(f) : `${f}F`);
   const roomPrefixes = Object.keys(roomData.buildings);
   searchInput.addEventListener('input', () => {
     // 課表上的教室（誠306、一 1-2 本部 誠1-01）排在最前面
@@ -561,7 +564,7 @@ async function main() {
     card.hidden = false;
     $('roomcard-title').textContent = u.label;
     $('roomcard-lines').innerHTML = '';
-    for (const l of [`位置：${place.name} ${floorName(u.floor)}`, `出處：${floorData.sources[entry.source].title}（樓層照圖，走廊配置是示意）`]) {
+    for (const l of [`位置：${place.name} ${floorName(u.floor)}`, `出處：${floorData.sources[entry.source].title}${entry.source === 'plans' ? '（房間位置照現場平面圖，約略）' : '（樓層照圖，走廊配置是示意）'}`]) {
       const li = document.createElement('li');
       li.textContent = l;
       $('roomcard-lines').appendChild(li);
@@ -751,7 +754,7 @@ async function main() {
       const door = indoor.mode === 'floor' && nearestDoor(indoor.layout, playerPos());
       if (door) return enterClassroom(door);
       if (d < 2.5) return leaveRoom();
-      toast(indoor.mode === 'floor' ? '走到教室門口按 E 進教室；右邊的樓層按鈕可以換樓層' : '走到綠色出口地墊就能離開');
+      toast(indoor.layout.type === 'plan' ? '房間可以直接走進去；左邊的樓層按鈕或 Q／R 換樓層，綠色地墊是出口' : indoor.mode === 'floor' ? '走到教室門口按 E 進教室；左邊的樓層按鈕可以換樓層' : '走到綠色出口地墊就能離開');
       return;
     }
     if (nearDoor) return enterPlace(nearDoor);
@@ -777,6 +780,16 @@ async function main() {
 
   function updatePrompt() {
     const el = $('prompt');
+    if (indoor?.layout.type === 'plan') {
+      // 顯示現在在哪一間；走進目標房間就算到了
+      const room = roomAt(indoor.layout, playerPos());
+      const label = room ? [room.code, room.name].filter(Boolean).join(' ') : '';
+      $('room-type').textContent = label ? `現在在：${label}` : indoor.layout.notes;
+      if (label && state.targetRoom?.placeId === indoor.place.id && state.targetRoom.label === label) {
+        toast(`到了！${label}`);
+        state.targetRoom = null;
+      }
+    }
     if (indoor) {
       const door = indoor.mode === 'floor' && nearestDoor(indoor.layout, playerPos());
       if (door) {
@@ -832,6 +845,8 @@ async function main() {
     return t !== null && !list.includes(t) ? [...list, t].sort((x, y) => x - y) : list;
   }
   function floorLayoutFor(place, floor) {
+    const plan = plans.buildings[place.id]?.floors[floorLabel(floor)];
+    if (plan) return planLayout(place, floor, plan);
     const prefix = prefixOf(roomData, place.id);
     const b = buildingByRef.get(place.id);
     const xs = b.poly.map((p) => p[0]);
@@ -847,6 +862,19 @@ async function main() {
       return buildFloorLayout({ ...common, entries, targetLabel: tr?.label ?? null });
     }
     return buildFloorLayout({ ...common, prefix, known: knownSerials(roomData, prefix, floor), target: tr?.serial ?? null });
+  }
+
+  /** 照現場平面圖的一層：房間可以直接走進去 */
+  function planLayout(place, floor, plan) {
+    const L = buildPlanFloor(plan);
+    const tr = state.targetRoom?.placeId === place.id && state.targetRoom.floor === floor ? state.targetRoom : null;
+    const w = L.bounds.maxX - L.bounds.minX;
+    const d = L.bounds.maxZ - L.bounds.minZ;
+    return {
+      ...L, type: 'plan', title: `${place.name} ${floorName(floor)}`, floorLabel: floorLabel(floor), floors: floorsOf(place),
+      notes: '房間照現場平面圖（位置與大小約略）', exitLabel: floor === 1 || floor === 1001 ? '出口' : '樓梯口', targetLabel: tr?.label ?? null,
+      width: w, depth: d, height: 2.6,
+    };
   }
 
   function enterPlace(place, { floor = null, spawn = null } = {}) {
@@ -878,7 +906,8 @@ async function main() {
   }
 
   function openIndoor(place, layout, { mode, floor = null, spawn = null, back = null }) {
-    const built = buildInteriorScene(layout, state.highQuality);
+    const built = layout.type === 'plan' ? buildPlanScene(layout, state.highQuality) : buildInteriorScene(layout, state.highQuality);
+    const plan = layout.type === 'plan' && planObstacles(layout);
     const old = indoor;
     fade(() => {
       if (old) old.scene.traverse((o) => o.geometry?.dispose?.());
@@ -900,8 +929,8 @@ async function main() {
         scene: built.scene,
         exitMat: built.exitMat,
         spinners: built.spinners,
-        grid: createGrid(interiorBounds(layout), 0.25, interiorObstacles(layout)),
-        colliders: roomColliders(interiorObstacles(layout), interiorBounds(layout)),
+        grid: plan ? createGrid(layout.bounds, 0.25, plan.polygons, plan.lines) : createGrid(interiorBounds(layout), 0.25, interiorObstacles(layout)),
+        colliders: plan ? createColliders(plan) : roomColliders(interiorObstacles(layout), interiorBounds(layout)),
         armed: false,
       };
       built.scene.add(player);
@@ -934,7 +963,9 @@ async function main() {
       return;
     }
     bar.hidden = false;
-    for (const f of [...indoor.layout.floors].reverse()) {
+    // 主樓由高到低，TD 區（科工大樓東南側矮樓）排在下面
+    const fl = indoor.layout.floors;
+    for (const f of [...fl.filter((x) => x < 1000).reverse(), ...fl.filter((x) => x > 1000).reverse()]) {
       const btn = document.createElement('button');
       btn.className = 'floor-bar__btn';
       btn.textContent = floorName(f);
