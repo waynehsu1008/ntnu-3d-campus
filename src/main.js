@@ -744,6 +744,8 @@ async function main() {
     }
     const go = $('roomcard-go');
     go.hidden = !info.ok;
+    $('roomcard-share').hidden = !info.ok;
+    $('roomcard-share').onclick = () => copyLink(shareUrl(location.origin, location.pathname, { room: info.code }), info.code);
     go.onclick = () => {
       card.hidden = true;
       const place = placeById.get(info.placeId);
