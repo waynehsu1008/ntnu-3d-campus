@@ -19,6 +19,9 @@ import { tidyCrossings } from './logic/roadmarks.js';
 import { applyPassages } from './logic/passages.js';
 import { createPlanViewer } from './scene/planview.js';
 import { addTrackDetails } from './scene/sportsfield.js';
+import { campusProps } from './logic/props.js';
+import { pointInPolygon } from './logic/geometry.js';
+import { addCampusProps } from './scene/props.js';
 import { clampTarget } from './logic/mapview.js';
 import { planPhoto } from './logic/floors.js';
 import { styleFor, seedOf } from './logic/styles.js';
@@ -367,7 +370,15 @@ async function main() {
   }
   addAcUnits(scene, acSpots);
   const gateColliders = gate ? [...gateFx.pillars.map((p) => post(p, gateFx.pillarSize / 2 + 0.15)), boxCapsule(gateFx.folded.center, Math.atan2(gate.along[0], gate.along[1]), gateFx.folded.len + 0.5, 0.5)] : [];
-  const colliders = campusColliders(campus, { trees: treePoints, lamps: [...(campus.lamps ?? []), ...extraLamps], signals: [], capsules: [...life.staticColliders, ...gateColliders, ...extrasColliders] });
+  // 校內步道旁的長椅、垃圾桶、花台：走得到、不擋門口、不在斑馬線上、離樹 1.5 公尺以上
+  const doorSpots = places.flatMap((pl) => (pl.entrances ?? []).map((e) => e.pos));
+  const propSpots = campusProps(campus.roads, (q) => reachable(q)
+    && !doorSpots.some((d) => Math.hypot(d[0] - q[0], d[1] - q[1]) < 5)
+    && !campus.crossings.some((c) => Math.hypot(c.p[0] - q[0], c.p[1] - q[1]) < 6)
+    && !treePoints.some((t) => Math.abs(t[0] - q[0]) < 1.5 && Math.abs(t[1] - q[1]) < 1.5),
+  (q) => campus.meta.campusRings.some((ring) => pointInPolygon(q, ring)));
+  const propColliders = addCampusProps(scene, propSpots);
+  const colliders = campusColliders(campus, { trees: treePoints, lamps: [...(campus.lamps ?? []), ...extraLamps], signals: [], capsules: [...life.staticColliders, ...gateColliders, ...extrasColliders, ...propColliders] });
 
   // 校內建築：每個地點一個網格，可點選、可變色
   const placeMeshes = [];
