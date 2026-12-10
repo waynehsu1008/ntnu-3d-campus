@@ -19,9 +19,9 @@ import { tidyCrossings } from './logic/roadmarks.js';
 import { applyPassages } from './logic/passages.js';
 import { createPlanViewer } from './scene/planview.js';
 import { addTrackDetails } from './scene/sportsfield.js';
-import { campusProps } from './logic/props.js';
+import { campusProps, bikeRackSpots } from './logic/props.js';
 import { pointInPolygon } from './logic/geometry.js';
-import { addCampusProps } from './scene/props.js';
+import { addCampusProps, addBikeRacks } from './scene/props.js';
 import { clampTarget } from './logic/mapview.js';
 import { planPhoto } from './logic/floors.js';
 import { styleFor, seedOf } from './logic/styles.js';
@@ -378,6 +378,11 @@ async function main() {
     && !treePoints.some((t) => Math.abs(t[0] - q[0]) < 1.5 && Math.abs(t[1] - q[1]) < 1.5),
   (q) => campus.meta.campusRings.some((ring) => pointInPolygon(q, ring)));
   const propColliders = addCampusProps(scene, propSpots);
+  // 教學、生活類建築門口旁的腳踏車停車架
+  const rackDoors = places.filter((pl) => ['教學', '生活'].includes(pl.category)).map((pl) => pl.entrance).filter(Boolean);
+  const freeSpot = (q) => reachable(q) && !doorSpots.some((d) => Math.hypot(d[0] - q[0], d[1] - q[1]) < 3.5)
+    && !propSpots.some((o) => Math.hypot(o.p[0] - q[0], o.p[1] - q[1]) < 2.5);
+  propColliders.push(...addBikeRacks(scene, bikeRackSpots(rackDoors, freeSpot)));
   const colliders = campusColliders(campus, { trees: treePoints, lamps: [...(campus.lamps ?? []), ...extraLamps], signals: [], capsules: [...life.staticColliders, ...gateColliders, ...extrasColliders, ...propColliders] });
 
   // 校內建築：每個地點一個網格，可點選、可變色

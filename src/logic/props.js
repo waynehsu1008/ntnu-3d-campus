@@ -30,3 +30,25 @@ export function campusProps(roads, free, inCampus, { spacing = 18, offset = 1.0,
   }
   return out;
 }
+
+/**
+ * 門口旁的腳踏車停車架：入口往外 3 公尺、沿牆往左或右 5～7 公尺，挑第一個放得下的位置（整排 5 公尺都要能放）
+ * @param {{pos:[number,number], facing:number}[]} doors facing：面向建築
+ * @returns {{p:[number,number], along:[number,number]}[]} along：停車架排列方向（沿牆）
+ */
+export function bikeRackSpots(doors, free) {
+  const out = [];
+  for (const d of doors) {
+    const out0 = [-Math.sin(d.facing), -Math.cos(d.facing)]; // 往外
+    const along = [-out0[1], out0[0]];
+    for (const s of [5.5, -5.5, 7, -7]) {
+      const c = [d.pos[0] + out0[0] * 3 + along[0] * s, d.pos[1] + out0[1] * 3 + along[1] * s];
+      const ends = [-2.5, 0, 2.5].map((k) => [c[0] + along[0] * k, c[1] + along[1] * k]);
+      if (!ends.every(free)) continue;
+      if (out.some((o) => Math.hypot(o.p[0] - c[0], o.p[1] - c[1]) < 8)) continue;
+      out.push({ p: [Math.round(c[0] * 10) / 10, Math.round(c[1] * 10) / 10], along });
+      break;
+    }
+  }
+  return out;
+}

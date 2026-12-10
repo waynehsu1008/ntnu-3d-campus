@@ -16,3 +16,13 @@ test('步道小物：沿步道兩側交替擺、不放在不能放的地方、�
   assert.ok(props.every((p) => p.p[1] !== 50), '大馬路不放');
   for (let i = 1; i < props.length; i++) assert.ok(Math.hypot(props[i].p[0] - props[i - 1].p[0], props[i].p[1] - props[i - 1].p[1]) >= 6);
 });
+
+test('腳踏車停車架：在門口旁、往外、整排都放得下', async () => {
+  const { bikeRackSpots } = await import('../src/logic/props.js');
+  // 入口在 (0,0) 面向 +z 的建築（facing=0），往外是 -z
+  const spots = bikeRackSpots([{ pos: [0, 0], facing: 0 }], ([x, z]) => z < -1 && x > -20);
+  assert.equal(spots.length, 1);
+  assert.ok(Math.abs(spots[0].p[1] + 3) < 0.01, '應該在門外 3 公尺');
+  assert.ok(Math.abs(spots[0].p[0]) >= 5, '不擋門口');
+  assert.equal(bikeRackSpots([{ pos: [0, 0], facing: 0 }], () => false).length, 0);
+});

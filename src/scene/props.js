@@ -72,3 +72,46 @@ export function addCampusProps(scene, props) {
   }
   return colliders;
 }
+
+/** 腳踏車停車架＋停著的腳踏車（每架 5 台、顏色不同）；回傳碰撞膠囊 */
+export function addBikeRacks(scene, racks) {
+  const colliders = [];
+  const metal = lam(0x8d939a);
+  const tire = lam(0x1d1f22);
+  const frames = [0x2f6db5, 0xc0392b, 0x1f2328, 0xe8b923, 0x9aa0a6, 0x3d7a4a].map(lam);
+  const wheel = new THREE.TorusGeometry(0.32, 0.035, 6, 16);
+  for (const [ri, r] of racks.entries()) {
+    const g = new THREE.Group();
+    g.position.set(r.p[0], 0.06, r.p[1]);
+    g.rotation.y = Math.atan2(r.along[0], r.along[1]) - Math.PI / 2; // 群組 x 軸沿著停車架
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(5, 0.05, 0.05), metal);
+    rail.position.set(0, 0.35, 0);
+    g.add(rail);
+    for (let i = 0; i < 5; i++) {
+      if ((ri + i) % 4 === 3) continue; // 有的位置是空的
+      const b = new THREE.Group();
+      b.position.set(-2 + i, 0, 0);
+      for (const z of [-0.5, 0.5]) {
+        const w = new THREE.Mesh(wheel, tire);
+        w.rotation.y = Math.PI / 2;
+        w.position.set(0, 0.34, z);
+        b.add(w);
+      }
+      const fm = frames[(ri * 5 + i) % frames.length];
+      const top = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.04, 0.85), fm);
+      top.position.set(0, 0.62, 0);
+      const down = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.04, 0.7), fm);
+      down.position.set(0, 0.48, 0.1);
+      down.rotation.x = 0.55;
+      const seat = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.04, 0.22), tire);
+      seat.position.set(0, 0.8, -0.32);
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.03, 0.03), metal);
+      bar.position.set(0, 0.86, 0.42);
+      b.add(top, down, seat, bar);
+      g.add(b);
+    }
+    scene.add(g);
+    colliders.push(boxCapsule(r.p, Math.atan2(r.along[0], r.along[1]), 5.2, 1.4));
+  }
+  return colliders;
+}
