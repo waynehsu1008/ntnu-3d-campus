@@ -108,7 +108,7 @@ function drawBlip(g, x, y, color, label) {
 /**
  * @param {{campus, places, mini: HTMLCanvasElement, big: HTMLCanvasElement, onWaypoint:(p:[number,number])=>void, onPlace?:(place)=>void}} opts
  */
-export function createMinimap({ campus, places, mini, big, onWaypoint, onPlace = null }) {
+export function createMinimap({ campus, places, mini, big, onWaypoint, onPlace = null, hasPlan = null }) {
   const base = renderBase(campus, places);
   const ctx = mini.getContext('2d');
   const bctx = big.getContext('2d');
@@ -267,6 +267,22 @@ export function createMinimap({ campus, places, mini, big, onWaypoint, onPlace =
       g.strokeText(p.name, x, y);
       g.fillStyle = '#fff';
       g.fillText(p.name, x, y);
+      // 有平面圖（樓層資料）的建築：名稱旁一個小方格圖示，點建築就能看
+      if (hasPlan?.(p)) {
+        const w = g.measureText(p.name).width;
+        const bx = x + w / 2 + 6;
+        g.fillStyle = '#ffffff';
+        g.fillRect(bx, y - 6, 12, 12);
+        g.strokeStyle = '#2b3550';
+        g.lineWidth = 1.2;
+        g.strokeRect(bx + 0.5, y - 5.5, 11, 11);
+        g.beginPath();
+        g.moveTo(bx + 6, y - 5.5);
+        g.lineTo(bx + 6, y + 1);
+        g.moveTo(bx + 0.5, y + 1);
+        g.lineTo(bx + 11.5, y + 1);
+        g.stroke();
+      }
     }
     const st = lastState;
     if (!st) return;
