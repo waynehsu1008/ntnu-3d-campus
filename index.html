@@ -31,7 +31,7 @@
       </div>
     </div>
     <div class="search">
-      <input id="search" type="search" placeholder="搜尋建築，例如：圖書館、H202" autocomplete="off" aria-label="搜尋建築">
+      <input id="search" type="search" placeholder="搜尋建築或課表教室，例如：圖書館、誠306" autocomplete="off" aria-label="搜尋建築">
       <ul id="search-results" class="search__results" role="listbox" hidden></ul>
     </div>
   </header>
@@ -79,6 +79,15 @@
     <div id="room-name" class="room-banner__name"></div>
     <div id="room-type" class="room-banner__type"></div>
   </div>
+  <nav id="floor-bar" class="floor-bar" aria-label="換樓層（Q 下樓、R 上樓）" hidden></nav>
+  <section id="roomcard" class="roomcard" aria-labelledby="roomcard-title" hidden>
+    <h2 id="roomcard-title" class="roomcard__title"></h2>
+    <ul id="roomcard-lines" class="roomcard__lines"></ul>
+    <div class="roomcard__actions">
+      <button id="roomcard-go" class="btn btn--primary">帶我去</button>
+      <button id="roomcard-close" class="btn">關閉</button>
+    </div>
+  </section>
   <div id="fade" class="fade"></div>
   <div id="bigmap" class="bigmap" hidden>
     <canvas id="bigmap-canvas" class="bigmap__canvas"></canvas>
@@ -96,6 +105,8 @@
         <tr><th>移動</th><td>W A S D 或方向鍵</td></tr>
         <tr><th>跑步</th><td>連按兩下方向鍵，或按住 Shift</td></tr>
         <tr><th>進入建築</th><td>走進門口的黃色光圈，按 E</td></tr>
+        <tr><th>找課表教室</th><td>上方搜尋輸入課表的教室，例如「誠306」或「一 1-2 本部 誠1-01」，按「帶我去」</td></tr>
+        <tr><th>樓層與教室</th><td>教學大樓裡用右邊的樓層按鈕（或 Q／R）換樓層，走到教室門口按 E</td></tr>
         <tr><th>地圖</th><td>M 鍵開大地圖，點一下設定目的地</td></tr>
         <tr><th>走到某處</th><td>點擊地面（手機：輕點）</td></tr>
         <tr><th>看建築介紹</th><td>點擊紅磚建築，或用上方搜尋</td></tr>

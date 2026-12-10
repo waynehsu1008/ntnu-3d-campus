@@ -36,6 +36,21 @@ const FLOORS = {
   carpet: () => canvasTex(64, 64, (g) => { g.fillStyle = '#5b6f8a'; g.fillRect(0, 0, 64, 64); g.fillStyle = 'rgba(255,255,255,0.05)'; for (let i = 0; i < 64; i += 4) g.fillRect(0, i, 64, 1); }),
   tile: () => canvasTex(128, 128, (g) => { g.fillStyle = '#e8e6e0'; g.fillRect(0, 0, 128, 128); g.strokeStyle = '#c9c5bc'; g.lineWidth = 2; g.strokeRect(0, 0, 64, 64); g.strokeRect(64, 64, 64, 64); g.strokeRect(64, 0, 64, 64); g.strokeRect(0, 64, 64, 64); }),
   concrete: () => canvasTex(64, 64, (g) => { g.fillStyle = '#b9b6b0'; g.fillRect(0, 0, 64, 64); }),
+  // 磨石子：灰底上細碎的石粒，每 2 公尺一條銅分隔條（台灣舊校舍走廊常見）
+  terrazzo: () => canvasTex(256, 256, (g, w, h) => {
+    g.fillStyle = '#cfcbc2';
+    g.fillRect(0, 0, w, h);
+    let s = 7;
+    const r = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+    for (let i = 0; i < 2600; i++) {
+      const v = 120 + Math.floor(r() * 110);
+      g.fillStyle = `rgba(${v},${v - 6},${v - 14},0.55)`;
+      g.fillRect(r() * w, r() * h, 1 + r() * 2.5, 1 + r() * 2.5);
+    }
+    g.fillStyle = '#a5875a';
+    g.fillRect(0, 0, w, 2);
+    g.fillRect(0, 0, 2, h);
+  }),
   court: () => canvasTex(256, 256, (g, w, h) => { g.fillStyle = '#d9a35e'; g.fillRect(0, 0, w, h); g.fillStyle = 'rgba(120,70,20,0.18)'; for (let y = 0; y < h; y += 16) g.fillRect(0, y, w, 1); }),
 };
 
@@ -45,6 +60,22 @@ function boxMesh(w, h, d, material, x, y, z) {
   m.castShadow = true;
   m.receiveShadow = true;
   return m;
+}
+
+/** 教室門牌：白底藍字，目標教室用黃底 */
+function doorPlate(code, target) {
+  return canvasTex(256, 96, (g) => {
+    g.fillStyle = target ? '#ffd23f' : '#f6f4ef';
+    g.fillRect(0, 0, 256, 96);
+    g.strokeStyle = '#1f4e79';
+    g.lineWidth = 6;
+    g.strokeRect(3, 3, 250, 90);
+    g.fillStyle = '#1f4e79';
+    g.font = 'bold 52px "Microsoft JhengHei", sans-serif';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText(code, 128, 52);
+  });
 }
 
 function textSign(text, w, h) {
@@ -365,6 +396,97 @@ function furniture(it) {
       add(boxMesh(w, h, d, mat(0x9aa0a6), 0, h / 2, 0));
       for (let i = 0; i < 5; i++) add(boxMesh(w * 0.9, 0.02, d * 0.9, mat(0xe8792b), 0, 0.3 + i * 0.2, 0));
       break;
+    case 'classDoor': {
+      // 門框、木門、門上小窗、門牌都用「只有正面」的平面：
+      // 靠鏡頭那面牆是剖面（透明），牆上的門從牆外看會自動消失，不會擋住走廊
+      const plane = (pw, ph, material, x, y, z) => {
+        const m = new THREE.Mesh(new THREE.PlaneGeometry(pw, ph), material);
+        m.position.set(x, y, z);
+        return m;
+      };
+      add(plane(w + 0.16, h + 0.08, mat(0x8a8f96), 0, (h + 0.08) / 2, 0.005));
+      add(plane(w, h, mat(0x9a6b43), 0, h / 2, 0.01));
+      add(plane(w * 0.35, 0.5, new THREE.MeshLambertMaterial({ color: 0xbfe3f5, emissive: 0x31505f }), 0.2, h - 0.55, 0.015));
+      add(plane(0.14, 0.05, mat(0xd6d6d6), -w / 2 + 0.15, 1.0, 0.02));
+      add(plane(0.8, 0.3, new THREE.MeshBasicMaterial({ map: doorPlate(it.code, it.target) }), w / 2 + 0.55, 1.75, 0.02));
+      if (it.target) {
+        // 目標教室：門前地上一圈黃光，門上一個往下的箭頭
+        const ring = new THREE.Mesh(new THREE.RingGeometry(0.45, 0.7, 32), new THREE.MeshBasicMaterial({ color: 0xffd23f, transparent: true, opacity: 0.75 }));
+        ring.rotation.x = -Math.PI / 2;
+        ring.position.set(0, 0.02, 0.9);
+        const arrow = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.45, 12), new THREE.MeshBasicMaterial({ color: 0xffd23f }));
+        arrow.rotation.x = Math.PI;
+        arrow.position.set(0, h + 0.5, 0.4);
+        arrow.userData.spin = true;
+        add(ring, arrow);
+      }
+      break;
+    }
+    case 'stairs': {
+      // 往上的階梯（從出口旁往牆內爬），旁邊一塊「樓梯」標示
+      for (let i = 0; i < 8; i++) add(boxMesh(w, 0.18 * (i + 1), d / 8, mat(0xb9b4ab), 0, 0.09 * (i + 1), d / 2 - (i + 0.5) * (d / 8)));
+      add(boxMesh(0.05, 0.9, d, mat(0x55585e), -w / 2, 1.5, 0));
+      const sign = textSign('樓梯 STAIRS', 1.2, 0.3);
+      sign.position.set(0, 2.4, d / 2 - 0.02);
+      sign.rotation.y = Math.PI;
+      add(sign);
+      break;
+    }
+    case 'elevator': {
+      const frame = new THREE.Mesh(new THREE.PlaneGeometry(w + 0.3, h + 0.2), mat(0x9aa0a6));
+      frame.position.set(0, (h + 0.2) / 2, 0.005);
+      add(frame);
+      for (const x of [-w / 4, w / 4]) {
+        const leaf = new THREE.Mesh(new THREE.PlaneGeometry(w / 2 - 0.04, h - 0.1), mat(0xc9ced3, { emissive: 0x1a1d20 }));
+        leaf.position.set(x, (h - 0.1) / 2, 0.012);
+        add(leaf);
+      }
+      const shown = textSign(`電梯 ${it.floor}F`, 1.0, 0.26);
+      shown.position.set(0, h + 0.35, 0.05);
+      add(shown);
+      const btn = new THREE.Mesh(new THREE.PlaneGeometry(0.12, 0.22), mat(0x2b2f33));
+      btn.position.set(w / 2 + 0.35, 1.1, 0.02);
+      add(btn);
+      break;
+    }
+    case 'floorSign': {
+      const tex = canvasTex(256, 144, (cg) => {
+        cg.fillStyle = '#1f4e79';
+        cg.fillRect(0, 0, 256, 144);
+        cg.fillStyle = '#fff';
+        cg.textAlign = 'center';
+        cg.font = 'bold 84px sans-serif';
+        cg.fillText(it.text, 128, 92);
+        cg.font = 'bold 24px "Microsoft JhengHei", sans-serif';
+        cg.fillText(it.sub, 128, 130);
+      });
+      add(new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: tex })));
+      break;
+    }
+    case 'directory': {
+      const tex = canvasTex(256, 192, (cg) => {
+        cg.fillStyle = '#2b2f33';
+        cg.fillRect(0, 0, 256, 192);
+        cg.fillStyle = '#ffd23f';
+        cg.font = 'bold 26px "Microsoft JhengHei", sans-serif';
+        cg.fillText('樓層指引', 16, 36);
+        cg.fillStyle = '#f3eee6';
+        cg.font = '22px "Microsoft JhengHei", sans-serif';
+        it.lines.forEach((l, i) => cg.fillText(l, 16, 80 + i * 36));
+      });
+      add(new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: tex })));
+      break;
+    }
+    case 'extinguisher':
+      add(boxMesh(0.5, 0.75, 0.25, mat(0xb8bec4), 0, 0.375, -0.02));
+      add(new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.5, 12), mat(0xc0392b)));
+      g.children.at(-1).position.set(0, 0.35, 0.02);
+      break;
+    case 'fountain':
+      add(boxMesh(w, h, d, mat(0xdfe3e6), 0, h / 2, 0));
+      add(boxMesh(w * 0.8, 0.05, d * 0.6, mat(0x9aa0a6), 0, h + 0.02, 0.05));
+      add(boxMesh(0.12, 0.06, 0.04, mat(0x2f6db5), -0.12, h * 0.8, d / 2 + 0.01), boxMesh(0.12, 0.06, 0.04, mat(0xc0392b), 0.12, h * 0.8, d / 2 + 0.01));
+      break;
     default:
       add(boxMesh(w, h, d, mat(0xcccccc), 0, h / 2, 0));
   }
@@ -453,7 +575,7 @@ export function buildInteriorScene(layout, highQuality) {
     return m;
   };
   door.add(doorPlane(1.8, 2.3, 0x6e4b31, 1.15, 0.02), doorPlane(1.5, 2.1, 0x3a2a20, 1.05, 0.03));
-  const exitSign = textSign('出口 EXIT', 1.2, 0.3);
+  const exitSign = textSign(layout.exitLabel ?? '出口 EXIT', layout.exitLabel ? 1.8 : 1.2, 0.3);
   exitSign.material = new THREE.MeshBasicMaterial({ map: exitSign.material.map, color: 0x7dffa0 });
   exitSign.position.set(0, 2.55, D / 2 - 0.08);
   exitSign.rotation.y = Math.PI;

@@ -23,6 +23,8 @@ import { PLAYER_SPEED } from './logic/gait.js';
 import { shouldFollow, followYaw, turnToward } from './logic/camera.js';
 import { campusBarriers, campusColliders, roomColliders, moveCircle, blocked, post, boxCapsule } from './logic/collision.js';
 import { findGate, gateFixtures } from './logic/gate.js';
+import { parseSchedule, describeRoom, knownSerials, prefixOf, floorsFromHeight } from './logic/rooms.js';
+import { buildFloorLayout, nearestDoor, doorFront } from './logic/floorplan.js';
 import { addCampusGate, addBrickWalls, plainBrickTexture, GUARD_HEIGHT } from './scene/gate.js';
 import { addRoadDetails } from './scene/roaddetails.js';
 import { createHeightField, firstBlock } from './logic/heightfield.js';
@@ -64,8 +66,8 @@ main().catch((err) => {
 });
 
 async function main() {
-  const [campus, guide, quests, styles, tips] = await Promise.all(
-    ['campus.json', 'guide.json', 'quests.json', 'styles.json', 'tips.json'].map((f) =>
+  const [campus, guide, quests, styles, tips, roomData] = await Promise.all(
+    ['campus.json', 'guide.json', 'quests.json', 'styles.json', 'tips.json', 'rooms.json'].map((f) =>
       fetch(new URL(`./data/${f}`, import.meta.url)).then((r) => {
         if (!r.ok) throw new Error(`無法載入 ${f}`);
         return r.json();
@@ -424,8 +426,12 @@ async function main() {
   const resultsEl = $('search-results');
   let results = [];
   let active = -1;
+  const roomPrefixes = Object.keys(roomData.buildings);
+  const buildingByRef = new Map(campus.buildings.filter((b) => b.ref).map((b) => [b.ref, b]));
   searchInput.addEventListener('input', () => {
-    results = searchPlaces(places, searchInput.value);
+    // 課表上的教室（誠306、一 1-2 本部 誠1-01）排在最前面
+    const parsed = parseSchedule(searchInput.value, roomPrefixes);
+    results = [...(parsed ? [{ kind: 'room', parsed }] : []), ...searchPlaces(places, searchInput.value)];
     active = results.length ? 0 : -1;
     renderResults();
   });
@@ -457,8 +463,14 @@ async function main() {
       li.setAttribute('role', 'option');
       li.setAttribute('aria-selected', String(i === active));
       li.innerHTML = `<span></span><span class="ref"></span>`;
-      li.children[0].textContent = p.name;
-      li.children[1].textContent = `${p.ref} · ${p.category}`;
+      if (p.kind === 'room') {
+        const info = describeRoom(p.parsed, roomData, (id) => buildingByRef.get(id));
+        li.children[0].textContent = info.ok ? `教室 ${info.code}` : info.title;
+        li.children[1].textContent = info.ok ? info.lines.find((l) => l.startsWith('位置')).replace('位置：', '') : '課表查詢';
+      } else {
+        li.children[0].textContent = p.name;
+        li.children[1].textContent = `${p.ref} · ${p.category}`;
+      }
       li.onmousedown = () => choose(p);
       resultsEl.appendChild(li);
     });
@@ -468,8 +480,36 @@ async function main() {
     searchInput.value = '';
     resultsEl.hidden = true;
     searchInput.blur();
+    if (place.kind === 'room') return showRoomCard(place.parsed);
     selectPlace(place, true);
   }
+
+  // 教室卡片：顯示課表教室在哪棟、幾樓，按「帶我去」就自動走到那棟，進門後直接到那一層
+  function showRoomCard(parsed) {
+    const info = describeRoom(parsed, roomData, (id) => buildingByRef.get(id));
+    const card = $('roomcard');
+    card.hidden = false;
+    $('roomcard-title').textContent = info.title;
+    $('roomcard-lines').innerHTML = '';
+    for (const l of info.lines) {
+      const li = document.createElement('li');
+      li.textContent = l;
+      $('roomcard-lines').appendChild(li);
+    }
+    const go = $('roomcard-go');
+    go.hidden = !info.ok;
+    go.onclick = () => {
+      card.hidden = true;
+      const place = placeById.get(info.placeId);
+      if (!place) return;
+      state.targetRoom = { placeId: info.placeId, floor: info.floor, floorLabel: info.floorLabel, serial: parsed.room.serial, code: info.code };
+      if (indoor) exitIndoor(true);
+      selectPlace(place, true);
+      routeToPlace(place, true);
+      toast(`前往 ${place.name}，進門後會直接到 ${info.floorLabel} 樓`);
+    };
+  }
+  $('roomcard-close').onclick = () => ($('roomcard').hidden = true);
 
   // 鍵盤
   addEventListener('keydown', (e) => {
@@ -485,10 +525,16 @@ async function main() {
     if (k === 'e' && !e.repeat) interact();
     if (k === 'm' && !e.repeat) (minimap.isBigOpen() ? closeBigMap() : openBigMap());
     if (k === 'h') $('help').hidden = !$('help').hidden;
+    // 走廊裡換樓層：PageUp／PageDown，或 Q（下樓）／R（上樓）
+    if (indoor?.mode === 'floor' && !e.repeat && ['pageup', 'r', 'pagedown', 'q'].includes(k)) {
+      e.preventDefault();
+      changeFloor(indoor.floor + (k === 'pageup' || k === 'r' ? 1 : -1));
+    }
     if (k === 'escape') {
       closeBigMap();
       closeInfo();
       $('help').hidden = true;
+      $('roomcard').hidden = true;
     }
   });
   addEventListener('keyup', (e) => {
@@ -635,8 +681,10 @@ async function main() {
   function interact() {
     if (indoor) {
       const d = Math.hypot(player.position.x - indoor.layout.exit[0], player.position.z - indoor.layout.exit[1]);
-      if (d < 2.5) exitIndoor();
-      else toast('走到綠色出口地墊就能離開');
+      const door = indoor.mode === 'floor' && nearestDoor(indoor.layout, playerPos());
+      if (door) return enterClassroom(door);
+      if (d < 2.5) return leaveRoom();
+      toast(indoor.mode === 'floor' ? '走到教室門口按 E 進教室；右邊的樓層按鈕可以換樓層' : '走到綠色出口地墊就能離開');
       return;
     }
     if (nearDoor) return enterPlace(nearDoor);
@@ -663,9 +711,16 @@ async function main() {
   function updatePrompt() {
     const el = $('prompt');
     if (indoor) {
+      const door = indoor.mode === 'floor' && nearestDoor(indoor.layout, playerPos());
+      if (door) {
+        el.hidden = false;
+        el.innerHTML = '<kbd>E</kbd> 進入 <b></b>';
+        el.querySelector('b').textContent = door.code;
+        return;
+      }
       const d = Math.hypot(player.position.x - indoor.layout.exit[0], player.position.z - indoor.layout.exit[1]);
       el.hidden = d > 2.5;
-      el.innerHTML = '<kbd>E</kbd> 離開';
+      el.innerHTML = indoor.mode === 'classroom' ? '<kbd>E</kbd> 回到走廊' : '<kbd>E</kbd> 離開';
       return;
     }
     const pos = playerPos();
@@ -700,11 +755,49 @@ async function main() {
     f.classList.remove('fade--on');
   }
 
-  function enterPlace(place) {
-    if (!place?.entrance || indoor) return;
-    const layout = buildInterior(place.style.interior.type ?? interiorTypeFor(place), { ...place.style.interior, seed: seedOf(place.id) });
+  // 教學大樓（課表有大樓代號的）：進門是 1 樓走廊，可以換樓層、走進教室
+  function floorLayoutFor(place, floor) {
+    const prefix = prefixOf(roomData, place.id);
+    const b = buildingByRef.get(place.id);
+    const xs = b.poly.map((p) => p[0]);
+    const zs = b.poly.map((p) => p[1]);
+    const length = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...zs) - Math.min(...zs));
+    const t = state.targetRoom?.placeId === place.id && state.targetRoom.floor === floor ? state.targetRoom.serial : null;
+    return buildFloorLayout({
+      prefix, floor, floorLabel: String(floor), floors: Math.max(floorsFromHeight(b.height), state.targetRoom?.placeId === place.id ? state.targetRoom.floor : 1),
+      buildingName: place.name, length, known: knownSerials(roomData, prefix, floor), target: t, seed: seedOf(place.id) + floor * 0.01,
+    });
+  }
+
+  function enterPlace(place, { floor = null, spawn = null } = {}) {
+    if (!place?.entrance) return;
+    if (indoor && !floor) return;
+    const multi = prefixOf(roomData, place.id) && buildingByRef.has(place.id);
+    const startFloor = floor ?? (state.targetRoom?.placeId === place.id && state.targetRoom.floor > 0 ? state.targetRoom.floor : 1);
+    const layout = multi
+      ? floorLayoutFor(place, startFloor)
+      : buildInterior(place.style.interior.type ?? interiorTypeFor(place), { ...place.style.interior, seed: seedOf(place.id) });
+    openIndoor(place, layout, { mode: multi ? 'floor' : 'room', floor: multi ? startFloor : null, spawn });
+  }
+
+  /** 走進走廊上的某間教室（示意教室，出口回到同一扇門前） */
+  function enterClassroom(door) {
+    const variants = ['rows', 'rows', 'groups', 'ushape', 'tiered', 'computer'];
+    const s = seedOf(door.code);
+    const layout = buildInterior('classroom', { variant: variants[Math.floor(s * variants.length) % variants.length], seed: s, title: `${door.code} 教室` });
+    const back = { place: indoor.place, floor: indoor.floor, door };
+    openIndoor(indoor.place, layout, { mode: 'classroom', back });
+    if (state.targetRoom?.code === door.code) {
+      setTimeout(() => toast(`到了！${door.code} 教室（教室內部是示意）`), 500);
+      state.targetRoom = null;
+    }
+  }
+
+  function openIndoor(place, layout, { mode, floor = null, spawn = null, back = null }) {
     const built = buildInteriorScene(layout, state.highQuality);
+    const old = indoor;
     fade(() => {
+      if (old) old.scene.traverse((o) => o.geometry?.dispose?.());
       clearRoute();
       closeInfo();
       // 進入建築也算抵達
@@ -717,6 +810,9 @@ async function main() {
       indoor = {
         place,
         layout,
+        mode,
+        floor,
+        back,
         scene: built.scene,
         exitMat: built.exitMat,
         spinners: built.spinners,
@@ -726,7 +822,8 @@ async function main() {
       };
       built.scene.add(player);
       player.scale.setScalar(1);
-      player.position.set(layout.spawn[0], 0, layout.spawn[1]);
+      const sp = spawn ?? layout.spawn;
+      player.position.set(sp[0], 0, sp[1]);
       player.rotation.y = Math.PI; // 面向房間裡面（-z）
       activeScene = built.scene;
       labelRenderer.domElement.hidden = true;
@@ -737,10 +834,37 @@ async function main() {
       camera.position.set(player.position.x, layout.height + 5, player.position.z + 9);
       controls.update();
       $('room-banner').hidden = false;
-      $('room-name').textContent = place.name;
-      $('room-type').textContent = `${layout.title}（示意）`;
+      $('room-name').textContent = mode === 'floor' ? `${place.name} ${floor}F` : mode === 'classroom' ? layout.title : place.name;
+      $('room-type').textContent =
+        mode === 'floor' ? '門牌照課表編號；走廊配置是示意' : `${layout.title}（示意）`;
+      renderFloorBar();
       persist();
     });
+  }
+
+  // 樓層按鈕：在教學大樓的走廊裡才出現
+  function renderFloorBar() {
+    const bar = $('floor-bar');
+    bar.innerHTML = '';
+    if (indoor?.mode !== 'floor') {
+      bar.hidden = true;
+      return;
+    }
+    bar.hidden = false;
+    for (let f = indoor.layout.floors; f >= 1; f--) {
+      const btn = document.createElement('button');
+      btn.className = 'floor-bar__btn';
+      btn.textContent = `${f}F`;
+      if (f === indoor.floor) btn.setAttribute('aria-current', 'true');
+      if (state.targetRoom?.placeId === indoor.place.id && state.targetRoom.floor === f) btn.classList.add('floor-bar__btn--target');
+      btn.onclick = () => changeFloor(f);
+      bar.appendChild(btn);
+    }
+  }
+
+  function changeFloor(f) {
+    if (indoor?.mode !== 'floor' || f === indoor.floor || f < 1 || f > indoor.layout.floors) return;
+    enterPlace(indoor.place, { floor: f, spawn: [3.2, indoor.layout.depth / 2 - 1.5] });
   }
 
   function exitIndoor(instant = false) {
@@ -762,6 +886,7 @@ async function main() {
       controls.maxDistance = 700;
       setFollowCamera(true);
       $('room-banner').hidden = true;
+      $('floor-bar').hidden = true;
       clearRoute();
     };
     if (instant) go();
@@ -774,7 +899,17 @@ async function main() {
     indoor.exitMat.material.opacity = 0.4 + Math.sin(clock.elapsedTime * 4) * 0.15;
     for (const s of indoor.spinners) s.rotation.y += 0.08;
     if (d > 1.5) indoor.armed = true;
-    if (indoor.armed && d < 0.7) exitIndoor();
+    if (indoor.armed && d < 0.7) leaveRoom();
+  }
+
+  /** 出口地墊：教室 → 回到走廊那扇門前；走廊或一般室內 → 走出建築 */
+  function leaveRoom() {
+    if (indoor?.mode === 'classroom' && indoor.back) {
+      const { place, floor, door } = indoor.back;
+      indoor.armed = false;
+      return enterPlace(place, { floor, spawn: doorFront(door) });
+    }
+    exitIndoor();
   }
 
   function openBigMap() {
