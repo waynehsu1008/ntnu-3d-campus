@@ -226,11 +226,14 @@ export function addBarriers(scene, barriers) {
 }
 
 /** 校外建築屋頂：水塔、冷氣室外機、鐵皮頂樓加蓋（台北街景常見） */
-export function addRooftops(scene, buildings, highQuality) {
+export function addRooftops(scene, buildings, highQuality, include = (b) => !b.campus) {
   const tanks = [];
   const sheds = [];
-  for (const b of buildings) {
-    if (b.campus || b.parts || b.height < 7) continue;
+  for (const b0 of buildings) {
+    if (!include(b0) || b0.height < 7) continue;
+    // 有分段的建築用最高那一段的屋頂
+    const b = b0.parts?.length ? b0.parts.reduce((a, p) => (p.height > a.height ? p : a)) : b0;
+    if (b.height < 7) continue;
     let cx = 0, cz = 0;
     for (const [x, z] of b.poly) { cx += x; cz += z; }
     cx /= b.poly.length;
