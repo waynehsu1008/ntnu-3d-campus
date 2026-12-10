@@ -51,7 +51,11 @@ test('每筆已知教室都有出處，代號解析得出來、樓層不超過�
     assert.ok(place, `${b.place} 不在地圖裡`);
     assert.ok(p.room.floor <= floorsFromHeight(place.height), `${r.code} 超過 ${place.name} 推算的樓層`);
   }
-  for (const s of Object.values(data.sources)) assert.match(s.url, /^https:\/\//);
+  // 有網址的要是 https；使用者提供的校方圖檔沒有網址，要寫清楚是誰提供、什麼時候
+  for (const s of Object.values(data.sources)) {
+    if (s.url === null) assert.match(s.says, /使用者提供/);
+    else assert.match(s.url, /^https:\/\//);
+  }
 });
 
 test('結果說明：已知教室附出處；推測的大樓代號要提醒；其他校區與自排教室', () => {
@@ -61,7 +65,7 @@ test('結果說明：已知教室附出處；推測的大樓代號要提醒；�
   assert.equal(ok.floor, 1);
   assert.ok(ok.lines.some((l) => l.includes('08:10–10:00')));
   assert.ok(ok.lines.some((l) => l.includes('出處')));
-  const guess = describeRoom(parseSchedule('勤201', P), data, placeOf);
+  const guess = describeRoom(parseSchedule('普201', P), data, placeOf);
   assert.equal(guess.ok, true);
   assert.ok(guess.lines.some((l) => l.includes('推測')));
   assert.equal(describeRoom(parseSchedule('三 3-4 公館 誠101', P), data, placeOf).ok, false);

@@ -1,5 +1,5 @@
 {
-  "_note": "課表教室代號與已知教室。只放查得到出處的資料；confirmed=false 的大樓代號是依大樓名稱推測，尚未在課表中看到實例。樓層數由 OSM 高度推算（每層約 3.6 公尺），不是官方資料。",
+  "_note": "課表教室代號與已知教室。只放查得到出處的資料；confirmed=false 的大樓代號是依大樓名稱推測，尚未在課表或校方圖上看到實例。各樓層完整的教室與單位在 floors.json。",
   "sources": {
     "timeloc": {
       "title": "臺師大開課查詢「上課地點時間欄位說明」",
@@ -24,38 +24,172 @@
       "url": "https://nol.ntu.edu.tw/nol/coursesearch/print_table.php?course_id=TA05UG037&class=92&dpt_code=K010&ser_no=96040&semester=113-1&lang=CH",
       "checked": "2026-12-10",
       "says": "上課地點 本部 誠306"
+    },
+    "dist1": {
+      "title": "國立臺灣師範大學和平校區分佈圖（一）",
+      "url": null,
+      "checked": "2026-12-10",
+      "says": "使用者提供的校方圖檔；誠、正、勤、樸各樓層的教室編號（例如 勤301、樸105）"
     }
   },
   "buildings": {
-    "誠": { "place": "H108", "name": "誠大樓", "confirmed": true, "source": "timeloc" },
-    "正": { "place": "H107", "name": "正大樓", "confirmed": true, "source": "timeloc" },
-    "綜": { "place": "H201", "name": "綜合大樓", "confirmed": true, "source": "timeloc" },
-    "教": { "place": "H205", "name": "教育學院大樓", "confirmed": true, "source": "geo1112" },
-    "勤": { "place": "H109", "name": "勤大樓", "confirmed": false },
-    "樸": { "place": "H110", "name": "樸大樓", "confirmed": false },
-    "普": { "place": "H102", "name": "普通大樓", "confirmed": false }
+    "誠": {
+      "place": "H108",
+      "name": "誠大樓",
+      "confirmed": true,
+      "source": "timeloc"
+    },
+    "正": {
+      "place": "H107",
+      "name": "正大樓",
+      "confirmed": true,
+      "source": "timeloc"
+    },
+    "綜": {
+      "place": "H201",
+      "name": "綜合大樓",
+      "confirmed": true,
+      "source": "timeloc"
+    },
+    "教": {
+      "place": "H205",
+      "name": "教育學院大樓",
+      "confirmed": true,
+      "source": "geo1112"
+    },
+    "勤": {
+      "place": "H109",
+      "name": "勤大樓",
+      "confirmed": true,
+      "source": "dist1"
+    },
+    "樸": {
+      "place": "H110",
+      "name": "樸大樓",
+      "confirmed": true,
+      "source": "dist1"
+    },
+    "普": {
+      "place": "H102",
+      "name": "普通大樓",
+      "confirmed": false
+    }
   },
   "rooms": [
-    { "code": "誠101", "source": "timeloc" },
-    { "code": "誠207", "source": "geo1112" },
-    { "code": "誠306", "source": "ntu113" },
-    { "code": "正101", "source": "sce" },
-    { "code": "正102", "source": "sce" },
-    { "code": "正103", "source": "sce" },
-    { "code": "正104", "source": "sce" },
-    { "code": "正105", "source": "sce" },
-    { "code": "正106", "source": "sce" },
-    { "code": "正205", "source": "geo1112" },
-    { "code": "正206", "source": "geo1112" },
-    { "code": "正402A", "source": "timeloc" },
-    { "code": "綜1001", "source": "timeloc" },
-    { "code": "教402", "source": "geo1112" }
+    {
+      "code": "誠101",
+      "source": "timeloc"
+    },
+    {
+      "code": "誠207",
+      "source": "geo1112"
+    },
+    {
+      "code": "誠306",
+      "source": "ntu113"
+    },
+    {
+      "code": "正101",
+      "source": "sce"
+    },
+    {
+      "code": "正102",
+      "source": "sce"
+    },
+    {
+      "code": "正103",
+      "source": "sce"
+    },
+    {
+      "code": "正104",
+      "source": "sce"
+    },
+    {
+      "code": "正105",
+      "source": "sce"
+    },
+    {
+      "code": "正106",
+      "source": "sce"
+    },
+    {
+      "code": "正205",
+      "source": "geo1112"
+    },
+    {
+      "code": "正206",
+      "source": "geo1112"
+    },
+    {
+      "code": "正402A",
+      "source": "timeloc"
+    },
+    {
+      "code": "綜1001",
+      "source": "timeloc"
+    },
+    {
+      "code": "教402",
+      "source": "geo1112"
+    }
   ],
   "periods": {
-    "1": ["08:10", "09:00"], "2": ["09:10", "10:00"], "3": ["10:20", "11:10"], "4": ["11:20", "12:10"],
-    "5": ["12:20", "13:10"], "6": ["13:20", "14:10"], "7": ["14:20", "15:10"], "8": ["15:30", "16:20"],
-    "9": ["16:30", "17:20"], "10": ["17:30", "18:20"], "A": ["18:40", "19:30"], "B": ["19:35", "20:25"],
-    "C": ["20:30", "21:20"], "D": ["21:25", "22:15"]
+    "1": [
+      "08:10",
+      "09:00"
+    ],
+    "2": [
+      "09:10",
+      "10:00"
+    ],
+    "3": [
+      "10:20",
+      "11:10"
+    ],
+    "4": [
+      "11:20",
+      "12:10"
+    ],
+    "5": [
+      "12:20",
+      "13:10"
+    ],
+    "6": [
+      "13:20",
+      "14:10"
+    ],
+    "7": [
+      "14:20",
+      "15:10"
+    ],
+    "8": [
+      "15:30",
+      "16:20"
+    ],
+    "9": [
+      "16:30",
+      "17:20"
+    ],
+    "10": [
+      "17:30",
+      "18:20"
+    ],
+    "A": [
+      "18:40",
+      "19:30"
+    ],
+    "B": [
+      "19:35",
+      "20:25"
+    ],
+    "C": [
+      "20:30",
+      "21:20"
+    ],
+    "D": [
+      "21:25",
+      "22:15"
+    ]
   },
   "periodsSource": "geo1112"
 }

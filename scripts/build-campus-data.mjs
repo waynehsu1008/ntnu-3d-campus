@@ -176,6 +176,24 @@ for (const way of ways.values()) {
   }
 }
 
+// 多邊形關係形式的建築（例如科技與工程學院大樓 H207：外框加中庭）只取外框
+for (const rel of relations) {
+  const t = rel.tags;
+  if (!t?.building || t.building === 'roof' || t.type !== 'multipolygon') continue;
+  for (const poly of assembleRings(rel)) {
+    if (poly.length < 3) continue;
+    buildings.push({
+      id: `r${rel.id}`,
+      name: t.name ?? null,
+      ref: t.ref ?? null,
+      campus: /^H\d+/.test(t.ref ?? '') || inCampus(polygonCentroid(poly)),
+      height: r1(buildingHeight(t)),
+      roof: roofShape(t),
+      poly,
+    });
+  }
+}
+
 // 多邊形關係形式的區域（例如操場）
 for (const rel of relations) {
   const kind = rel.tags && AREA_KIND(rel.tags);

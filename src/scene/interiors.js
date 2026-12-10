@@ -62,19 +62,29 @@ function boxMesh(w, h, d, material, x, y, z) {
   return m;
 }
 
-/** 教室門牌：白底藍字，目標教室用黃底 */
-function doorPlate(code, target) {
-  return canvasTex(256, 96, (g) => {
+/** 教室門牌：白底藍字，目標教室用黃底；單位名稱（較長）用寬牌子，太長分兩行 */
+function doorPlate(code, target, unit = false) {
+  const W = unit ? 512 : 256;
+  const H = unit ? 160 : 96;
+  return canvasTex(W, H, (g) => {
     g.fillStyle = target ? '#ffd23f' : '#f6f4ef';
-    g.fillRect(0, 0, 256, 96);
+    g.fillRect(0, 0, W, H);
     g.strokeStyle = '#1f4e79';
     g.lineWidth = 6;
-    g.strokeRect(3, 3, 250, 90);
+    g.strokeRect(3, 3, W - 6, H - 6);
     g.fillStyle = '#1f4e79';
-    g.font = 'bold 52px "Microsoft JhengHei", sans-serif';
     g.textAlign = 'center';
     g.textBaseline = 'middle';
-    g.fillText(code, 128, 52);
+    const chars = [...code];
+    const lines = unit && chars.length > 8 ? [chars.slice(0, Math.ceil(chars.length / 2)).join(''), chars.slice(Math.ceil(chars.length / 2)).join('')] : [code];
+    let size = unit ? 64 : 52;
+    const fits = () => lines.every((l) => g.measureText(l).width < W - 24);
+    do {
+      g.font = `bold ${size}px "Microsoft JhengHei", sans-serif`;
+      size -= 2;
+    } while (!fits() && size > 14);
+    const lh = size * 1.25;
+    lines.forEach((l, i) => g.fillText(l, W / 2, H / 2 + (i - (lines.length - 1) / 2) * lh + 2));
   });
 }
 
@@ -408,7 +418,8 @@ function furniture(it) {
       add(plane(w, h, mat(0x9a6b43), 0, h / 2, 0.01));
       add(plane(w * 0.35, 0.5, new THREE.MeshLambertMaterial({ color: 0xbfe3f5, emissive: 0x31505f }), 0.2, h - 0.55, 0.015));
       add(plane(0.14, 0.05, mat(0xd6d6d6), -w / 2 + 0.15, 1.0, 0.02));
-      add(plane(0.8, 0.3, new THREE.MeshBasicMaterial({ map: doorPlate(it.code, it.target) }), w / 2 + 0.55, 1.75, 0.02));
+      if (it.unit) add(plane(1.5, 0.47, new THREE.MeshBasicMaterial({ map: doorPlate(it.code, it.target, true) }), 0, h + 0.4, 0.02));
+      else add(plane(0.8, 0.3, new THREE.MeshBasicMaterial({ map: doorPlate(it.code, it.target) }), w / 2 + 0.55, 1.75, 0.02));
       if (it.target) {
         // 目標教室：門前地上一圈黃光，門上一個往下的箭頭
         const ring = new THREE.Mesh(new THREE.RingGeometry(0.45, 0.7, 32), new THREE.MeshBasicMaterial({ color: 0xffd23f, transparent: true, opacity: 0.75 }));
@@ -416,7 +427,7 @@ function furniture(it) {
         ring.position.set(0, 0.02, 0.9);
         const arrow = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.45, 12), new THREE.MeshBasicMaterial({ color: 0xffd23f }));
         arrow.rotation.x = Math.PI;
-        arrow.position.set(0, h + 0.5, 0.4);
+        arrow.position.set(0, h + (it.unit ? 0.95 : 0.5), 0.4);
         arrow.userData.spin = true;
         add(ring, arrow);
       }

@@ -330,6 +330,84 @@ export function titaniumFacade() {
   }, [BAY_WIDTH, FLOOR_HEIGHT]);
 }
 
+/**
+ * 科技與工程學院、機械大樓（依街景）：紅褐色磚面、左側灰色清水混凝土柱、
+ * 窗頂混凝土遮陽板、深色玻璃加鐵窗、樓板處混凝土橫帶
+ */
+export function techBrickFacade() {
+  return canvasTexture(128, (g, s) => {
+    const r = rng(207);
+    // 紅褐磚（小口磚，錯縫）
+    g.fillStyle = '#7d4a3a';
+    g.fillRect(0, 0, s, s);
+    for (let y = 0; y < s; y += 6) {
+      const off = (y / 6) % 2 ? 6 : 0;
+      for (let x = -12 + off; x < s; x += 12) {
+        const v = 0.85 + r() * 0.25;
+        g.fillStyle = `rgb(${Math.round(156 * v)},${Math.round(82 * v)},${Math.round(60 * v)})`;
+        g.fillRect(x + 1, y + 1, 10, 4);
+      }
+    }
+    // 樓板混凝土橫帶與窗頂遮陽板
+    g.fillStyle = '#c2c2bd';
+    g.fillRect(0, 116, s, 12);
+    g.fillRect(16, 22, s - 16, 8);
+    g.fillStyle = 'rgba(0,0,0,0.25)';
+    g.fillRect(16, 30, s - 16, 3);
+    // 窗：深色玻璃、鐵窗
+    g.fillStyle = '#28323a';
+    g.fillRect(26, 36, 92, 48);
+    g.fillStyle = 'rgba(160,190,210,0.25)';
+    g.fillRect(30, 40, 30, 40);
+    g.fillStyle = '#5b5f63';
+    for (let x = 26; x <= 118; x += 9) g.fillRect(x, 36, 2, 48);
+    for (let y = 36; y <= 84; y += 16) g.fillRect(26, y, 92, 2);
+    g.fillStyle = '#9a9a94';
+    g.fillRect(24, 84, 96, 5); // 窗台
+    // 左側灰色柱
+    g.fillStyle = '#bdbdb8';
+    g.fillRect(0, 0, 16, s);
+    g.fillStyle = 'rgba(0,0,0,0.18)';
+    g.fillRect(14, 0, 2, s);
+  }, [BAY_WIDTH, FLOOR_HEIGHT]);
+}
+
+/**
+ * 師大美術館（依街景）：深灰石板斜拼的外牆，夾著耐候鋼（鏽紅）板與窄長窗。
+ * 一張貼圖涵蓋 2 開間 × 2 層，石板與鋼板交錯，不會每格都一樣
+ */
+export function slateCortenFacade() {
+  return canvasTexture(256, (g, s) => {
+    const r = rng(206);
+    g.fillStyle = '#2c2f32';
+    g.fillRect(0, 0, s, s);
+    // 石板：每排往右錯一點，看起來像斜拼
+    for (let row = 0; row < 16; row++) {
+      const y = row * 16;
+      for (let x = -48 + ((row * 10) % 48); x < s; x += 48) {
+        const v = 52 + Math.floor(r() * 22);
+        g.fillStyle = `rgb(${v},${v + 3},${v + 6})`;
+        g.fillRect(x + 1, y + 1, 46, 14);
+      }
+    }
+    // 耐候鋼板（四格裡只有一格），中間窄長窗
+    for (const [x, y] of [[128, 0]]) {
+      const grad = g.createLinearGradient(x, y, x + 128, y + 128);
+      grad.addColorStop(0, '#6b3420');
+      grad.addColorStop(0.5, '#8a4526');
+      grad.addColorStop(1, '#5c2c1b');
+      g.fillStyle = grad;
+      g.fillRect(x + 6, y + 6, 116, 116);
+      g.fillStyle = 'rgba(0,0,0,0.25)';
+      for (let i = 0; i < 40; i++) g.fillRect(x + 6 + r() * 110, y + 6 + r() * 110, 3, 2);
+      g.fillStyle = '#1b2126';
+      g.fillRect(x + 70, y + 20, 12, 84);
+      g.fillStyle = 'rgba(150,180,200,0.25)';
+      g.fillRect(x + 72, y + 22, 4, 80);
+    }
+  }, [BAY_WIDTH * 2, FLOOR_HEIGHT * 2]);
+}
+
 /** 米色磁磚＋陽台（宿舍） */
 export function dormFacade() {
   return canvasTexture(128, (g, s) => {
@@ -402,6 +480,8 @@ export const WINDOW_RECTS = {
   dorm: [128, [22, 24, 84, 62]],
   hall: [128, [12, 12, 104, 30]],
   cream: [128, [28, 24, 72, 70]],
+  techBrick: [128, [26, 36, 92, 48]],
+  slateCorten: [128, [70, 20, 12, 84]],
 };
 const maskCache = new Map();
 /**
