@@ -662,7 +662,7 @@ async function main() {
       return;
     }
     if (!results.length) {
-      resultsEl.innerHTML = '<li class="empty">找不到這個地點</li>';
+      resultsEl.innerHTML = '<li class="empty">找不到這個地點。可以試試：誠306、註冊組、圖書館、TC112</li>';
     }
     results.forEach((p, i) => {
       const li = document.createElement('li');
@@ -679,6 +679,11 @@ async function main() {
       } else {
         li.children[0].textContent = p.name;
         li.children[1].textContent = `${p.ref} · ${p.category}`;
+        // 建築類別色點（跟大地圖的顏色一樣）
+        const dot = document.createElement('i');
+        dot.className = 'cat-dot';
+        dot.style.background = CATEGORY_COLORS[p.category] ?? '#c2563e';
+        li.children[0].prepend(dot);
       }
       li.onmousedown = () => choose(p);
       resultsEl.appendChild(li);
@@ -759,6 +764,10 @@ async function main() {
     if (k === 'v' && !indoor) setFollowCamera(state.overview);
     if (k === 'e' && !e.repeat) interact();
     if (k === 'm' && !e.repeat) (minimap.isBigOpen() ? closeBigMap() : openBigMap());
+    if (e.key === '/' && !e.repeat) {
+      e.preventDefault();
+      searchInput.focus(); // 「/」跳到搜尋框
+    }
     if (k === 'p' && !e.repeat && indoor && hasFloors(indoor.place)) (planViewer.isOpen() ? planViewer.close() : openPlan(indoor.place));
     if (k === 'h') $('help').hidden = !$('help').hidden;
     // 走廊裡換樓層：PageUp／PageDown，或 Q（下樓）／R（上樓）
