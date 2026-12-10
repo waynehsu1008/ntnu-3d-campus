@@ -48,3 +48,8 @@ export function centerOn(v, [mx, my], W, H) {
 export function isTap(down, up, { tol = 6, maxMs = 600 } = {}) {
   return Math.hypot(up.x - down.x, up.y - down.y) <= tol && up.t - down.t <= maxMs;
 }
+
+/** 俯瞰時鏡頭中心不能拖出地圖範圍（四周留 pad 公尺） */
+export function clampTarget([x, z], { minX, maxX, minZ, maxZ }, pad = 0) {
+  return [Math.min(maxX - pad, Math.max(minX + pad, x)), Math.min(maxZ - pad, Math.max(minZ + pad, z))];
+}

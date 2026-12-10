@@ -18,6 +18,7 @@ import { pickLine } from './logic/dialogue.js';
 import { tidyCrossings } from './logic/roadmarks.js';
 import { applyPassages } from './logic/passages.js';
 import { createPlanViewer } from './scene/planview.js';
+import { clampTarget } from './logic/mapview.js';
 import { styleFor, seedOf } from './logic/styles.js';
 import { brickFacade, cityFacades, roofTexture, asphaltTexture, pavingTexture, grassTexture, trackTexture } from './scene/textures.js';
 import { scatterTrees, addTrees, addCrossings, addRoadMarkings, addLamps, addBarriers, addRooftops, addVerticalSigns, addCurbs } from './scene/streetscape.js';
@@ -531,6 +532,19 @@ async function main() {
   $('btn-map').onclick = () => (minimap.isBigOpen() ? closeBigMap() : openBigMap());
   $('prompt').onclick = () => interact();
 
+  // 俯瞰時鏡頭中心不能拖出地圖
+  controls.addEventListener('change', () => {
+    if (!state.overview || indoor) return;
+    const [x, z] = clampTarget([controls.target.x, controls.target.z], campus.meta.bounds, 20);
+    const dx = x - controls.target.x;
+    const dz = z - controls.target.z;
+    if (dx || dz) {
+      controls.target.x += dx;
+      controls.target.z += dz;
+      camera.position.x += dx;
+      camera.position.z += dz;
+    }
+  });
   setFollowCamera(true);
 
   // ---------- 介面 ----------
@@ -1311,6 +1325,8 @@ async function main() {
     $('info-summary').textContent = place.summary;
     $('info-verified').hidden = place.verified;
     renderInfoFloors(place);
+    $('btn-info-plan').hidden = !hasFloors(place);
+    $('btn-info-plan').onclick = () => openPlan(place);
     updateDistance();
     for (const p of places) tintPlace(p);
     refreshLabels();
@@ -1462,9 +1478,18 @@ async function main() {
       controls.target.set(player.position.x, 1.5, player.position.z);
       camera.position.set(player.position.x - Math.sin(r) * 6, 2.8, player.position.z - Math.cos(r) * 6);
     } else {
-      controls.target.set(0, 0, 0);
-      camera.position.set(0, 520, 300);
+      // 從玩家上方斜看下去
+      controls.target.set(player.position.x, 0, player.position.z);
+      camera.position.set(player.position.x, 230, player.position.z + 150);
     }
+    // 俯瞰像看地圖：左鍵（單指）拖曳平移、滾輪往游標縮放、右鍵（雙指）旋轉；跟隨時左鍵轉視角
+    controls.mouseButtons = follow
+      ? { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN }
+      : { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };
+    controls.touches = follow ? { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN } : { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_ROTATE };
+    controls.screenSpacePanning = false; // 平移沿著地面
+    controls.zoomToCursor = !follow;
+    controls.panSpeed = follow ? 1 : 1.4;
     controls.update();
     refreshLabels();
   }

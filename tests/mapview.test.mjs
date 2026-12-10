@@ -49,3 +49,10 @@ test('點一下與拖曳的分辨', () => {
   assert.equal(isTap({ x: 0, y: 0, t: 0 }, { x: 30, y: 0, t: 200 }), false);
   assert.equal(isTap({ x: 0, y: 0, t: 0 }, { x: 1, y: 0, t: 2000 }), false);
 });
+
+test('俯瞰鏡頭中心限制在地圖範圍內', async () => {
+  const { clampTarget } = await import('../src/logic/mapview.js');
+  const b = { minX: -100, maxX: 100, minZ: -50, maxZ: 50 };
+  assert.deepEqual(clampTarget([0, 0], b), [0, 0]);
+  assert.deepEqual(clampTarget([500, -500], b, 10), [90, -40]);
+});
