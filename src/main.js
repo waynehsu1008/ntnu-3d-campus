@@ -324,7 +324,9 @@ async function main() {
   if (gate) addCampusGate(scene, gate, gateFx, { brickTex });
   // 道路細節：停止線、機車停等區、車道線、紅線、人孔蓋、排水溝蓋（只畫出生點 450 公尺內）
   addRoadDetails(scene, campus, ([x, z]) => Math.hypot(x - campus.meta.spawn[0], z - campus.meta.spawn[1]) < 450);
-  addRooftops(scene, campus.buildings, state.highQuality);
+  // 屋頂水塔、樓梯間：校外建築，加上平頂的校內建築（斜屋頂、穿廊不放）
+  const flatCampus = (b) => b.campus && !b.open && (b.ref ? styleFor(b.ref, styles).roof === 'flat' : (b.roof ?? 'flat') === 'flat');
+  addRooftops(scene, campus.buildings, state.highQuality, (b) => !b.campus || flatCampus(b));
   addVerticalSigns(scene, campus.buildings, campus.roads.filter((rd) => ['primary', 'secondary', 'tertiary', 'residential'].includes(rd.kind)), campus.meta.spawn);
   loadingText('載入路人、車輛與紅綠燈…');
   await modelReady;
