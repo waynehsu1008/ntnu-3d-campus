@@ -72,5 +72,11 @@ export function personFor(index, seed = index) {
   return { model, hair, clothHue };
 }
 
+/** 第 index 位路人的性別（'m'／'f'），對話稱呼用，跟模型一致 */
+export function genderOf(index, seed = index) {
+  const { model } = personFor(index, seed);
+  return PEOPLE.find((p) => p.id === model)?.gender ?? 'm';
+}
+
 /** 玩家外觀：原色、黑髮 */
 export const PLAYER_PERSON = { model: PLAYER_MODEL, hair: 0x1d1714, clothHue: 0 };

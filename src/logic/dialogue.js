@@ -1,13 +1,15 @@
 // 路人對話：依路人與聊天次數挑一句話。有進行中的任務時，第一句優先給任務提示。
 
 /**
- * @param {{roles:string[], greetings:string[], tips:string[]}} data
- * @param {{npcSeed:number, talkCount:number, quest?:{title:string, hint:string}|null}} ctx
+ * 稱呼依路人模型的性別挑（男生叫學長、女生叫學姊），roles 分成 m／f 兩組。
+ * @param {{roles:{m:string[], f:string[]}, greetings:string[], tips:string[]}} data
+ * @param {{npcSeed:number, talkCount:number, gender?:'m'|'f', quest?:{title:string, hint:string}|null}} ctx
  * @returns {{speaker:string, text:string}}
  */
-export function pickLine(data, { npcSeed, talkCount, quest = null }) {
+export function pickLine(data, { npcSeed, talkCount, gender = 'm', quest = null }) {
   const n = Math.abs(Math.floor(npcSeed));
-  const speaker = data.roles[n % data.roles.length];
+  const roles = data.roles[gender === 'f' ? 'f' : 'm'];
+  const speaker = roles[n % roles.length];
   // 每個路人第一次聊天：打招呼＋目前任務提示
   if (talkCount === 0 && quest) {
     const hi = data.greetings[n % data.greetings.length];

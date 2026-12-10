@@ -778,7 +778,7 @@ async function main() {
     const w = life.nearestWalker(playerPos());
     if (w) {
       const nq = nextQuest(quests, state.visited);
-      const line = pickLine(tips, { npcSeed: w.seed, talkCount: w.talkCount++, quest: nq });
+      const line = pickLine(tips, { npcSeed: w.seed, talkCount: w.talkCount++, gender: w.gender, quest: nq });
       life.talk(w, 6);
       showSubtitle(line.speaker, line.text);
     }

@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { buildPath, createAgent, stepAgent, agentPose, blockedBy } from '../logic/agents.js';
 import { boxCapsule, post } from '../logic/collision.js';
 import { createNpc } from './character.js';
+import { genderOf } from '../logic/people.js';
 import { buildRoadGraph, createVehicle, stepVehicle, vehiclePose, signalState, axisOf, signalNodes } from '../logic/roadnet.js';
 
 const CAR_KINDS = new Set(['primary', 'secondary', 'tertiary', 'unclassified', 'residential']);
@@ -214,7 +215,7 @@ export function createStreetLife(scene, campus, { center = [0, 0], radius = 320,
     for (let i = 0; i < 34; i++) {
       const { rd, path } = pickRoad(walkRoads);
       const agent = createAgent({ path, speed: 1.0 + r() * 0.5, offset: (r() - 0.5) * Math.min(rd.width, 3), s: r() * path.length, dir: r() < 0.5 ? 1 : -1 });
-      const w = { npc: null, agent, seed: i * 17 + 3, talkCount: 0, talkUntil: 0 };
+      const w = { npc: null, agent, seed: i * 17 + 3, gender: genderOf(i, i * 17 + 3), talkCount: 0, talkUntil: 0 };
       walkers.push(w);
       // 模型是非同步複製的，好了再放進場景
       createNpc(i * 17 + 3, i).then((npc) => {
