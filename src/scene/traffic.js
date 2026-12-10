@@ -1,11 +1,14 @@
 // 街頭生活：行駛的汽車與機車、走路的行人、路邊停的機車、公車站、YouBike 站
 import * as THREE from 'three';
 import { buildPath, createAgent, stepAgent, agentPose, blockedBy } from '../logic/agents.js';
+import { boxCapsule, post } from '../logic/collision.js';
 import { createNpc } from './character.js';
 import { buildRoadGraph, createVehicle, stepVehicle, vehiclePose, signalState, axisOf, signalNodes } from '../logic/roadnet.js';
 
 const CAR_KINDS = new Set(['primary', 'secondary', 'tertiary', 'unclassified', 'residential']);
 const WALK_KINDS = new Set(['footway', 'pedestrian', 'path', 'living_street', 'service']);
+
+const segmentOf = (a, b) => ({ ax: a[0], az: a[1], bx: b[0], bz: b[1] });
 
 function rand(seed) {
   let s = seed >>> 0 || 1;
@@ -210,7 +213,7 @@ export function createStreetLife(scene, campus, { center = [0, 0], radius = 320,
   if (walkRoads.length) {
     for (let i = 0; i < 34; i++) {
       const { rd, path } = pickRoad(walkRoads);
-      const agent = createAgent({ path, speed: 1.1 + r() * 0.6, offset: (r() - 0.5) * Math.min(rd.width, 3), s: r() * path.length, dir: r() < 0.5 ? 1 : -1 });
+      const agent = createAgent({ path, speed: 1.0 + r() * 0.5, offset: (r() - 0.5) * Math.min(rd.width, 3), s: r() * path.length, dir: r() < 0.5 ? 1 : -1 });
       const w = { npc: null, agent, seed: i * 17 + 3, talkCount: 0, talkUntil: 0 };
       walkers.push(w);
       // 模型是非同步複製的，好了再放進場景
@@ -220,6 +223,15 @@ export function createStreetLife(scene, campus, { center = [0, 0], radius = 320,
       });
     }
   }
+
+  // 會擋路的固定物件（停放的機車、候車亭、YouBike 站），交給 main 的碰撞
+  const staticColliders = [];
+  /** 物件本地座標 (lx, lz) → 世界座標 */
+  const toWorld = (g, lx, lz) => {
+    const c = Math.cos(g.rotation.y);
+    const s = Math.sin(g.rotation.y);
+    return [g.position.x + lx * c + lz * s, g.position.z - lx * s + lz * c];
+  };
 
   // 路邊停的機車（沒有騎士），整排斜停
   const parked = new THREE.Group();
@@ -235,6 +247,7 @@ export function createStreetLife(scene, campus, { center = [0, 0], radius = 320,
         sc.position.set(pos[0], 0.12, pos[1]);
         sc.rotation.y = heading + Math.PI / 2 + (side > 0 ? 0.35 : -0.35);
         parked.add(sc);
+        staticColliders.push(boxCapsule(pos, sc.rotation.y, 1.6, 0.5));
       }
     }
   }
@@ -255,17 +268,37 @@ export function createStreetLife(scene, campus, { center = [0, 0], radius = 320,
     }
     if (best) g.rotation.y = Math.atan2(best.b[0] - best.a[0], best.b[1] - best.a[1]) + Math.PI / 2;
     scene.add(g);
+    // 後牆與長椅擋路，前面留給人站；站牌桿另外算
+    staticColliders.push({ ...segmentOf(toWorld(g, -1.5, -0.55), toWorld(g, 1.5, -0.55)), r: 0.2 }, post(toWorld(g, 2.2, 0.4), 0.1));
   }
   for (const st of campus.bikeStations ?? []) {
     const g = makeBikeStation(st.name);
     g.position.set(st.p[0], 0.1, st.p[1]);
     g.rotation.y = r() * Math.PI;
     scene.add(g);
+    staticColliders.push({ ...segmentOf(toWorld(g, -4.0, 0), toWorld(g, 2.4, 0)), r: 0.5 });
   }
 
   if (!highQuality) scene.traverse((o) => o.isMesh && o.parent && vehicles.some((v) => v.obj === o.parent) && (o.castShadow = false));
 
   return {
+    staticColliders,
+    /** 玩家附近會動的障礙：車子、路人（每格重新算） */
+    dynamicColliders([px, pz], radius = 8) {
+      const out = [];
+      for (const x of vehicles) {
+        const o = x.obj.position;
+        if (Math.abs(o.x - px) > radius || Math.abs(o.z - pz) > radius) continue;
+        out.push(boxCapsule([o.x, o.z], x.obj.rotation.y, x.len, x.len > 3 ? 1.8 : 0.6));
+      }
+      for (const w of walkers) {
+        if (!w.npc) continue;
+        const o = w.npc.object.position;
+        if (Math.abs(o.x - px) > radius || Math.abs(o.z - pz) > radius) continue;
+        out.push(post([o.x, o.z], 0.28));
+      }
+      return out;
+    },
     /** 離玩家最近、距離 maxDist 內的路人 */
     nearestWalker(pos, maxDist = 2.6) {
       let best = null;
@@ -325,14 +358,22 @@ export function createStreetLife(scene, campus, { center = [0, 0], radius = 320,
         if (!w.npc) continue;
         // 聊天中：停下來面向玩家
         const talking = w.talkUntil > clockT;
-        w.agent.paused = talking;
+        // 玩家擋在正前方就先停下來等，不會穿過玩家；等太久就掉頭
+        const pose0 = agentPose(w.agent);
+        const waiting = !talking && blockedBy(pose0.pos, pose0.forward, playerPos, 1.1, 0.55);
+        w.waitT = waiting ? (w.waitT ?? 0) + dt : 0;
+        if (w.waitT > 2.5) {
+          w.agent.dir *= -1;
+          w.waitT = 0;
+        }
+        w.agent.paused = talking || waiting;
         const p = agentPose(w.agent);
         w.npc.object.position.set(p.pos[0], 0.14, p.pos[1]);
         w.npc.object.rotation.y = talking ? Math.atan2(playerPos[0] - p.pos[0], playerPos[1] - p.pos[1]) : p.heading;
         // 只有鏡頭附近的路人才算手腳動作，省效能
         const near = Math.hypot(p.pos[0] - camPos[0], p.pos[1] - camPos[1]) < 90;
         w.npc.object.visible = Math.hypot(p.pos[0] - camPos[0], p.pos[1] - camPos[1]) < 260;
-        if (near) w.npc.update(dt, talking ? 0 : w.agent.speed);
+        if (near) w.npc.update(dt, w.agent.paused ? 0 : w.agent.speed);
       }
     },
   };

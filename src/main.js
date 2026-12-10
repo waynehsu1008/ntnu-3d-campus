@@ -19,6 +19,8 @@ import { brickFacade, cityFacades, roofTexture, asphaltTexture, pavingTexture, g
 import { scatterTrees, addTrees, addCrossings, addRoadMarkings, addLamps, addBarriers, addRooftops, addVerticalSigns, addCurbs } from './scene/streetscape.js';
 import { shopfrontTexture } from './scene/textures.js';
 import { createCharacter, preloadCharacterModel } from './scene/character.js';
+import { PLAYER_SPEED } from './logic/gait.js';
+import { campusBarriers, campusColliders, roomColliders, moveCircle, blocked } from './logic/collision.js';
 import { createHeightField, firstBlock } from './logic/heightfield.js';
 import { createRunDetector } from './logic/input.js';
 import { buildInterior, interiorTypeFor, interiorObstacles, interiorBounds } from './logic/interior.js';
@@ -29,9 +31,9 @@ import { createMinimap } from './scene/minimap.js';
 import { createStreetLife } from './scene/traffic.js';
 
 const $ = (id) => document.getElementById(id);
-const WALK_SPEED = 6; // 公尺/秒
-const RUN_SPEED = 14;
-const PLAYER_RADIUS = 0.6;
+// 主角速度與動作原速對齊，腳步才不會滑（src/logic/gait.js）
+const { walk: WALK_SPEED, run: RUN_SPEED, indoor: INDOOR_SLOW } = PLAYER_SPEED;
+const PLAYER_RADIUS = 0.35; // 角色碰撞半徑（公尺）
 const INDOOR_RADIUS = 0.3;
 const ENTER_DISTANCE = 3.5; // 離門口多近會出現「按 E 進入」
 const LABEL_RANGE = 140; // 超過這個距離的建築標籤隱藏
@@ -75,7 +77,9 @@ async function main() {
     return;
   }
 
-  const grid = createGrid(campus.meta.bounds, NAV_CELL_SIZE, campus.buildings.map((b) => b.poly));
+  // 導航格子：建築、水池、圍牆欄杆都不可通行（和碰撞用同一份資料，導航才不會帶人撞牆）
+  const barriers = campusBarriers(campus);
+  const grid = createGrid(campus.meta.bounds, NAV_CELL_SIZE, barriers.polygons, barriers.lines);
   // 鏡頭防穿牆用的建築高度圖
   const heightField = createHeightField(
     campus.meta.bounds,
@@ -258,6 +262,8 @@ async function main() {
   await modelReady;
   // 街頭生活：車、機車、路人、公車站、YouBike（以校園為中心）
   const life = createStreetLife(scene, campus, { center: campus.meta.spawn, radius: 330, highQuality: state.highQuality });
+  // 室外碰撞：建築外牆、水池、圍牆、樹幹、路燈、號誌桿、停放的機車、候車亭
+  const colliders = campusColliders(campus, { trees: treePoints, lamps: [...(campus.lamps ?? []), ...extraLamps], capsules: life.staticColliders });
 
   // 校內建築：每個地點一個網格，可點選、可變色
   const placeMeshes = [];
@@ -295,7 +301,7 @@ async function main() {
   const character = await createCharacter();
   const player = character.object;
   player.scale.setScalar(1);
-  const start = save.player && isWalkable(grid, save.player) ? save.player : campus.meta.spawn;
+  const start = save.player && isWalkable(grid, save.player) && !blocked(colliders, save.player, PLAYER_RADIUS) ? save.player : campus.meta.spawn;
   player.position.set(start[0], 0, start[1]);
   scene.add(player);
 
@@ -698,6 +704,7 @@ async function main() {
         exitMat: built.exitMat,
         spinners: built.spinners,
         grid: createGrid(interiorBounds(layout), 0.25, interiorObstacles(layout)),
+        colliders: roomColliders(interiorObstacles(layout), interiorBounds(layout)),
         armed: false,
       };
       built.scene.add(player);
@@ -794,7 +801,7 @@ async function main() {
     if (k.has('a') || k.has('arrowleft')) mx -= 1;
     if (k.has('d') || k.has('arrowright')) mx += 1;
     const running = k.has('shift') || runDetector.isRunning();
-    const speed = (running ? (indoor ? RUN_SPEED * 0.45 : RUN_SPEED) : indoor ? WALK_SPEED * 0.45 : WALK_SPEED) * dt;
+    const speed = (running ? RUN_SPEED : WALK_SPEED) * (indoor ? INDOOR_SLOW : 1) * dt;
 
     let dir = null;
     if (mx || mz) {
@@ -821,7 +828,10 @@ async function main() {
       dir = new THREE.Vector3(dx / d, 0, dz / d);
     }
     if (!dir) return;
+    const bx = player.position.x;
+    const bz = player.position.z;
     tryMove(dir.x * speed, dir.z * speed);
+    if (!(mx || mz)) watchAutoWalk(Math.hypot(player.position.x - bx, player.position.z - bz) / Math.max(speed, 1e-6), dt);
     // 平滑轉身
     const target = Math.atan2(dir.x, dir.z);
     let diff = target - player.rotation.y;
@@ -829,15 +839,36 @@ async function main() {
     player.rotation.y += diff * Math.min(1, dt * 14);
   }
 
-  // 碰撞：先試整步，失敗就沿牆滑動（分 x、z 兩軸）
+  // 自動走路被導航格子沒記錄的東西（停放的機車、樹、車）擋住時：先跳過這個路線點，一直過不去就停下來
+  let stuckT = 0;
+  let skips = 0;
+  function watchAutoWalk(progress, dt) {
+    if (progress > 0.5) {
+      stuckT = Math.max(0, stuckT - dt);
+      if (stuckT === 0) skips = 0;
+      return;
+    }
+    stuckT += dt;
+    if (stuckT < 1) return;
+    stuckT = 0;
+    if (state.route.length > 1 && skips < 3) {
+      state.route.shift();
+      skips++;
+      return;
+    }
+    state.autoWalk = false;
+    skips = 0;
+    toast('前面被擋住了，用方向鍵繞過去吧');
+  }
+
+  // 碰撞：角色是圓，碰到牆、樹、車、路人會被推開並沿著表面滑動（src/logic/collision.js）
   function tryMove(dx, dz) {
     const p = player.position;
-    const g = indoor ? indoor.grid : grid;
-    const R = indoor ? INDOOR_RADIUS : PLAYER_RADIUS;
-    const ok = (x, z) => [[0, 0], [R, 0], [-R, 0], [0, R], [0, -R]].every(([ox, oz]) => isWalkable(g, [x + ox, z + oz]));
-    if (ok(p.x + dx, p.z + dz)) p.set(p.x + dx, 0, p.z + dz);
-    else if (ok(p.x + dx, p.z)) p.x += dx;
-    else if (ok(p.x, p.z + dz)) p.z += dz;
+    const pos = [p.x, p.z];
+    const [x, z] = indoor
+      ? moveCircle(indoor.colliders, pos, [dx, dz], INDOOR_RADIUS)
+      : moveCircle(colliders, pos, [dx, dz], PLAYER_RADIUS, life.dynamicColliders(pos));
+    p.set(x, 0, z);
   }
 
   function checkArrival() {

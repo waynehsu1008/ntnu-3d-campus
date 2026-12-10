@@ -8,8 +8,9 @@ import { bbox, pointInPolygon } from './geometry.js';
  * @param {{minX:number,maxX:number,minZ:number,maxZ:number}} bounds 世界範圍（公尺）
  * @param {number} cellSize 格子邊長（公尺）
  * @param {Array<[number,number][]>} obstacles 障礙多邊形
+ * @param {{line:[number,number][], r?:number}[]} [lines] 擋路的折線（圍牆、欄杆）：經過的格子都不可通行
  */
-export function createGrid(bounds, cellSize, obstacles) {
+export function createGrid(bounds, cellSize, obstacles, lines = []) {
   const cols = Math.ceil((bounds.maxX - bounds.minX) / cellSize);
   const rows = Math.ceil((bounds.maxZ - bounds.minZ) / cellSize);
   const blocked = new Uint8Array(cols * rows);
@@ -24,6 +25,17 @@ export function createGrid(bounds, cellSize, obstacles) {
     for (let r = r0; r <= r1; r++) {
       for (let c = c0; c <= c1; c++) {
         if (pointInPolygon(cellCenter(grid, c, r), poly)) blocked[r * cols + c] = 1;
+      }
+    }
+  }
+  for (const { line } of lines) {
+    for (let i = 0; i < line.length - 1; i++) {
+      const [x1, z1] = line[i];
+      const [x2, z2] = line[i + 1];
+      const n = Math.max(1, Math.ceil(Math.hypot(x2 - x1, z2 - z1) / (cellSize / 4)));
+      for (let k = 0; k <= n; k++) {
+        const cell = worldToCell(grid, [x1 + ((x2 - x1) * k) / n, z1 + ((z2 - z1) * k) / n]);
+        if (cell) blocked[cell[1] * cols + cell[0]] = 1;
       }
     }
   }

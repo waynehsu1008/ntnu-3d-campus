@@ -4,13 +4,16 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { buildPlaces, findPathToPlace, distanceToPlace, ARRIVE_DISTANCE } from '../src/logic/places.js';
 import { createGrid, findPathTo, isWalkable, NAV_CELL_SIZE } from '../src/logic/nav.js';
+import { campusBarriers } from '../src/logic/collision.js';
 
 const load = (f) => JSON.parse(fs.readFileSync(new URL(`../src/data/${f}`, import.meta.url), 'utf8'));
 const campus = load('campus.json');
 const guide = load('guide.json');
 const quests = load('quests.json');
 const places = buildPlaces(campus, guide);
-const grid = createGrid(campus.meta.bounds, NAV_CELL_SIZE, campus.buildings.map((b) => b.poly));
+// 與 src/main.js 相同：建築、水池、圍牆欄杆都不可通行
+const barriers = campusBarriers(campus);
+const grid = createGrid(campus.meta.bounds, NAV_CELL_SIZE, barriers.polygons, barriers.lines);
 
 test('campus.json 有授權標示與合理的數量', () => {
   assert.match(campus.meta.attribution, /OpenStreetMap/);

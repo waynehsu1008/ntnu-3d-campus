@@ -34,11 +34,25 @@ test('未知類型退回教室', () => {
 import { CLASSROOM_VARIANTS } from '../src/logic/interior.js';
 import { styleFor, seedOf } from '../src/logic/styles.js';
 import fs from 'node:fs';
+import { roomColliders, blocked, moveCircle } from '../src/logic/collision.js';
 
 const walkCheck = (L, label) => {
   const grid = createGrid(interiorBounds(L), 0.5, interiorObstacles(L));
   assert.equal(isWalkable(grid, L.spawn), true, `${label} 出生點被擋住`);
   assert.ok(findPath(grid, L.spawn, L.exit), `${label} 走不到出口`);
+  // 真的用碰撞走一遍（半徑 0.3，和遊戲相同）：出生點沒卡住，跟著導航路線走得到出口
+  const room = roomColliders(interiorObstacles(L), interiorBounds(L));
+  assert.equal(blocked(room, L.spawn, 0.3), false, `${label} 出生點卡在家具裡`);
+  const route = findPath(createGrid(interiorBounds(L), 0.25, interiorObstacles(L)), L.spawn, L.exit);
+  let p = L.spawn;
+  for (const target of route) {
+    for (let t = 0; t < 4 && Math.hypot(target[0] - p[0], target[1] - p[1]) > 0.15; t += 1 / 60) {
+      const d = Math.hypot(target[0] - p[0], target[1] - p[1]);
+      const step = Math.min(d, 1.8 / 60);
+      p = moveCircle(room, p, [((target[0] - p[0]) / d) * step, ((target[1] - p[1]) / d) * step], 0.3);
+    }
+  }
+  assert.ok(Math.hypot(p[0] - L.exit[0], p[1] - L.exit[1]) < 0.7, `${label} 碰撞後走不到出口，停在 ${p}`);
   for (const it of L.items) {
     assert.ok(Math.abs(it.x) + it.w / 2 <= L.width / 2 + 1e-9, `${label} ${it.kind} 超出寬度`);
     assert.ok(Math.abs(it.z) + it.d / 2 <= L.depth / 2 + 1e-9, `${label} ${it.kind} 超出深度`);

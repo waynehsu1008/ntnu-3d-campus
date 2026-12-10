@@ -2,6 +2,7 @@
 // 含 Idle / Walk / Run / Wave 骨架動作。模型載入失敗時，改用程式組出來的低多邊形學生，遊戲照樣能玩。
 import * as THREE from 'three';
 import { materialRole, personFor, PLAYER_PERSON } from '../logic/people.js';
+import { gaitFor, strideOf } from '../logic/gait.js';
 
 const HEIGHT = 1.72; // 統一身高（公尺）
 const modelUrl = (id) => new URL(`../../assets/people/${id}.glb`, import.meta.url).href;
@@ -41,7 +42,7 @@ export async function preloadCharacterModel() {
 
 /**
  * @returns {Promise<{object: THREE.Object3D, update(dt:number, speed:number):void, gesture(name:string):void, kind:string}>}
- * speed：0 靜止、約 6 走路、約 14 跑步（公尺/秒）
+ * speed：實際移動速度（公尺/秒）；主角室外約 4 走、7 跑
  */
 export async function createCharacter() {
   const t = await loadModel(PLAYER_PERSON.model);
@@ -101,6 +102,9 @@ async function modelCharacter(template, person, { ring = false, shadow = false }
   mixer.update(Math.random() * 2);
   let gestureUntil = 0;
   let clock = 0;
+  const stride = strideOf(person.model);
+  let gait = 'idle';
+  let smooth = 0; // 平滑後的速度：每格位移量會抖，直接用會讓倍率忽快忽慢
   return {
     object,
     kind: 'gltf',
@@ -121,19 +125,17 @@ async function modelCharacter(template, person, { ring = false, shadow = false }
         mixer.update(dt);
         return;
       }
-      const mode = speed > 9 ? 'run' : speed > 0.1 ? 'walk' : 'idle';
-      play(mode);
-      // 動作快慢跟著移動速度，腳步比較不會滑
-      if (mode === 'walk') actions.walk.timeScale = Math.min(1.8, Math.max(0.7, speed / WALK_SPEED));
-      if (mode === 'run') actions.run.timeScale = Math.min(1.6, Math.max(0.8, speed / RUN_SPEED));
+      smooth += (speed - smooth) * Math.min(1, dt * 12);
+      if (speed < 0.05 && smooth < 0.3) smooth = 0;
+      const g = gaitFor(smooth, stride, gait);
+      gait = g.clip;
+      play(g.clip);
+      // 播放倍率 = 實際速度 ÷ 動作原速，腳踩地時就不會滑
+      if (actions[g.clip]) actions[g.clip].timeScale = g.timeScale;
       mixer.update(dt);
     },
   };
 }
-
-// 動作原速對應的移動速度（公尺/秒），在瀏覽器量腳步後調整
-const WALK_SPEED = 1.6;
-const RUN_SPEED = 6;
 
 function footRing() {
   const ring = new THREE.Mesh(
@@ -266,7 +268,7 @@ function proceduralStudent(palette = {}) {
       t += dt;
       const moving = speed > 0.1 ? 1 : 0;
       blend += (moving - blend) * Math.min(1, dt * 10);
-      const run = speed > 9;
+      const run = speed > 5;
       phase += dt * (run ? 11 : 7.5) * (moving ? 1 : 0.5);
       const amp = (run ? 0.95 : 0.6) * blend;
       const s = Math.sin(phase);
