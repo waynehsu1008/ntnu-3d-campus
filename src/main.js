@@ -601,6 +601,12 @@ async function main() {
       camera.position.z += dz;
     }
   });
+  // 用了頂點顏色材質、但幾何沒有頂點顏色的網格（塔樓、門廊等）會畫成全黑：補上白色頂點顏色
+  scene.traverse((o) => {
+    if (!o.isMesh || !o.material?.vertexColors || o.geometry.attributes.color) return;
+    const n = o.geometry.attributes.position.count;
+    o.geometry.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(n * 3).fill(1), 3));
+  });
   setFollowCamera(true);
 
   // ---------- 介面 ----------
