@@ -26,7 +26,7 @@ import { findGate, gateFixtures } from './logic/gate.js';
 import { parseSchedule, describeRoom, knownSerials, prefixOf, floorsFromHeight } from './logic/rooms.js';
 import { buildFloorLayout, nearestDoor, doorFront } from './logic/floorplan.js';
 import { floorList, floorDoors, floorLabel, floorName, floorNum, searchUnits, unitInterior, withPlans } from './logic/floors.js';
-import { doorFromSpec } from './logic/entrances.js';
+import { doorFromSpec, osmDoorsFor } from './logic/entrances.js';
 import { buildPlanFloor, planObstacles, planRects, roomAt } from './logic/planfloor.js';
 import { buildPlanScene } from './scene/planfloor.js';
 import { addCampusGate, addBrickWalls, plainBrickTexture, GUARD_HEIGHT } from './scene/gate.js';
@@ -72,8 +72,8 @@ main().catch((err) => {
 });
 
 async function main() {
-  const [campus, guide, quests, styles, tips, roomData, floorDataRaw, plans] = await Promise.all(
-    ['campus.json', 'guide.json', 'quests.json', 'styles.json', 'tips.json', 'rooms.json', 'floors.json', 'plans.json'].map((f) =>
+  const [campus, guide, quests, styles, tips, roomData, floorDataRaw, plans, osmEntrances] = await Promise.all(
+    ['campus.json', 'guide.json', 'quests.json', 'styles.json', 'tips.json', 'rooms.json', 'floors.json', 'plans.json', 'entrances.json'].map((f) =>
       fetch(new URL(`./data/${f}`, import.meta.url)).then((r) => {
         if (!r.ok) throw new Error(`無法載入 ${f}`);
         return r.json();
@@ -296,9 +296,10 @@ async function main() {
   // 室外碰撞：建築外牆、水池、圍牆、樹幹、路燈、號誌桿、停放的機車、候車亭
   // 依街景照片加的建築配件（科工學院柱列、冷氣機、美術館門廊）；柱子和門廊也會擋路
   const mask = reachableMask(grid, campus.meta.spawn);
-  // 入口：styles.json 有指定的照指定位置（可以好幾個門、各自進到哪一層），沒有的自動找最靠近建築的走得到的位置
+  // 入口：styles.json 有指定的照指定位置（可以好幾個門、各自進到哪一層）；
+  // 沒有的用 OpenStreetMap 標的入口（entrances.json）；都沒有才自動找最靠近建築的走得到的位置
   for (const place of places) {
-    const specs = styleFor(place.id, styles).doors ?? [];
+    const specs = styleFor(place.id, styles).doors ?? osmDoorsFor(place, osmEntrances.entrances, places);
     place.entrances = specs
       .map((d) => {
         const e = doorFromSpec(place.polys, d.near, grid, mask);

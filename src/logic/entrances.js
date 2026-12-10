@@ -1,6 +1,6 @@
 // 指定位置的入口：一棟樓可以有好幾個門，每個門進去是哪一層（styles.json 的 doors）。
 // 位置用「大約在哪」（世界座標）描述，貼到最近的外牆上，再找門外走得到的格子。純函式，不依賴 Three.js。
-import { closestPointOnSegment, pointInPolygon } from './geometry.js';
+import { closestPointOnSegment, pointInPolygon, distanceToPolygon } from './geometry.js';
 import { worldToCell, cellCenter } from './nav.js';
 
 /** 離 near 最近的外牆：牆上的點、朝外法向 */
@@ -47,4 +47,26 @@ export function doorFromSpec(polys, near, grid, mask, { offset = 1.5, search = 8
   }
   if (!best) return null;
   return { pos: best.p, facing: Math.atan2(point[0] - best.p[0], point[1] - best.p[1]), wall: point, out };
+}
+
+/**
+ * OpenStreetMap 標的入口（entrances.json）轉成這棟樓的門：離外牆 maxDist 公尺內的才算；
+ * 同時貼著別棟樓的（兩棟相連處的門）不算，因為不是從室外進去的門。
+ * 有主入口（entrance=main）就只用主入口；沒有的話用一般入口，最多 maxDoors 個。
+ * 第一個門用建築名稱，其他叫「側門」。
+ * @returns {{name:string, near:[number,number], floor:string, source:string}[]}
+ */
+export function osmDoorsFor(place, points, places = [place], { maxDist = 4, maxDoors = 2 } = {}) {
+  const dist = (pl, p) => Math.min(...pl.polys.map((poly) => distanceToPolygon(p, poly)));
+  const near = points
+    .map((e) => ({ ...e, d: dist(place, e.p) }))
+    .filter((e) => e.d <= maxDist && !places.some((o) => o !== place && o.id !== place.id && dist(o, e.p) <= e.d + 0.5));
+  const main = near.filter((e) => e.kind === 'main');
+  const pick = (main.length ? main : near).sort((a, b) => a.d - b.d || a.id - b.id).slice(0, maxDoors);
+  return pick.map((e, i) => ({
+    name: i === 0 ? place.name : `${place.name} 側門`,
+    near: e.p,
+    floor: '1',
+    source: 'OSM',
+  }));
 }

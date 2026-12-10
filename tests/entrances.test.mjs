@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { doorFromSpec, wallNear } from '../src/logic/entrances.js';
+import { doorFromSpec, wallNear, osmDoorsFor } from '../src/logic/entrances.js';
 import { buildPlaces } from '../src/logic/places.js';
 import { styleFor } from '../src/logic/styles.js';
 import { createGrid, reachableMask, NAV_CELL_SIZE } from '../src/logic/nav.js';
@@ -59,4 +59,47 @@ test('貼牆：法向朝外', () => {
   const p = places.find((x) => x.id === 'H207');
   const w = wallNear(p.polys, [170, -155]);
   assert.ok(w.out[0] < 0);
+});
+
+const osm = load('entrances.json');
+
+test('OSM 入口：保留授權標示，每個用到的入口都在門外走得到的位置', () => {
+  assert.match(osm.meta.attribution, /OpenStreetMap/);
+  let used = 0;
+  for (const p of places) {
+    if (styleFor(p.id, styles).doors) continue;
+    for (const d of osmDoorsFor(p, osm.entrances, places)) {
+      used++;
+      const e = doorFromSpec(p.polys, d.near, grid, mask);
+      assert.ok(e, `${d.name} 找不到走得到的門外位置`);
+      assert.ok(Math.hypot(e.pos[0] - e.wall[0], e.pos[1] - e.wall[1]) < 4, `${d.name} 離牆太遠`);
+      assert.equal(p.polys.some((poly) => pointInPolygon(e.pos, poly)), false, `${d.name} 在建築裡`);
+    }
+  }
+  assert.ok(used >= 10, `只用到 ${used} 個 OSM 入口`);
+});
+
+test('圖書館正門在北側弧面（OSM 主入口），不是南側', () => {
+  const lib = places.find((x) => x.id === 'H202');
+  const [d] = osmDoorsFor(lib, osm.entrances, places);
+  const e = doorFromSpec(lib.polys, d.near, grid, mask);
+  assert.ok(e.out[1] < -0.8, '圖書館正門不是朝北');
+  assert.ok(e.pos[1] < -130, `圖書館正門在 z=${e.pos[1]}`);
+});
+
+test('OSM 入口：有主入口只用主入口；兩棟相連處的門不算任何一棟的', () => {
+  const sq = (x0, z0, x1, z1) => [[x0, z0], [x1, z0], [x1, z1], [x0, z1]];
+  const a = { id: 'A', name: '甲樓', polys: [sq(0, 0, 10, 10)] };
+  const b = { id: 'B', name: '乙樓', polys: [sq(10, 0, 20, 10)] };
+  const pts = [
+    { id: 1, p: [5, 10.5], kind: 'yes' },
+    { id: 2, p: [0, 5], kind: 'main' },
+    { id: 3, p: [10, 5], kind: 'yes' }, // 甲乙相連處
+    { id: 4, p: [15, 30], kind: 'main' }, // 太遠
+  ];
+  assert.deepEqual(osmDoorsFor(a, pts, [a, b]).map((d) => d.near), [[0, 5]]);
+  const bd = osmDoorsFor(b, pts, [a, b]);
+  assert.equal(bd.length, 0);
+  const noMain = osmDoorsFor(a, pts.filter((e) => e.kind === 'yes'), [a, b]);
+  assert.deepEqual(noMain.map((d) => d.name), ['甲樓']);
 });
