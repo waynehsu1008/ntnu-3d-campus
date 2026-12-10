@@ -304,6 +304,11 @@ async function main() {
       if (carry < 0) carry += 28;
     }
   }
+  // 校內步道旁每 30 公尺一盞路燈（示意），晚上校園裡才不會一片黑
+  const inCampus = (q) => campus.meta.campusRings.some((ring) => pointInPolygon(q, ring));
+  for (const s of campusProps(campus.roads, (q) => isWalkable(grid, q) && !treePoints.some((t) => Math.abs(t[0] - q[0]) < 1.2 && Math.abs(t[1] - q[1]) < 1.2), inCampus, { spacing: 30, offset: 0.6 })) {
+    if (!extraLamps.some((l) => Math.hypot(l[0] - s.p[0], l[1] - s.p[1]) < 12)) extraLamps.push(s.p);
+  }
   const lamps = addLamps(scene, [...(campus.lamps ?? []), ...extraLamps]);
   // 紅綠燈改由 traffic.js 產生（會變色）
   // 圍牆：紅磚矮牆＋磚柱＋鐵欄杆；欄杆維持原本的畫法
@@ -375,8 +380,9 @@ async function main() {
   const propSpots = campusProps(campus.roads, (q) => reachable(q)
     && !doorSpots.some((d) => Math.hypot(d[0] - q[0], d[1] - q[1]) < 5)
     && !campus.crossings.some((c) => Math.hypot(c.p[0] - q[0], c.p[1] - q[1]) < 6)
-    && !treePoints.some((t) => Math.abs(t[0] - q[0]) < 1.5 && Math.abs(t[1] - q[1]) < 1.5),
-  (q) => campus.meta.campusRings.some((ring) => pointInPolygon(q, ring)));
+    && !treePoints.some((t) => Math.abs(t[0] - q[0]) < 1.5 && Math.abs(t[1] - q[1]) < 1.5)
+    && !extraLamps.some((l) => Math.abs(l[0] - q[0]) < 1.8 && Math.abs(l[1] - q[1]) < 1.8),
+  inCampus);
   const propColliders = addCampusProps(scene, propSpots);
   // 教學、生活類建築門口旁的腳踏車停車架
   const rackDoors = places.filter((pl) => ['教學', '生活'].includes(pl.category)).map((pl) => pl.entrance).filter(Boolean);
