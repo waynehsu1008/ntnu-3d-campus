@@ -269,3 +269,8 @@ kbd {
 .planview__note { padding: 0 14px 8px; color: #8a7a68; }
 @media (max-width: 720px) { .planview { inset: 0; border-radius: 0; } }
 .planview[hidden], .planview [hidden], .mapcard[hidden] { display: none !important; }
+
+/* 窄螢幕：樓層按鈕放在室內名牌下面（要寫在 .floor-bar 之後才蓋得過去） */
+@media (max-width: 720px) {
+  .floor-bar { top: 220px; max-height: calc(100vh - 360px); }
+}

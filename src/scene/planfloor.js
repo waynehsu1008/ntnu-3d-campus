@@ -100,7 +100,7 @@ const seeded = (seed) => {
 };
 
 /** 水磨石：底色上撒白、黑、灰色碎石，每 0.9 公尺一條分隔條（一張貼圖 1.8 公尺見方） */
-function terrazzo(base, chips) {
+export function terrazzo(base, chips) {
   const t = canvasTex(512, 512, (g, W, H) => {
     g.fillStyle = base;
     g.fillRect(0, 0, W, H);
@@ -146,7 +146,7 @@ function woodPanel() {
 }
 
 /** 天花板：grid＝黑色格柵加燈片，white＝白色天花板加日光燈管（一張貼圖 1.2 公尺見方） */
-function ceilingTexture(kind) {
+export function ceilingTexture(kind) {
   const t = canvasTex(256, 256, (g, W, H) => {
     g.fillStyle = kind === 'grid' ? '#1d1e21' : '#eeeeea';
     g.fillRect(0, 0, W, H);
