@@ -4,6 +4,7 @@ import { buildPath, createAgent, stepAgent, agentPose, blockedBy, avoidOffset, s
 import { boxCapsule, post } from '../logic/collision.js';
 import { createNpc } from './character.js';
 import { genderOf } from '../logic/people.js';
+import { mergeStatic } from './merge.js';
 import { buildRoadGraph, createVehicle, stepVehicle, vehiclePose, signalState, axisOf, signalPlan, signalPoles, redLeft } from '../logic/roadnet.js';
 
 const CAR_KINDS = new Set(['primary', 'secondary', 'tertiary', 'unclassified', 'residential']);
@@ -141,6 +142,10 @@ function makeScooter(color, helmet, withRider = true, seed = 0) {
       part(new THREE.BoxGeometry(0.1, 0.07, 0.22), dark, sx * 0.13, 0.37, 0.24, lean); // 鞋
     }
   }
+  // 同一台車依材質合併（約 30 個零件 → 10 個左右），轉彎傾斜仍然作用在 lean 上
+  const merged = mergeStatic(lean);
+  lean.clear();
+  lean.add(...merged.children);
   return g;
 }
 
@@ -424,8 +429,8 @@ export function createStreetLife(scene, campus, { center = [0, 0], radius = 320,
       }
     }
   }
-  parked.traverse((o) => o.isMesh && (o.castShadow = false));
-  scene.add(parked);
+  // 停放的機車不會動：依材質合併（幾百台 × 十幾個零件，分開畫太慢）
+  scene.add(mergeStatic(parked));
 
   for (const stop of campus.busStops ?? []) {
     const g = makeBusStop(stop.name);

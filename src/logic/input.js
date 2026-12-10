@@ -27,3 +27,14 @@ export function createRunDetector(windowMs = 300) {
     isRunning: () => running,
   };
 }
+
+/**
+ * 虛擬搖桿：手指離中心的位移 → 方向與力道（0～1）。中心附近 deadzone 內不動；超過半徑當作推到底。
+ * 回傳的 y 往上為正（往前走），跟畫面座標相反
+ */
+export function stickVector(dx, dy, radius, deadzone = 0.15) {
+  const d = Math.hypot(dx, dy);
+  const mag = Math.min(1, d / radius);
+  if (mag < deadzone) return { x: 0, y: 0, mag: 0 };
+  return { x: dx / d, y: -dy / d, mag };
+}

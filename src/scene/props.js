@@ -1,6 +1,7 @@
 // 校內步道旁的長椅、垃圾桶、花台（位置由 src/logic/props.js 決定）；同一種用 InstancedMesh 一次畫完
 import * as THREE from 'three';
 import { boxCapsule, post } from '../logic/collision.js';
+import { mergeStatic } from './merge.js';
 
 const lam = (color) => new THREE.MeshLambertMaterial({ color });
 
@@ -80,6 +81,7 @@ export function addBikeRacks(scene, racks) {
   const tire = lam(0x1d1f22);
   const frames = [0x2f6db5, 0xc0392b, 0x1f2328, 0xe8b923, 0x9aa0a6, 0x3d7a4a].map(lam);
   const wheel = new THREE.TorusGeometry(0.32, 0.035, 6, 16);
+  const all = new THREE.Group(); // 暫時組起來算位置，最後合併
   for (const [ri, r] of racks.entries()) {
     const g = new THREE.Group();
     g.position.set(r.p[0], 0.06, r.p[1]);
@@ -110,8 +112,11 @@ export function addBikeRacks(scene, racks) {
       b.add(top, down, seat, bar);
       g.add(b);
     }
-    scene.add(g);
+    all.add(g);
     colliders.push(boxCapsule(r.p, Math.atan2(r.along[0], r.along[1]), 5.2, 1.4));
   }
+  // 依材質合併成少數幾個網格（每台腳踏車分開畫會多出幾百次繪製）
+  const merged = mergeStatic(all, { castShadow: true });
+  scene.add(merged);
   return colliders;
 }
