@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { floorNum, floorLabel, floorList, floorDoors, searchUnits, unitInterior } from '../src/logic/floors.js';
+import { floorNum, floorLabel, floorName, floorList, floorDoors, searchUnits, unitInterior, withPlans } from '../src/logic/floors.js';
 import { buildFloorLayout, nearestDoor, doorFront } from '../src/logic/floorplan.js';
 import { parseSchedule } from '../src/logic/rooms.js';
 import { roomColliders, blocked, moveCircle } from '../src/logic/collision.js';
@@ -16,7 +16,19 @@ test('樓層標籤：B2、B1、1、10 的轉換與排序', () => {
   assert.equal(floorNum('B2'), -2);
   assert.equal(floorNum('10'), 10);
   assert.equal(floorLabel(-1), 'B1');
-  assert.deepEqual(floorList(data.buildings.H207, 6), [-2, -1, 1, 2, 3, 4, 5]);
+  assert.deepEqual(floorList(data.buildings.H203, 11), [-2, -1, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  // 科工、機械大樓改用現場平面圖：含 1.5F 夾層與科工的 TD 區
+  const merged = withPlans(data, load('plans.json'));
+  assert.deepEqual(floorList(merged.buildings.H208, 8), [1, 1.5, 2, 3, 4, 5]);
+  assert.deepEqual(floorList(merged.buildings.H207, 6), [1, 2, 3, 4, 5, 1001, 1002, 1003, 1004]);
+  assert.equal(floorLabel(1002), 'TD2');
+  assert.equal(floorNum('TD2'), 1002);
+  assert.equal(floorName(1002), 'TD 區 2F');
+  assert.equal(floorName(1.5), '1.5F');
+  assert.equal(floorName(-1), 'B1');
+  // 平面圖的房間找得到：TC115 在機械大樓 1F、TD101 汽車工場在 TD 區 1F
+  assert.deepEqual(searchUnits(merged, 'TC115 機電')[0], { placeId: 'H208', floor: 1, label: 'TC115 機電系 先進CNC工具機實習區', kind: 'unit' });
+  assert.equal(searchUnits(merged, '汽車工場')[0].floor, 1001);
   assert.deepEqual(floorList(data.buildings.H108, 11), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], '誠大樓以分佈圖的 10 層為準');
   assert.deepEqual(floorList(data.buildings.H112, 7), [1, 2, 3, 4, 5, 6, 7], '只列部分樓層的補到推算樓層');
   assert.deepEqual(floorList(undefined, 3), [1, 2, 3]);

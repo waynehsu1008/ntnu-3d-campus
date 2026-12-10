@@ -1,0 +1,62 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { doorFromSpec, wallNear } from '../src/logic/entrances.js';
+import { buildPlaces } from '../src/logic/places.js';
+import { styleFor } from '../src/logic/styles.js';
+import { createGrid, reachableMask, NAV_CELL_SIZE } from '../src/logic/nav.js';
+import { campusBarriers } from '../src/logic/collision.js';
+import { pointInPolygon } from '../src/logic/geometry.js';
+import { planRects } from '../src/logic/planfloor.js';
+
+const load = (f) => JSON.parse(fs.readFileSync(new URL(`../src/data/${f}`, import.meta.url), 'utf8'));
+const campus = load('campus.json');
+const styles = load('styles.json');
+const plans = load('plans.json');
+const places = buildPlaces(campus, load('guide.json'));
+const { polygons, lines } = campusBarriers(campus);
+const grid = createGrid(campus.meta.bounds, NAV_CELL_SIZE, polygons, lines);
+const mask = reachableMask(grid, campus.meta.spawn);
+const withDoors = places.filter((p) => styleFor(p.id, styles).doors);
+
+test('指定的入口都貼在外牆外、走得到，進門的樓層在平面圖裡', () => {
+  assert.ok(withDoors.length >= 2);
+  for (const p of withDoors) {
+    for (const d of styleFor(p.id, styles).doors) {
+      const e = doorFromSpec(p.polys, d.near, grid, mask);
+      assert.ok(e, `${d.name} 找不到走得到的門外位置`);
+      assert.ok(Math.hypot(e.pos[0] - e.wall[0], e.pos[1] - e.wall[1]) < 4, `${d.name} 離牆太遠`);
+      assert.ok(Math.hypot(e.wall[0] - d.near[0], e.wall[1] - d.near[1]) < 3, `${d.name} 貼到的牆離指定位置太遠`);
+      assert.equal(p.polys.some((poly) => pointInPolygon(e.pos, poly)), false, `${d.name} 在建築裡`);
+      const floor = plans.buildings[p.id]?.floors[d.floor];
+      assert.ok(floor, `${d.name} 的樓層 ${d.floor} 不在平面圖裡`);
+      if (d.spawn) {
+        const { rects, toMeters } = planRects(floor);
+        const s = toMeters(...d.spawn);
+        assert.ok(rects.some((r) => r.kind === 'C' && s[0] > r.x0 && s[0] < r.x1 && s[1] > r.z0 && s[1] < r.z1), `${d.name} 的出生點不在走廊`);
+      }
+    }
+  }
+});
+
+test('科工大樓大門在西側（面向羅馬廣場），TD 區入口在東南側；機械大樓正門在南側、側門在北側', () => {
+  const door = (id, i) => {
+    const p = places.find((x) => x.id === id);
+    return doorFromSpec(p.polys, styleFor(id, styles).doors[i].near, grid, mask);
+  };
+  const main = door('H207', 0);
+  assert.ok(main.out[0] < -0.8, '科工大門不是朝西');
+  assert.ok(main.pos[0] < 180, `科工大門在 x=${main.pos[0]}`);
+  const td = door('H207', 1);
+  assert.ok(td.out[1] > 0.8 && td.pos[0] > 205, 'TD 區入口不在東南側');
+  const south = door('H208', 0);
+  assert.ok(south.out[1] > 0.8 && south.pos[1] > -90, '機械大樓正門不在南側');
+  const north = door('H208', 1);
+  assert.ok(north.out[1] < -0.8, '機械大樓側門不在北側');
+});
+
+test('貼牆：法向朝外', () => {
+  const p = places.find((x) => x.id === 'H207');
+  const w = wallNear(p.polys, [170, -155]);
+  assert.ok(w.out[0] < 0);
+});
