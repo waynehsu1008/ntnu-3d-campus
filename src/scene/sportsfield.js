@@ -60,17 +60,27 @@ export function addTrackDetails(scene, campus) {
     const g = new THREE.Group();
     const [x, z] = P((s * L) / 2, 0);
     g.position.set(x, 0, z);
-    g.rotation.y = Math.atan2(fr.v[0], fr.v[1]);
+    // 群組的 x 軸沿球門線（短軸 v），-z 軸朝球場外（長軸方向）
+    g.rotation.y = Math.atan2(-fr.v[1], fr.v[0]);
+    const out = -s; // 群組 z 軸是 -u，球場外是 s*u
     for (const b of [-gw / 2, gw / 2]) {
       const m = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 2.44, 8), post);
       m.position.set(b, 1.22, 0);
       g.add(m);
+      // 球網側面
+      const side = new THREE.Mesh(new THREE.PlaneGeometry(1.8, 2.44), net);
+      side.rotation.y = Math.PI / 2;
+      side.position.set(b, 1.22, out * 0.9);
+      g.add(side);
     }
     const bar = new THREE.Mesh(new THREE.BoxGeometry(gw, 0.12, 0.12), post);
     bar.position.set(0, 2.44, 0);
     const back = new THREE.Mesh(new THREE.PlaneGeometry(gw, 2.44), net);
-    back.position.set(0, 1.22, s * 1.5 * Math.sign(fr.u[0] * fr.v[1] - fr.u[1] * fr.v[0]) * -1);
-    g.add(bar, back);
+    back.position.set(0, 1.22, out * 1.8);
+    const top = new THREE.Mesh(new THREE.PlaneGeometry(gw, 1.8), net);
+    top.rotation.x = Math.PI / 2;
+    top.position.set(0, 2.44, out * 0.9);
+    g.add(bar, back, top);
     scene.add(g);
   }
 }
