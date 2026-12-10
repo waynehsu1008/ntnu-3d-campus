@@ -9,7 +9,7 @@ import { searchPlaces } from './logic/search.js';
 import { isQuestComplete, questProgress, visitPlace, nextQuest } from './logic/quests.js';
 import { loadSave, writeSave, clearSave } from './logic/save.js';
 import { MassBuilder, addBuilding } from './scene/buildings.js';
-import { historicBrickFacade, modernTileFacade, ribbonFacade, titaniumFacade, dormFacade, hallFacade, creamFacade, slateRoofTexture } from './scene/textures.js';
+import { historicBrickFacade, modernTileFacade, ribbonFacade, titaniumFacade, dormFacade, hallFacade, creamFacade, techBrickFacade, slateCortenFacade, slateRoofTexture } from './scene/textures.js';
 import { buildEntrance, buildTower } from './scene/landmarks.js';
 import { windowMask } from './scene/textures.js';
 import { sunState, mixColor } from './logic/daytime.js';
@@ -23,8 +23,13 @@ import { PLAYER_SPEED } from './logic/gait.js';
 import { shouldFollow, followYaw, turnToward } from './logic/camera.js';
 import { campusBarriers, campusColliders, roomColliders, moveCircle, blocked, post, boxCapsule } from './logic/collision.js';
 import { findGate, gateFixtures } from './logic/gate.js';
+import { parseSchedule, describeRoom, knownSerials, prefixOf, floorsFromHeight } from './logic/rooms.js';
+import { buildFloorLayout, nearestDoor, doorFront } from './logic/floorplan.js';
+import { floorList, floorDoors, floorLabel, searchUnits, unitInterior } from './logic/floors.js';
 import { addCampusGate, addBrickWalls, plainBrickTexture, GUARD_HEIGHT } from './scene/gate.js';
 import { addRoadDetails } from './scene/roaddetails.js';
+import { entranceWall, colonnadePosts, acUnitSpots, museumPortal, postColliders } from './logic/extras.js';
+import { addColonnade, addAcUnits, addMuseumPortal } from './scene/extras.js';
 import { createHeightField, firstBlock } from './logic/heightfield.js';
 import { createRunDetector } from './logic/input.js';
 import { buildInterior, interiorTypeFor, interiorObstacles, interiorBounds } from './logic/interior.js';
@@ -64,8 +69,8 @@ main().catch((err) => {
 });
 
 async function main() {
-  const [campus, guide, quests, styles, tips] = await Promise.all(
-    ['campus.json', 'guide.json', 'quests.json', 'styles.json', 'tips.json'].map((f) =>
+  const [campus, guide, quests, styles, tips, roomData, floorData] = await Promise.all(
+    ['campus.json', 'guide.json', 'quests.json', 'styles.json', 'tips.json', 'rooms.json', 'floors.json'].map((f) =>
       fetch(new URL(`./data/${f}`, import.meta.url)).then((r) => {
         if (!r.ok) throw new Error(`無法載入 ${f}`);
         return r.json();
@@ -73,6 +78,7 @@ async function main() {
     ),
   );
   const places = buildPlaces(campus, guide);
+  const buildingByRef = new Map(campus.buildings.filter((b) => b.ref).map((b) => [b.ref, b]));
   // 人物模型和其他資料一起先載好，路人才能直接用模型
   const modelReady = preloadCharacterModel();
 
@@ -199,9 +205,10 @@ async function main() {
   // 依參考照片的校內立面樣式
   const facadeTex = {
     historicBrick: historicBrickFacade(), modernTile: modernTileFacade(), ribbon: ribbonFacade(), titanium: titaniumFacade(),
-    dorm: dormFacade(), hall: hallFacade(), cream: creamFacade(),
+    dorm: dormFacade(), hall: hallFacade(), cream: creamFacade(), techBrick: techBrickFacade(), slateCorten: slateCortenFacade(),
   };
   const historicTrim = new THREE.MeshLambertMaterial({ color: 0xefe8dc, side: THREE.DoubleSide, vertexColors: true });
+  const darkTrim = new THREE.MeshLambertMaterial({ color: 0x34373a, side: THREE.DoubleSide, vertexColors: true });
   const brickMat = withWindows(new THREE.MeshLambertMaterial({ map: facadeTex.historicBrick, vertexColors: true }), 'historicBrick');
 
   // 校外建築依立面樣式分三批合併，減少繪製次數；校內沒有代號的小建築也合併
@@ -282,8 +289,35 @@ async function main() {
   // 街頭生活：車、機車、路人、公車站、YouBike（以校園為中心）
   const life = createStreetLife(scene, campus, { center: campus.meta.spawn, radius: 330, highQuality: state.highQuality });
   // 室外碰撞：建築外牆、水池、圍牆、樹幹、路燈、號誌桿、停放的機車、候車亭
+  // 依街景照片加的建築配件（科工學院柱列、冷氣機、美術館門廊）；柱子和門廊也會擋路
+  const mask = reachableMask(grid, campus.meta.spawn);
+  const extrasColliders = [];
+  const acSpots = [];
+  for (const place of places) {
+    const st = styleFor(place.id, styles);
+    if (!st.extras) continue;
+    const ent = entranceFor(grid, mask, place);
+    if (!ent) continue;
+    const wall = entranceWall(place.polys, ent.pos);
+    if (st.extras === 'colonnade') {
+      const posts = colonnadePosts(wall);
+      extrasColliders.push(...postColliders(posts));
+      addColonnade(scene, wall, posts, Math.min(18, place.height));
+    }
+    if (st.extras === 'museumPortal') {
+      const portal = museumPortal(wall);
+      extrasColliders.push(...portal.colliders);
+      const b = buildingByRef.get(place.id);
+      const top = Math.max(...(b.parts ?? [b]).map((x) => x.height));
+      addMuseumPortal(scene, wall, portal, (b.parts ?? [{ poly: b.poly, height: b.height }]).filter((x) => x.height >= top - 0.01).map((x) => ({ poly: x.poly, y: x.height })));
+    }
+    if (st.extras === 'colonnade' || st.extras === 'acUnits') {
+      for (const poly of place.polys) acSpots.push(...acUnitSpots(poly, Math.min(place.height, 21.6), seedOf(place.id)));
+    }
+  }
+  addAcUnits(scene, acSpots);
   const gateColliders = gate ? [...gateFx.pillars.map((p) => post(p, gateFx.pillarSize / 2 + 0.15)), boxCapsule(gateFx.folded.center, Math.atan2(gate.along[0], gate.along[1]), gateFx.folded.len + 0.5, 0.5)] : [];
-  const colliders = campusColliders(campus, { trees: treePoints, lamps: [...(campus.lamps ?? []), ...extraLamps], capsules: [...life.staticColliders, ...gateColliders] });
+  const colliders = campusColliders(campus, { trees: treePoints, lamps: [...(campus.lamps ?? []), ...extraLamps], capsules: [...life.staticColliders, ...gateColliders, ...extrasColliders] });
 
   // 校內建築：每個地點一個網格，可點選、可變色
   const placeMeshes = [];
@@ -295,12 +329,15 @@ async function main() {
     const builder = new MassBuilder();
     const historic = place.style.facade === 'historicBrick';
     // 校內建築：同一種立面也依建築換窗型與色調
-    const tint = historic ? [1, 1, 1] : tintFor(place.id, 0.45);
+    // 古蹟與依街景做的立面（科工、機械、美術館）照原色，不套隨機色調
+    const tint = historic || ['techBrick', 'slateCorten'].includes(place.style.facade) ? [1, 1, 1] : tintFor(place.id, 0.45);
     for (const id of place.buildingIds) addBuilding(builder, buildingById.get(id), { roof: place.style.roof, crenel: place.style.parapet === 'crenel', tint });
     const variant = Math.floor(seedOf(place.id + 'w') * 3);
     const tex = place.style.facade === 'modernTile' ? modernTileFacade(variant) : facadeTex[place.style.facade] ?? brick;
     const wallMat = withWindows(new THREE.MeshLambertMaterial({ map: tex, vertexColors: true }), place.style.facade === 'modernTile' ? `modernTile${variant}` : place.style.facade);
-    const mesh = new THREE.Mesh(builder.build(), [wallMat, roofMat, historic ? historicTrim : campusTrim, slateMat]);
+    // 美術館外牆整片深色，女兒牆也用深灰，不用白色壓頂
+    const trim = historic ? historicTrim : place.style.facade === 'slateCorten' ? darkTrim : campusTrim;
+    const mesh = new THREE.Mesh(builder.build(), [wallMat, roofMat, trim, slateMat]);
     place.wallMat = wallMat;
     mesh.castShadow = mesh.receiveShadow = true;
     mesh.userData.placeId = place.id;
@@ -336,7 +373,6 @@ async function main() {
   scene.add(marker);
 
   // 入口：門口的黃色光圈，走進去按 E 進入室內
-  const mask = reachableMask(grid, campus.meta.spawn);
   const doorMarkers = [];
   const ringGeo = new THREE.RingGeometry(1.1, 1.5, 40);
   const beamGeo = new THREE.CylinderGeometry(1.3, 1.3, 3, 24, 1, true);
@@ -356,7 +392,8 @@ async function main() {
     doorMarkers.push(g);
     // 入口門廊／雨遮與招牌、行政大樓塔樓
     const lm = { brick: brickMat, trim: place.style.facade === 'historicBrick' ? historicTrim : campusTrim };
-    scene.add(buildEntrance(place, place.style, lm));
+    // 美術館的入口換成依街景做的黑色方框門廊（scene/extras.js），不加一般的雨遮
+    if (place.style.extras !== 'museumPortal') scene.add(buildEntrance(place, place.style, lm));
     if (place.style.tower) scene.add(buildTower(place, place.style, lm));
   }
 
@@ -424,8 +461,15 @@ async function main() {
   const resultsEl = $('search-results');
   let results = [];
   let active = -1;
+  /** 樓層顯示：1F、10F、B1 */
+  const floorName = (f) => (f < 0 ? floorLabel(f) : `${f}F`);
+  const roomPrefixes = Object.keys(roomData.buildings);
   searchInput.addEventListener('input', () => {
-    results = searchPlaces(places, searchInput.value);
+    // 課表上的教室（誠306、一 1-2 本部 誠1-01）排在最前面
+    const parsed = parseSchedule(searchInput.value, roomPrefixes);
+    // 處室、系所（註冊組、英語學系…）：照校方分佈圖
+    const units = parsed ? [] : searchUnits(floorData, searchInput.value, 4).filter((u) => placeById.has(u.placeId)).map((u) => ({ kind: 'unit', ...u }));
+    results = [...(parsed ? [{ kind: 'room', parsed }] : []), ...units, ...searchPlaces(places, searchInput.value)];
     active = results.length ? 0 : -1;
     renderResults();
   });
@@ -457,8 +501,17 @@ async function main() {
       li.setAttribute('role', 'option');
       li.setAttribute('aria-selected', String(i === active));
       li.innerHTML = `<span></span><span class="ref"></span>`;
-      li.children[0].textContent = p.name;
-      li.children[1].textContent = `${p.ref} · ${p.category}`;
+      if (p.kind === 'unit') {
+        li.children[0].textContent = p.label;
+        li.children[1].textContent = `${placeById.get(p.placeId).name} ${floorName(p.floor)}`;
+      } else if (p.kind === 'room') {
+        const info = describeRoom(p.parsed, roomData, (id) => buildingByRef.get(id), floorData);
+        li.children[0].textContent = info.ok ? `教室 ${info.code}` : info.title;
+        li.children[1].textContent = info.ok ? info.lines.find((l) => l.startsWith('位置')).replace('位置：', '') : '課表查詢';
+      } else {
+        li.children[0].textContent = p.name;
+        li.children[1].textContent = `${p.ref} · ${p.category}`;
+      }
       li.onmousedown = () => choose(p);
       resultsEl.appendChild(li);
     });
@@ -468,7 +521,61 @@ async function main() {
     searchInput.value = '';
     resultsEl.hidden = true;
     searchInput.blur();
+    if (place.kind === 'room') return showRoomCard(place.parsed);
+    if (place.kind === 'unit') return showUnitCard(place);
     selectPlace(place, true);
+  }
+
+  // 教室卡片：顯示課表教室在哪棟、幾樓，按「帶我去」就自動走到那棟，進門後直接到那一層
+  function showRoomCard(parsed) {
+    const info = describeRoom(parsed, roomData, (id) => buildingByRef.get(id), floorData);
+    const card = $('roomcard');
+    card.hidden = false;
+    $('roomcard-title').textContent = info.title;
+    $('roomcard-lines').innerHTML = '';
+    for (const l of info.lines) {
+      const li = document.createElement('li');
+      li.textContent = l;
+      $('roomcard-lines').appendChild(li);
+    }
+    const go = $('roomcard-go');
+    go.hidden = !info.ok;
+    go.onclick = () => {
+      card.hidden = true;
+      const place = placeById.get(info.placeId);
+      if (!place) return;
+      state.targetRoom = { placeId: info.placeId, floor: info.floor, floorLabel: info.floorLabel, serial: parsed.room.serial, code: info.code, label: info.code };
+      if (indoor) exitIndoor(true);
+      selectPlace(place, true);
+      routeToPlace(place, true);
+      toast(`前往 ${place.name}，進門後會直接到 ${info.floorLabel} 樓`);
+    };
+  }
+  $('roomcard-close').onclick = () => ($('roomcard').hidden = true);
+
+  /** 處室卡片：在哪棟、幾樓，出處是校方分佈圖 */
+  function showUnitCard(u) {
+    const place = placeById.get(u.placeId);
+    const entry = floorData.buildings[u.placeId];
+    const card = $('roomcard');
+    card.hidden = false;
+    $('roomcard-title').textContent = u.label;
+    $('roomcard-lines').innerHTML = '';
+    for (const l of [`位置：${place.name} ${floorName(u.floor)}`, `出處：${floorData.sources[entry.source].title}（樓層照圖，走廊配置是示意）`]) {
+      const li = document.createElement('li');
+      li.textContent = l;
+      $('roomcard-lines').appendChild(li);
+    }
+    const go = $('roomcard-go');
+    go.hidden = false;
+    go.onclick = () => {
+      card.hidden = true;
+      state.targetRoom = { placeId: u.placeId, floor: u.floor, floorLabel: floorLabel(u.floor), label: u.label, code: u.label };
+      if (indoor) exitIndoor(true);
+      selectPlace(place, true);
+      routeToPlace(place, true);
+      toast(`前往 ${place.name}，進門後會直接到 ${floorName(u.floor)}`);
+    };
   }
 
   // 鍵盤
@@ -485,10 +592,16 @@ async function main() {
     if (k === 'e' && !e.repeat) interact();
     if (k === 'm' && !e.repeat) (minimap.isBigOpen() ? closeBigMap() : openBigMap());
     if (k === 'h') $('help').hidden = !$('help').hidden;
+    // 走廊裡換樓層：PageUp／PageDown，或 Q（下樓）／R（上樓）
+    if (indoor?.mode === 'floor' && !e.repeat && ['pageup', 'r', 'pagedown', 'q'].includes(k)) {
+      e.preventDefault();
+      stepFloor(k === 'pageup' || k === 'r' ? 1 : -1);
+    }
     if (k === 'escape') {
       closeBigMap();
       closeInfo();
       $('help').hidden = true;
+      $('roomcard').hidden = true;
     }
   });
   addEventListener('keyup', (e) => {
@@ -635,8 +748,10 @@ async function main() {
   function interact() {
     if (indoor) {
       const d = Math.hypot(player.position.x - indoor.layout.exit[0], player.position.z - indoor.layout.exit[1]);
-      if (d < 2.5) exitIndoor();
-      else toast('走到綠色出口地墊就能離開');
+      const door = indoor.mode === 'floor' && nearestDoor(indoor.layout, playerPos());
+      if (door) return enterClassroom(door);
+      if (d < 2.5) return leaveRoom();
+      toast(indoor.mode === 'floor' ? '走到教室門口按 E 進教室；右邊的樓層按鈕可以換樓層' : '走到綠色出口地墊就能離開');
       return;
     }
     if (nearDoor) return enterPlace(nearDoor);
@@ -663,9 +778,16 @@ async function main() {
   function updatePrompt() {
     const el = $('prompt');
     if (indoor) {
+      const door = indoor.mode === 'floor' && nearestDoor(indoor.layout, playerPos());
+      if (door) {
+        el.hidden = false;
+        el.innerHTML = '<kbd>E</kbd> 進入 <b></b>';
+        el.querySelector('b').textContent = door.code;
+        return;
+      }
       const d = Math.hypot(player.position.x - indoor.layout.exit[0], player.position.z - indoor.layout.exit[1]);
       el.hidden = d > 2.5;
-      el.innerHTML = '<kbd>E</kbd> 離開';
+      el.innerHTML = indoor.mode === 'classroom' ? '<kbd>E</kbd> 回到走廊' : '<kbd>E</kbd> 離開';
       return;
     }
     const pos = playerPos();
@@ -700,11 +822,66 @@ async function main() {
     f.classList.remove('fade--on');
   }
 
-  function enterPlace(place) {
-    if (!place?.entrance || indoor) return;
-    const layout = buildInterior(place.style.interior.type ?? interiorTypeFor(place), { ...place.style.interior, seed: seedOf(place.id) });
+  // 教學大樓（課表有大樓代號的）：進門是 1 樓走廊，可以換樓層、走進教室
+  // 有樓層的大樓：分佈圖上有的照圖畫門牌；只知道大樓代號的用示意編號
+  const hasFloors = (place) => buildingByRef.has(place.id) && (floorData.buildings[place.id] || prefixOf(roomData, place.id));
+  function floorsOf(place) {
+    const b = buildingByRef.get(place.id);
+    const list = floorList(floorData.buildings[place.id], floorsFromHeight(b.height));
+    const t = state.targetRoom?.placeId === place.id ? state.targetRoom.floor : null;
+    return t !== null && !list.includes(t) ? [...list, t].sort((x, y) => x - y) : list;
+  }
+  function floorLayoutFor(place, floor) {
+    const prefix = prefixOf(roomData, place.id);
+    const b = buildingByRef.get(place.id);
+    const xs = b.poly.map((p) => p[0]);
+    const zs = b.poly.map((p) => p[1]);
+    const length = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...zs) - Math.min(...zs));
+    const tr = state.targetRoom?.placeId === place.id && state.targetRoom.floor === floor ? state.targetRoom : null;
+    const entry = floorData.buildings[place.id];
+    const common = { floor, floorLabel: floorLabel(floor), floors: floorsOf(place), buildingName: place.name, length, seed: seedOf(place.id) + floor * 0.01 };
+    if (entry) {
+      const entries = floorDoors(entry, floor);
+      // 課表上的教室不在分佈圖的這一層（例如圖上沒列）時，補一扇門，帶路才有終點
+      if (tr && !entries.some((e) => e.label === tr.label)) entries.push({ kind: 'room', label: tr.label });
+      return buildFloorLayout({ ...common, entries, targetLabel: tr?.label ?? null });
+    }
+    return buildFloorLayout({ ...common, prefix, known: knownSerials(roomData, prefix, floor), target: tr?.serial ?? null });
+  }
+
+  function enterPlace(place, { floor = null, spawn = null } = {}) {
+    if (!place?.entrance) return;
+    if (indoor && floor === null) return;
+    const multi = hasFloors(place);
+    const startFloor = floor ?? (state.targetRoom?.placeId === place.id ? state.targetRoom.floor : 1);
+    const layout = multi
+      ? floorLayoutFor(place, startFloor)
+      : buildInterior(place.style.interior.type ?? interiorTypeFor(place), { ...place.style.interior, seed: seedOf(place.id) });
+    openIndoor(place, layout, { mode: multi ? 'floor' : 'room', floor: multi ? startFloor : null, spawn });
+  }
+
+  /** 走進走廊上的某間教室（示意教室，出口回到同一扇門前） */
+  function enterClassroom(door) {
+    const variants = ['rows', 'rows', 'groups', 'ushape', 'tiered', 'computer'];
+    const s = seedOf(door.code);
+    const unitType = door.kind === 'unit' ? unitInterior(door.code) : 'classroom';
+    if (!unitType) return toast(`${door.code}：這裡不能進去`);
+    const layout = unitType === 'classroom'
+      ? buildInterior('classroom', { variant: variants[Math.floor(s * variants.length) % variants.length], seed: s, title: door.kind === 'unit' ? door.code : `${door.code} 教室` })
+      : buildInterior(unitType, { seed: s, title: door.code });
+    const back = { place: indoor.place, floor: indoor.floor, door };
+    openIndoor(indoor.place, layout, { mode: 'classroom', back });
+    if (state.targetRoom?.code === door.code) {
+      setTimeout(() => toast(`到了！${door.code}（室內是示意）`), 500);
+      state.targetRoom = null;
+    }
+  }
+
+  function openIndoor(place, layout, { mode, floor = null, spawn = null, back = null }) {
     const built = buildInteriorScene(layout, state.highQuality);
+    const old = indoor;
     fade(() => {
+      if (old) old.scene.traverse((o) => o.geometry?.dispose?.());
       clearRoute();
       closeInfo();
       // 進入建築也算抵達
@@ -717,6 +894,9 @@ async function main() {
       indoor = {
         place,
         layout,
+        mode,
+        floor,
+        back,
         scene: built.scene,
         exitMat: built.exitMat,
         spinners: built.spinners,
@@ -726,7 +906,8 @@ async function main() {
       };
       built.scene.add(player);
       player.scale.setScalar(1);
-      player.position.set(layout.spawn[0], 0, layout.spawn[1]);
+      const sp = spawn ?? layout.spawn;
+      player.position.set(sp[0], 0, sp[1]);
       player.rotation.y = Math.PI; // 面向房間裡面（-z）
       activeScene = built.scene;
       labelRenderer.domElement.hidden = true;
@@ -737,10 +918,42 @@ async function main() {
       camera.position.set(player.position.x, layout.height + 5, player.position.z + 9);
       controls.update();
       $('room-banner').hidden = false;
-      $('room-name').textContent = place.name;
-      $('room-type').textContent = `${layout.title}（示意）`;
+      $('room-name').textContent = mode === 'floor' ? `${place.name} ${floorName(floor)}` : mode === 'classroom' ? layout.title : place.name;
+      $('room-type').textContent = mode === 'floor' ? layout.notes : `${layout.title}（示意）`;
+      renderFloorBar();
       persist();
     });
+  }
+
+  // 樓層按鈕：在教學大樓的走廊裡才出現
+  function renderFloorBar() {
+    const bar = $('floor-bar');
+    bar.innerHTML = '';
+    if (indoor?.mode !== 'floor') {
+      bar.hidden = true;
+      return;
+    }
+    bar.hidden = false;
+    for (const f of [...indoor.layout.floors].reverse()) {
+      const btn = document.createElement('button');
+      btn.className = 'floor-bar__btn';
+      btn.textContent = floorName(f);
+      if (f === indoor.floor) btn.setAttribute('aria-current', 'true');
+      if (state.targetRoom?.placeId === indoor.place.id && state.targetRoom.floor === f) btn.classList.add('floor-bar__btn--target');
+      btn.onclick = () => changeFloor(f);
+      bar.appendChild(btn);
+    }
+  }
+
+  function changeFloor(f) {
+    if (indoor?.mode !== 'floor' || f === indoor.floor || !indoor.layout.floors.includes(f)) return;
+    enterPlace(indoor.place, { floor: f, spawn: [3.2, indoor.layout.depth / 2 - 1.5] });
+  }
+  /** 上一層／下一層（跳過不存在的 0 樓） */
+  function stepFloor(dir) {
+    const list = indoor.layout.floors;
+    const i = list.indexOf(indoor.floor) + dir;
+    if (i >= 0 && i < list.length) changeFloor(list[i]);
   }
 
   function exitIndoor(instant = false) {
@@ -762,6 +975,7 @@ async function main() {
       controls.maxDistance = 700;
       setFollowCamera(true);
       $('room-banner').hidden = true;
+      $('floor-bar').hidden = true;
       clearRoute();
     };
     if (instant) go();
@@ -774,7 +988,17 @@ async function main() {
     indoor.exitMat.material.opacity = 0.4 + Math.sin(clock.elapsedTime * 4) * 0.15;
     for (const s of indoor.spinners) s.rotation.y += 0.08;
     if (d > 1.5) indoor.armed = true;
-    if (indoor.armed && d < 0.7) exitIndoor();
+    if (indoor.armed && d < 0.7) leaveRoom();
+  }
+
+  /** 出口地墊：教室 → 回到走廊那扇門前；走廊或一般室內 → 走出建築 */
+  function leaveRoom() {
+    if (indoor?.mode === 'classroom' && indoor.back) {
+      const { place, floor, door } = indoor.back;
+      indoor.armed = false;
+      return enterPlace(place, { floor, spawn: doorFront(door) });
+    }
+    exitIndoor();
   }
 
   function openBigMap() {
@@ -904,6 +1128,29 @@ async function main() {
     }
   }
 
+  /** 資訊卡的樓層簡介（校方分佈圖），點一樓層就帶過去 */
+  function renderInfoFloors(place) {
+    const el = $('info-floors');
+    const entry = floorData.buildings[place.id];
+    el.innerHTML = '';
+    el.hidden = !entry;
+    if (!entry) return;
+    const cap = document.createElement('div');
+    cap.className = 'info__floors-cap';
+    cap.textContent = `樓層簡介（${floorData.sources[entry.source].title}）`;
+    el.appendChild(cap);
+    for (const f of [...floorList(entry, 1)].reverse()) {
+      const doors = floorDoors(entry, f);
+      if (!doors.length) continue;
+      const row = document.createElement('div');
+      row.className = 'info__floor';
+      row.innerHTML = '<b></b><span></span>';
+      row.children[0].textContent = floorName(f);
+      row.children[1].textContent = doors.map((d) => d.label).join('、');
+      el.appendChild(row);
+    }
+  }
+
   function selectPlace(place, focus) {
     state.selected = place;
     $('info').hidden = false;
@@ -912,6 +1159,7 @@ async function main() {
     $('info-cat').textContent = place.category;
     $('info-summary').textContent = place.summary;
     $('info-verified').hidden = place.verified;
+    renderInfoFloors(place);
     updateDistance();
     for (const p of places) tintPlace(p);
     refreshLabels();
@@ -956,7 +1204,7 @@ async function main() {
     state.autoWalk = walk;
     if (inside) return; // 室內只自動走，不畫路線
     routeMesh = new THREE.Mesh(
-      ribbonGeometry([playerPos(), ...state.route], 1.4, 0.3),
+      ribbonGeometry([playerPos(), ...state.route], 0.45, 0.3), // 引導線寬 0.45 公尺
       new THREE.MeshBasicMaterial({ color: COLORS.route, transparent: true, opacity: 0.85, side: THREE.DoubleSide }),
     );
     scene.add(routeMesh);

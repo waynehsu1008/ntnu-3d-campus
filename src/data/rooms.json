@@ -1,0 +1,195 @@
+{
+  "_note": "課表教室代號與已知教室。只放查得到出處的資料；confirmed=false 的大樓代號是依大樓名稱推測，尚未在課表或校方圖上看到實例。各樓層完整的教室與單位在 floors.json。",
+  "sources": {
+    "timeloc": {
+      "title": "臺師大開課查詢「上課地點時間欄位說明」",
+      "url": "https://courseap2.itc.ntnu.edu.tw/acadmOpenCourse/Files/TimeLocation.pdf",
+      "checked": "2026-12-10",
+      "says": "教室英文簡碼第 1 碼為大樓代碼（誠=1、正=2、綜合大樓=7），第 2 碼為樓層，第 3、4 碼為流水號；範例：誠 1-01、正 4-02A、綜 10-01；教室代碼 11111 表示教室自排，請洽系所辦公室"
+    },
+    "geo1112": {
+      "title": "臺師大地理系 111-2 日間課表總表",
+      "url": "https://www.geo.ntnu.edu.tw/wp-content/uploads/2023/07/111-2_日間課表總表_1120221.pdf",
+      "checked": "2026-12-10",
+      "says": "課表上的教室：教 402、正 205、正 206、誠 207、綜 1001；節次 1～10、A～D 的上課時間"
+    },
+    "sce": {
+      "title": "臺師大進修推廣學院「校本部文學院正大樓指示圖」",
+      "url": "https://www.sce.ntnu.edu.tw/uploads/upfile/%E6%AD%A3%E5%A4%A7%E6%A8%93%E5%9C%B0%E5%9C%96.pdf",
+      "checked": "2026-12-10",
+      "says": "上課地點：1 樓教室（正 101～正 106）"
+    },
+    "ntu113": {
+      "title": "臺大聯盟課程查詢：Python程式設計入門（113-1，臺師大開課）",
+      "url": "https://nol.ntu.edu.tw/nol/coursesearch/print_table.php?course_id=TA05UG037&class=92&dpt_code=K010&ser_no=96040&semester=113-1&lang=CH",
+      "checked": "2026-12-10",
+      "says": "上課地點 本部 誠306"
+    },
+    "dist1": {
+      "title": "國立臺灣師範大學和平校區分佈圖（一）",
+      "url": null,
+      "checked": "2026-12-10",
+      "says": "使用者提供的校方圖檔；誠、正、勤、樸各樓層的教室編號（例如 勤301、樸105）"
+    }
+  },
+  "buildings": {
+    "誠": {
+      "place": "H108",
+      "name": "誠大樓",
+      "confirmed": true,
+      "source": "timeloc"
+    },
+    "正": {
+      "place": "H107",
+      "name": "正大樓",
+      "confirmed": true,
+      "source": "timeloc"
+    },
+    "綜": {
+      "place": "H201",
+      "name": "綜合大樓",
+      "confirmed": true,
+      "source": "timeloc"
+    },
+    "教": {
+      "place": "H205",
+      "name": "教育學院大樓",
+      "confirmed": true,
+      "source": "geo1112"
+    },
+    "勤": {
+      "place": "H109",
+      "name": "勤大樓",
+      "confirmed": true,
+      "source": "dist1"
+    },
+    "樸": {
+      "place": "H110",
+      "name": "樸大樓",
+      "confirmed": true,
+      "source": "dist1"
+    },
+    "普": {
+      "place": "H102",
+      "name": "普通大樓",
+      "confirmed": false
+    }
+  },
+  "rooms": [
+    {
+      "code": "誠101",
+      "source": "timeloc"
+    },
+    {
+      "code": "誠207",
+      "source": "geo1112"
+    },
+    {
+      "code": "誠306",
+      "source": "ntu113"
+    },
+    {
+      "code": "正101",
+      "source": "sce"
+    },
+    {
+      "code": "正102",
+      "source": "sce"
+    },
+    {
+      "code": "正103",
+      "source": "sce"
+    },
+    {
+      "code": "正104",
+      "source": "sce"
+    },
+    {
+      "code": "正105",
+      "source": "sce"
+    },
+    {
+      "code": "正106",
+      "source": "sce"
+    },
+    {
+      "code": "正205",
+      "source": "geo1112"
+    },
+    {
+      "code": "正206",
+      "source": "geo1112"
+    },
+    {
+      "code": "正402A",
+      "source": "timeloc"
+    },
+    {
+      "code": "綜1001",
+      "source": "timeloc"
+    },
+    {
+      "code": "教402",
+      "source": "geo1112"
+    }
+  ],
+  "periods": {
+    "1": [
+      "08:10",
+      "09:00"
+    ],
+    "2": [
+      "09:10",
+      "10:00"
+    ],
+    "3": [
+      "10:20",
+      "11:10"
+    ],
+    "4": [
+      "11:20",
+      "12:10"
+    ],
+    "5": [
+      "12:20",
+      "13:10"
+    ],
+    "6": [
+      "13:20",
+      "14:10"
+    ],
+    "7": [
+      "14:20",
+      "15:10"
+    ],
+    "8": [
+      "15:30",
+      "16:20"
+    ],
+    "9": [
+      "16:30",
+      "17:20"
+    ],
+    "10": [
+      "17:30",
+      "18:20"
+    ],
+    "A": [
+      "18:40",
+      "19:30"
+    ],
+    "B": [
+      "19:35",
+      "20:25"
+    ],
+    "C": [
+      "20:30",
+      "21:20"
+    ],
+    "D": [
+      "21:25",
+      "22:15"
+    ]
+  },
+  "periodsSource": "geo1112"
+}

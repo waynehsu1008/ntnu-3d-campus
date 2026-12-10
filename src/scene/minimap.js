@@ -145,7 +145,7 @@ export function createMinimap({ campus, places, mini, big, onWaypoint }) {
     // 路線（紫色）
     if (state.route?.length) {
       g.strokeStyle = '#c04dd8';
-      g.lineWidth = 6 / zoom;
+      g.lineWidth = 3 / zoom;
       g.lineCap = g.lineJoin = 'round';
       g.beginPath();
       g.moveTo(px, pz);
@@ -245,7 +245,7 @@ export function createMinimap({ campus, places, mini, big, onWaypoint }) {
     if (!st) return;
     if (st.route?.length) {
       g.strokeStyle = '#c04dd8';
-      g.lineWidth = 4;
+      g.lineWidth = 2.5;
       g.beginPath();
       g.moveTo(...at(st.player));
       for (const p of st.route) g.lineTo(...at(p));

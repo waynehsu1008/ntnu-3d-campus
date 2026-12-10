@@ -1,0 +1,86 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { entranceWall, colonnadePosts, acUnitSpots, museumPortal, postColliders } from '../src/logic/extras.js';
+import { campusColliders, moveCircle, insideSolid, createColliders } from '../src/logic/collision.js';
+import { pointInPolygon } from '../src/logic/geometry.js';
+import { buildPlaces, entranceFor } from '../src/logic/places.js';
+import { createGrid, reachableMask, NAV_CELL_SIZE } from '../src/logic/nav.js';
+import { campusBarriers } from '../src/logic/collision.js';
+
+const load = (f) => JSON.parse(fs.readFileSync(new URL(`../src/data/${f}`, import.meta.url), 'utf8'));
+const campus = load('campus.json');
+const places = buildPlaces(campus, load('guide.json'));
+const { polygons, lines } = campusBarriers(campus);
+const grid = createGrid(campus.meta.bounds, NAV_CELL_SIZE, polygons, lines);
+const mask = reachableMask(grid, campus.meta.spawn);
+const placeOf = (id) => {
+  const p = places.find((x) => x.id === id);
+  p.entrance = entranceFor(grid, mask, p);
+  return p;
+};
+
+test('科技與工程學院（H207）補進地圖：有入口、是地點', () => {
+  const p = placeOf('H207');
+  assert.ok(p, 'H207 不是地點');
+  assert.ok(p.entrance, 'H207 沒有走得到的入口');
+});
+
+test('入口牆的法向朝外', () => {
+  for (const id of ['H206', 'H207', 'H208']) {
+    const p = placeOf(id);
+    const w = entranceWall(p.polys, p.entrance.pos);
+    const outside = [w.point[0] + w.out[0] * 1, w.point[1] + w.out[1] * 1];
+    assert.equal(p.polys.some((poly) => pointInPolygon(outside, poly)), false, id);
+  }
+});
+
+test('柱列：在建築外、避開門口，且從入口外面走得到門口', () => {
+  const p = placeOf('H207');
+  const w = entranceWall(p.polys, p.entrance.pos);
+  const posts = colonnadePosts(w);
+  assert.ok(posts.length >= 2, `只有 ${posts.length} 根柱子`);
+  for (const q of posts) {
+    assert.equal(p.polys.some((poly) => pointInPolygon(q, poly)), false, '柱子在建築裡');
+    assert.ok(Math.hypot(q[0] - w.point[0], q[1] - w.point[1]) > 2.5, '柱子擋在門口');
+  }
+  const world = campusColliders(campus, { capsules: postColliders(posts) });
+  // 從門口正前方 6 公尺走向門口
+  let pos = [p.entrance.pos[0] + w.out[0] * 6, p.entrance.pos[1] + w.out[1] * 6];
+  for (let t = 0; t < 6; t += 1 / 60) {
+    const d = Math.hypot(p.entrance.pos[0] - pos[0], p.entrance.pos[1] - pos[1]);
+    if (d < 0.3) break;
+    pos = moveCircle(world, pos, [((p.entrance.pos[0] - pos[0]) / d) * (4 / 60), ((p.entrance.pos[1] - pos[1]) / d) * (4 / 60)], 0.35);
+  }
+  assert.ok(Math.hypot(p.entrance.pos[0] - pos[0], p.entrance.pos[1] - pos[1]) < 3.5, '走不到門口（按 E 進入的範圍是 3.5 公尺）');
+});
+
+test('冷氣機：貼在外牆外側、一樓以上、同一個種子位置固定', () => {
+  const b = campus.buildings.find((x) => x.ref === 'H208');
+  const spots = acUnitSpots(b.poly, b.height, 0.3);
+  assert.ok(spots.length > 10);
+  assert.deepEqual(spots, acUnitSpots(b.poly, b.height, 0.3));
+  for (const s of spots) {
+    assert.ok(s.y > 3.6, '冷氣機掛太低會擋路');
+    assert.equal(pointInPolygon(s.p, b.poly), false, '冷氣機在牆裡面');
+  }
+});
+
+test('美術館門廊：兩側牆擋得住，中間開口走得進去', () => {
+  const p = placeOf('H206');
+  const w = entranceWall(p.polys, p.entrance.pos);
+  const portal = museumPortal(w);
+  const world = createColliders({ capsules: portal.colliders });
+  // 從開口正前方直直走向牆：不會被側牆擋住
+  let pos = [w.point[0] + w.out[0] * 5, w.point[1] + w.out[1] * 5];
+  for (let t = 0; t < 2; t += 1 / 60) pos = moveCircle(world, pos, [-w.out[0] * (3 / 60), -w.out[1] * (3 / 60)], 0.35);
+  const depth = (pos[0] - w.point[0]) * w.out[0] + (pos[1] - w.point[1]) * w.out[1];
+  assert.ok(depth < 0.5, `進不了門廊，停在牆外 ${depth.toFixed(2)} 公尺`);
+  // 從側邊撞過去會被擋
+  const sideStart = [w.point[0] + w.out[0] * 1.2 + w.along[0] * 5, w.point[1] + w.out[1] * 1.2 + w.along[1] * 5];
+  let q = sideStart;
+  for (let t = 0; t < 2; t += 1 / 60) q = moveCircle(world, q, [-w.along[0] * (3 / 60), -w.along[1] * (3 / 60)], 0.35);
+  const lateral = (q[0] - w.point[0]) * w.along[0] + (q[1] - w.point[1]) * w.along[1];
+  assert.ok(lateral > portal.opening / 2, `穿過門廊側牆，到了 ${lateral.toFixed(2)}`);
+  assert.equal(insideSolid(world, q), false);
+});

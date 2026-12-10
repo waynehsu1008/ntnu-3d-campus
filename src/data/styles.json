@@ -7,7 +7,9 @@
     "titanium",
     "dorm",
     "hall",
-    "cream"
+    "cream",
+    "techBrick",
+    "slateCorten"
   ],
   "roofs": [
     "flat",
@@ -224,24 +226,35 @@
       }
     },
     "H206": {
-      "facade": "titanium",
+      "facade": "slateCorten",
       "roof": "flat",
       "interior": {
         "type": "gallery"
-      }
+      },
+      "extras": "museumPortal"
     },
     "H208": {
-      "facade": "hall",
+      "facade": "techBrick",
       "interior": {
         "type": "classroom",
         "variant": "lab"
-      }
+      },
+      "extras": "acUnits"
     },
     "H209": {
       "facade": "ribbon",
       "interior": {
         "type": "classroom",
         "variant": "computer"
+      }
+    },
+    "H207": {
+      "facade": "techBrick",
+      "roof": "flat",
+      "extras": "colonnade",
+      "interior": {
+        "type": "classroom",
+        "variant": "lab"
       }
     }
   }
