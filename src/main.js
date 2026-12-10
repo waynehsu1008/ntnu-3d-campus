@@ -493,6 +493,15 @@ async function main() {
     '<div><i class="dot" style="background:#c04dd8"></i>目的地</div>',
     '<div><i style="background:#fff;clip-path:polygon(50% 0,100% 100%,50% 70%,0 100%)"></i>你</div>',
   ].join('');
+  // 任務面板收合（記在這台裝置；窄螢幕預設收起來，不擋畫面）
+  const questCollapsed = (() => { try { return localStorage.getItem('campus.questsCollapsed'); } catch { return null; } })();
+  const setQuestsCollapsed = (on) => {
+    $('quests').classList.toggle('is-collapsed', on);
+    $('quest-toggle').setAttribute('aria-expanded', String(!on));
+    try { localStorage.setItem('campus.questsCollapsed', on ? '1' : '0'); } catch { /* 不能存就算了 */ }
+  };
+  setQuestsCollapsed(questCollapsed === null ? innerWidth <= 720 : questCollapsed === '1');
+  $('quest-toggle').onclick = () => setQuestsCollapsed(!$('quests').classList.contains('is-collapsed'));
   $('bigmap-in').onclick = () => minimap.zoomIn();
   $('minimap').onclick = () => openBigMap(); // 點小地圖打開大地圖
   $('route-cancel').onclick = () => clearRoute();

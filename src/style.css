@@ -298,3 +298,11 @@ kbd {
 .route-hud__x { border: 0; background: rgba(255,255,255,0.25); color: #fff; width: 26px; height: 26px; border-radius: 50%; cursor: pointer; }
 #minimap { cursor: pointer; }
 @media (max-width: 720px) { .route-hud { top: 150px; font-size: 12.5px; max-width: 92vw; } }
+
+/* 任務面板可收合：收起來只剩標題與進度 */
+.quests .panel__head { justify-content: flex-start; gap: 8px; }
+.quests #quest-count { margin-left: auto; }
+.quests__toggle { border: 0; background: transparent; font-size: 16px; cursor: pointer; transition: transform .2s; }
+.quests.is-collapsed .quests__toggle { transform: rotate(-90deg); }
+.quests.is-collapsed .quest-list { display: none; }
+.quests.is-collapsed { width: 200px; }
