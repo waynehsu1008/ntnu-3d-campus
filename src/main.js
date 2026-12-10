@@ -44,7 +44,7 @@ import { addRoadDetails } from './scene/roaddetails.js';
 import { entranceWall, colonnadePosts, acUnitSpots, museumPortal, postColliders } from './logic/extras.js';
 import { addColonnade, addAcUnits, addMuseumPortal } from './scene/extras.js';
 import { createHeightField, firstBlock } from './logic/heightfield.js';
-import { createRunDetector } from './logic/input.js';
+import { createRunDetector, stickVector } from './logic/input.js';
 import { buildInterior, interiorTypeFor, interiorObstacles, interiorBounds } from './logic/interior.js';
 import { reachableMask } from './logic/nav.js';
 import { entranceFor } from './logic/places.js';
@@ -914,6 +914,39 @@ async function main() {
   // 測試與除錯用（E2E 測試透過它讀取狀態）
   window.__campus = { scene, camera, controls, state, player, grid, places, quests, isWalkable: (p) => isWalkable(grid, p), enter: (id) => enterPlace(placeById.get(id)), setHour: (h) => { hourOverride = h; applyDaytime(); }, exit: () => exitIndoor(), get indoor() { return indoor; } };
 
+  // 手機虛擬搖桿（觸控裝置才出現）：推多遠走多快的方向、推到底就跑
+  const stick = { x: 0, y: 0, mag: 0 };
+  if (matchMedia('(pointer: coarse)').matches) {
+    const pad = $('joystick');
+    const knob = pad.querySelector('i');
+    pad.hidden = false;
+    let id = null;
+    const R = 46;
+    const move = (e) => {
+      const r = pad.getBoundingClientRect();
+      const dx = e.clientX - (r.left + r.width / 2);
+      const dy = e.clientY - (r.top + r.height / 2);
+      Object.assign(stick, stickVector(dx, dy, R));
+      const k = Math.min(1, R / (Math.hypot(dx, dy) || 1));
+      knob.style.transform = `translate(${dx * k}px, ${dy * k}px)`;
+    };
+    pad.addEventListener('pointerdown', (e) => {
+      if (!$('quests').classList.contains('is-collapsed')) setQuestsCollapsed(true); // 開始走路就把任務面板收起來
+      id = e.pointerId;
+      pad.setPointerCapture(id);
+      move(e);
+    });
+    pad.addEventListener('pointermove', (e) => e.pointerId === id && move(e));
+    const end = (e) => {
+      if (e.pointerId !== id) return;
+      id = null;
+      Object.assign(stick, { x: 0, y: 0, mag: 0 });
+      knob.style.transform = '';
+    };
+    pad.addEventListener('pointerup', end);
+    pad.addEventListener('pointercancel', end);
+  }
+
   // ---------- 函式 ----------
   // 移動時鏡頭慢慢轉到角色身後，保持高度與距離
   function followBehind(dt) {
@@ -1263,8 +1296,14 @@ async function main() {
     if (k.has('s') || k.has('arrowdown')) mz -= 1;
     if (k.has('a') || k.has('arrowleft')) mx -= 1;
     if (k.has('d') || k.has('arrowright')) mx += 1;
+    // 手機虛擬搖桿
+    if (stick.mag > 0) {
+      mx += stick.x;
+      mz += stick.y;
+      state.autoWalk = false;
+    }
     lastInput = { mx, mz, autoWalk: !(mx || mz) && state.autoWalk };
-    const running = k.has('shift') || runDetector.isRunning();
+    const running = k.has('shift') || runDetector.isRunning() || stick.mag > 0.85;
     const speed = (running ? RUN_SPEED : WALK_SPEED) * (indoor ? INDOOR_SLOW : 1) * dt;
 
     let dir = null;

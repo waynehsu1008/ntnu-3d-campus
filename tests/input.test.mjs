@@ -35,3 +35,13 @@ test('非方向鍵不影響', () => {
   r.keyDown('e', 0); r.keyDown('e', 50);
   assert.equal(r.isRunning(), false);
 });
+
+test('虛擬搖桿：方向、力道、中心不動、超出半徑算推到底', async () => {
+  const { stickVector } = await import('../src/logic/input.js');
+  assert.deepEqual(stickVector(2, 1, 50), { x: 0, y: 0, mag: 0 });
+  const up = stickVector(0, -25, 50);
+  assert.equal(up.y, 1);
+  assert.equal(up.mag, 0.5);
+  assert.equal(stickVector(300, 0, 50).mag, 1);
+  assert.equal(stickVector(30, 0, 50).x, 1);
+});
