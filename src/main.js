@@ -13,7 +13,7 @@ import { MassBuilder, addBuilding } from './scene/buildings.js';
 import { historicBrickFacade, modernTileFacade, ribbonFacade, titaniumFacade, dormFacade, hallFacade, creamFacade, techBrickFacade, slateCortenFacade, slateRoofTexture, graniteBayFacade } from './scene/textures.js';
 import { buildEntrance, buildTower } from './scene/landmarks.js';
 import { windowMask } from './scene/textures.js';
-import { sunState, mixColor } from './logic/daytime.js';
+import { sunState, mixColor, TIME_MODES, nextTimeMode } from './logic/daytime.js';
 import { pickLine } from './logic/dialogue.js';
 import { tidyCrossings } from './logic/roadmarks.js';
 import { applyPassages } from './logic/passages.js';
@@ -785,6 +785,7 @@ async function main() {
     }
     if (k === 'p' && !e.repeat && indoor && hasFloors(indoor.place)) (planViewer.isOpen() ? planViewer.close() : openPlan(indoor.place));
     if (k === 'h') $('help').hidden = !$('help').hidden;
+    if (k === 't' && !e.repeat) $('btn-time').click();
     // 走廊裡換樓層：PageUp／PageDown，或 Q（下樓）／R（上樓）
     if (indoor?.mode === 'floor' && !e.repeat && ['pageup', 'r', 'pagedown', 'q'].includes(k)) {
       e.preventDefault();
@@ -1545,6 +1546,21 @@ async function main() {
   // 日夜：依真實時間；網址加 ?hour=21 可以指定時間（簡報展示用）
   const hourParam = Number(new URLSearchParams(location.search).get('hour'));
   let hourOverride = Number.isFinite(hourParam) && new URLSearchParams(location.search).has('hour') ? hourParam : null;
+  // 時間切換按鈕（現在／白天／黃昏／夜晚），記在這台裝置；網址有 ?hour= 時以網址為準
+  let timeMode = (() => { try { return localStorage.getItem('campus.timeMode') ?? 'now'; } catch { return 'now'; } })();
+  const applyTimeMode = (key) => {
+    const m = TIME_MODES.find((x) => x.key === key) ?? TIME_MODES[0];
+    timeMode = m.key;
+    $('btn-time').textContent = m.label;
+    if (m.hour !== null || !new URLSearchParams(location.search).has('hour')) hourOverride = m.hour;
+  };
+  applyTimeMode(timeMode);
+  $('btn-time').onclick = () => {
+    applyTimeMode(nextTimeMode(timeMode).key);
+    try { localStorage.setItem('campus.timeMode', timeMode); } catch { /* 不能存就算了 */ }
+    applyDaytime();
+    toast(`時間：${$('btn-time').textContent}`);
+  };
   function applyDaytime() {
     const now = new Date();
     const hours = hourOverride ?? now.getHours() + now.getMinutes() / 60;
