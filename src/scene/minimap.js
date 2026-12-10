@@ -228,6 +228,7 @@ export function createMinimap({ campus, places, mini, big, onWaypoint, onPlace =
     g.fillRect(0, 0, w, h);
     const cw = base.canvas.width;
     const ch = base.canvas.height;
+    if (!w || !h) return;
     if (!bigView) {
       // 第一次打開：放大 2.5 倍、以玩家為中心
       const fit = fitView(cw, ch, w, h);
@@ -363,7 +364,10 @@ export function createMinimap({ campus, places, mini, big, onWaypoint, onPlace =
     draw,
     setBigOpen(open) {
       bigOpen = open;
-      if (open) drawBig();
+      if (!open) return;
+      // 剛顯示出來的那一格畫布還沒有尺寸，等版面排好再畫（第一次打開才會以自己為中心）
+      if (!big.clientWidth) requestAnimationFrame(() => bigOpen && drawBig());
+      else drawBig();
     },
     isBigOpen: () => bigOpen,
     zoomIn: () => zoomCenter(1.5),
