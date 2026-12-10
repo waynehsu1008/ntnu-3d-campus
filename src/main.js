@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/OrbitControls.js';
 import { CSS2DRenderer, CSS2DObject } from 'three/addons/CSS2DRenderer.js';
 import { Sky } from 'three/addons/objects/Sky.js';
-import { createGrid, findPath, findPathTo, isWalkable, pathLength, worldToCell, NAV_CELL_SIZE } from './logic/nav.js';
+import { createGrid, findPath, findPathTo, isWalkable, pathLength, worldToCell, remainingLength, routeHint, NAV_CELL_SIZE } from './logic/nav.js';
 import { chatSpots } from './logic/agents.js';
 import { buildPlaces, placesInReach, distanceToPlace, findPathToPlace } from './logic/places.js';
 import { searchPlaces } from './logic/search.js';
@@ -489,6 +489,8 @@ async function main() {
     '<div><i style="background:#fff;clip-path:polygon(50% 0,100% 100%,50% 70%,0 100%)"></i>你</div>',
   ].join('');
   $('bigmap-in').onclick = () => minimap.zoomIn();
+  $('minimap').onclick = () => openBigMap(); // 點小地圖打開大地圖
+  $('route-cancel').onclick = () => clearRoute();
   $('bigmap-out').onclick = () => minimap.zoomOut();
   $('bigmap-me').onclick = () => minimap.centerOnPlayer();
   $('mapcard-close').onclick = () => {
@@ -865,6 +867,7 @@ async function main() {
       $('hud-time').textContent = `${String(Math.floor(hh) % 24).padStart(2, '0')}:${String(Math.floor((hh % 1) * 60)).padStart(2, '0')}`;
     }
     const nq = nextQuest(quests, state.visited);
+    if (state.route && !indoor) $('route-dist').textContent = routeHint(remainingLength(playerPos(), state.route));
     minimap.draw({
       player: indoor ? (indoor.via ?? indoor.place.entrance).pos : playerPos(),
       facing: indoor ? (indoor.via ?? indoor.place.entrance).facing : player.rotation.y,
@@ -1386,15 +1389,17 @@ async function main() {
       toast(`你已經在 ${place.name} 附近了`);
       return;
     }
-    setRoute(path, walk);
+    setRoute(path, walk, false, place.name);
     toast(`路線約 ${Math.round(pathLength(path))} 公尺`);
   }
 
-  function setRoute(path, walk, inside = false) {
+  function setRoute(path, walk, inside = false, label = '目的地') {
     clearRoute();
     state.route = path.slice(1);
     state.autoWalk = walk;
     if (inside) return; // 室內只自動走，不畫路線
+    $('route-name').textContent = `前往 ${label}`;
+    $('route-hud').hidden = false;
     routeMesh = new THREE.Mesh(
       ribbonGeometry([playerPos(), ...state.route], 0.45, 0.3), // 引導線寬 0.45 公尺
       new THREE.MeshBasicMaterial({ color: COLORS.route, transparent: true, opacity: 0.85, side: THREE.DoubleSide }),
@@ -1409,6 +1414,7 @@ async function main() {
   function clearRoute(keepMarker = false) {
     state.route = null;
     state.autoWalk = false;
+    $('route-hud').hidden = true;
     if (routeMesh) {
       scene.remove(routeMesh);
       routeMesh.geometry.dispose();

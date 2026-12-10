@@ -288,3 +288,13 @@ kbd {
 .bigmap__legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
 .bigmap__legend i.dot { border-radius: 50%; border: 2px solid #111; width: 10px; height: 10px; }
 @media (max-width: 720px) { .bigmap__legend { font-size: 11px; bottom: 60px; right: 8px; line-height: 1.6; } }
+
+/* 路線提示：上方中間 */
+.route-hud {
+  position: fixed; top: 84px; left: 50%; transform: translateX(-50%); z-index: 14; display: flex; align-items: center; gap: 10px;
+  padding: 7px 8px 7px 16px; border-radius: 999px; background: rgba(192, 77, 216, 0.92); color: #fff; font-size: 14px; box-shadow: 0 4px 14px rgba(0,0,0,.25);
+}
+.route-hud[hidden] { display: none; }
+.route-hud__x { border: 0; background: rgba(255,255,255,0.25); color: #fff; width: 26px; height: 26px; border-radius: 50%; cursor: pointer; }
+#minimap { cursor: pointer; }
+@media (max-width: 720px) { .route-hud { top: 150px; font-size: 12.5px; max-width: 92vw; } }

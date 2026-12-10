@@ -291,3 +291,18 @@ export function reachableMask(grid, startWorld) {
   }
   return mask;
 }
+
+/** 從目前位置沿路線剩下幾公尺 */
+export function remainingLength(pos, route) {
+  if (!route?.length) return 0;
+  let d = Math.hypot(route[0][0] - pos[0], route[0][1] - pos[1]);
+  for (let i = 1; i < route.length; i++) d += Math.hypot(route[i][0] - route[i - 1][0], route[i][1] - route[i - 1][1]);
+  return d;
+}
+
+/** 路線提示文字：剩幾公尺、步行約幾分鐘（一般人走路約每秒 1.3 公尺） */
+export function routeHint(meters) {
+  const m = Math.max(0, Math.round(meters / 5) * 5);
+  const min = Math.max(1, Math.round(meters / 1.3 / 60));
+  return m < 10 ? '快到了' : `剩 ${m} 公尺・步行約 ${min} 分鐘`;
+}
