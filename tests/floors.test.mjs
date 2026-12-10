@@ -106,3 +106,20 @@ test('照分佈圖畫的每一層：門牌齊全、目標門有標示、出生�
     }
   }
 });
+
+test('平面圖照片：照現場平面圖做的每一層都有照片檔，而且照片沒有帶 EXIF（拍攝地點等資訊）', async () => {
+  const { planPhoto } = await import('../src/logic/floors.js');
+  const plansData = JSON.parse(fs.readFileSync(new URL('../src/data/plans.json', import.meta.url), 'utf8'));
+  let n = 0;
+  for (const [id, b] of Object.entries(plansData.buildings)) {
+    for (const key of Object.keys(b.floors)) {
+      const url = new URL(`../${planPhoto(id, key)}`, import.meta.url);
+      assert.ok(fs.existsSync(url), `${id} ${key} 沒有照片`);
+      const buf = fs.readFileSync(url);
+      assert.equal(buf[0], 0xff, `${id} ${key} 不是 JPEG`);
+      assert.equal(buf.includes(Buffer.from('Exif\0\0')), false, `${id} ${key} 還帶著 EXIF`);
+      n++;
+    }
+  }
+  assert.equal(n, 15);
+});

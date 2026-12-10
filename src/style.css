@@ -260,7 +260,6 @@ kbd {
 .planview__tab { border: 1px solid #d5cfc4; background: #f7f4ee; border-radius: 16px; padding: 4px 12px; font-size: 13px; cursor: pointer; white-space: nowrap; }
 .planview__tab.is-active { background: #b5543c; border-color: #b5543c; color: #fff; }
 .planview__body { flex: 1; position: relative; min-height: 0; }
-.planview__canvas { width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
 .planview__list { position: absolute; inset: 0; overflow: auto; padding: 14px; display: flex; flex-wrap: wrap; align-content: flex-start; gap: 8px; font-size: 14px; color: #555; }
 .planview__chip { border: 1px solid #cfc7b8; background: #fbf8f1; border-radius: 6px; padding: 8px 10px; cursor: pointer; font-size: 14px; }
 .planview__chip.is-target { background: #fff3c4; }
@@ -274,3 +273,9 @@ kbd {
 @media (max-width: 720px) {
   .floor-bar { top: 220px; max-height: calc(100vh - 360px); }
 }
+
+/* 平面圖照片：可縮放拖曳；下方一排房間按鈕 */
+.planview__photo { position: absolute; inset: 0; overflow: hidden; background: #fbf8f1; cursor: grab; touch-action: none; }
+.planview__photo img { position: absolute; left: 0; top: 0; transform-origin: 0 0; user-select: none; -webkit-user-drag: none; max-width: none; }
+.planview__rooms { display: flex; gap: 6px; overflow-x: auto; padding: 8px 12px; border-top: 1px solid #eee; font-size: 13px; color: #555; }
+.planview__rooms .planview__chip { white-space: nowrap; padding: 6px 9px; font-size: 13px; }

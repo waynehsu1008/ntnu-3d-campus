@@ -100,3 +100,6 @@ export function withPlans(floorData, plans) {
   for (const [id, b] of Object.entries(plans.buildings)) buildings[id] = planEntry(b);
   return { ...floorData, sources: { ...floorData.sources, ...plans.sources }, buildings };
 }
+
+/** 現場拍的平面圖照片路徑（相對於網站根目錄） */
+export const planPhoto = (placeId, floorLabelText) => `assets/plans/${placeId}-${floorLabelText}.jpg`;

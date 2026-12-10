@@ -1,0 +1,17 @@
+{
+  "H207-1": { "file": "46d09ade-image.jpg", "crop": [102, 172, 360, 462] },
+  "H207-2": { "file": "4a768395-image.jpg", "crop": [112, 205, 385, 532] },
+  "H207-3": { "file": "d03c54ea-image.jpg", "crop": [110, 162, 342, 487] },
+  "H207-4": { "file": "5157a2ee-image.jpg", "crop": [125, 150, 382, 467] },
+  "H207-5": { "file": "1dd6d53e-image.jpg", "crop": [116, 193, 362, 487] },
+  "H207-TD1": { "file": "4f231c74-image.jpg", "crop": [130, 243, 274, 467] },
+  "H207-TD2": { "file": "2989c6cd-image.jpg", "crop": [166, 250, 302, 477] },
+  "H207-TD3": { "file": "e115fbda-image.jpg", "crop": [166, 243, 282, 447] },
+  "H207-TD4": { "file": "9b86ffdb-image.jpg", "crop": [152, 236, 285, 471] },
+  "H208-1": { "file": "1b435dec-image.jpg", "crop": [138, 185, 360, 496] },
+  "H208-1.5": { "file": "bb28b648-image.jpg", "crop": [128, 182, 297, 502] },
+  "H208-2": { "file": "08547380-image.jpg", "crop": [131, 188, 387, 528] },
+  "H208-3": { "file": "f0efde54-image.jpg", "crop": [148, 213, 387, 547] },
+  "H208-4": { "file": "57d80a15-image.jpg", "crop": [143, 178, 407, 528] },
+  "H208-5": { "file": "f466e4aa-image.jpg", "crop": [138, 210, 262, 430] }
+}

@@ -19,6 +19,7 @@ import { tidyCrossings } from './logic/roadmarks.js';
 import { applyPassages } from './logic/passages.js';
 import { createPlanViewer } from './scene/planview.js';
 import { clampTarget } from './logic/mapview.js';
+import { planPhoto } from './logic/floors.js';
 import { styleFor, seedOf } from './logic/styles.js';
 import { brickFacade, cityFacades, roofTexture, asphaltTexture, pavingTexture, grassTexture, trackTexture } from './scene/textures.js';
 import { scatterTrees, addTrees, addCrossings, addRoadMarkings, addLamps, addBarriers, addRooftops, addVerticalSigns, addCurbs } from './scene/streetscape.js';
@@ -480,7 +481,9 @@ async function main() {
     root: $('planview'),
     title: $('planview-title'),
     tabs: $('planview-tabs'),
-    canvas: $('planview-canvas'),
+    photoBox: $('planview-photo'),
+    img: $('planview-img'),
+    rooms: $('planview-rooms'),
     list: $('planview-list'),
     info: $('planview-info'),
     go: $('planview-go'),
@@ -489,12 +492,14 @@ async function main() {
     onGo: (place, floor, label) => goToRoom(place, floor, label),
   });
   function openPlan(place) {
-    const here = indoor?.place === place && indoor.mode === 'floor' ? { floor: indoor.floor, pos: playerPos() } : null;
+    const here = indoor?.place === place && indoor.mode === 'floor' ? { floor: indoor.floor } : null;
     planViewer.open({
       place,
       floors: floorsOf(place),
       floor: here?.floor ?? (state.targetRoom?.placeId === place.id ? state.targetRoom.floor : undefined),
-      getPlan: (f) => plans.buildings[place.id]?.floors[floorLabel(f)] ?? null,
+      // 有現場照片的樓層：assets/plans/<建築>-<樓層>.jpg（plans.json 有這一層才有照片）
+      getPhoto: (f) => (plans.buildings[place.id]?.floors[floorLabel(f)] ? planPhoto(place.id, floorLabel(f)) : null),
+      getRooms: (f) => floorDoors(floorData.buildings[place.id], f).map((d) => d.label),
       getDoors: (f) => floorDoors(floorData.buildings[place.id], f),
       here,
       target: state.targetRoom?.placeId === place.id ? state.targetRoom.label : null,
