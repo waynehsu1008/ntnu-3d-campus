@@ -25,8 +25,9 @@ import { campusBarriers, campusColliders, roomColliders, createColliders, moveCi
 import { findGate, gateFixtures } from './logic/gate.js';
 import { parseSchedule, describeRoom, knownSerials, prefixOf, floorsFromHeight } from './logic/rooms.js';
 import { buildFloorLayout, nearestDoor, doorFront } from './logic/floorplan.js';
-import { floorList, floorDoors, floorLabel, floorName, searchUnits, unitInterior, withPlans } from './logic/floors.js';
-import { buildPlanFloor, planObstacles, roomAt } from './logic/planfloor.js';
+import { floorList, floorDoors, floorLabel, floorName, floorNum, searchUnits, unitInterior, withPlans } from './logic/floors.js';
+import { doorFromSpec } from './logic/entrances.js';
+import { buildPlanFloor, planObstacles, planRects, roomAt } from './logic/planfloor.js';
 import { buildPlanScene } from './scene/planfloor.js';
 import { addCampusGate, addBrickWalls, plainBrickTexture, GUARD_HEIGHT } from './scene/gate.js';
 import { addRoadDetails } from './scene/roaddetails.js';
@@ -295,12 +296,27 @@ async function main() {
   // 室外碰撞：建築外牆、水池、圍牆、樹幹、路燈、號誌桿、停放的機車、候車亭
   // 依街景照片加的建築配件（科工學院柱列、冷氣機、美術館門廊）；柱子和門廊也會擋路
   const mask = reachableMask(grid, campus.meta.spawn);
+  // 入口：styles.json 有指定的照指定位置（可以好幾個門、各自進到哪一層），沒有的自動找最靠近建築的走得到的位置
+  for (const place of places) {
+    const specs = styleFor(place.id, styles).doors ?? [];
+    place.entrances = specs
+      .map((d) => {
+        const e = doorFromSpec(place.polys, d.near, grid, mask);
+        return e && { ...e, name: d.name, floor: floorNum(d.floor), spawnPx: d.spawn ?? null };
+      })
+      .filter(Boolean);
+    if (!place.entrances.length) {
+      const e = entranceFor(grid, mask, place);
+      if (e) place.entrances = [{ ...e, name: place.name, floor: null, spawnPx: null }];
+    }
+    place.entrance = place.entrances[0] ?? null; // 主要入口（存檔、離開建築、任務提示用）
+  }
   const extrasColliders = [];
   const acSpots = [];
   for (const place of places) {
     const st = styleFor(place.id, styles);
     if (!st.extras) continue;
-    const ent = entranceFor(grid, mask, place);
+    const ent = place.entrance;
     if (!ent) continue;
     const wall = entranceWall(place.polys, ent.pos);
     if (st.extras === 'colonnade') {
@@ -384,20 +400,20 @@ async function main() {
   const ringMat = new THREE.MeshBasicMaterial({ color: 0xffd23f, transparent: true, opacity: 0.8, side: THREE.DoubleSide, depthWrite: false });
   const beamMat = new THREE.MeshBasicMaterial({ color: 0xffd23f, transparent: true, opacity: 0.18, side: THREE.DoubleSide, depthWrite: false });
   for (const place of places) {
-    place.entrance = entranceFor(grid, mask, place);
     if (!place.entrance) continue;
-    const g = new THREE.Group();
-    const ring = new THREE.Mesh(ringGeo, ringMat);
-    ring.rotation.x = -Math.PI / 2;
-    ring.position.y = 0.25;
-    g.add(ring, new THREE.Mesh(beamGeo, beamMat));
-    g.position.set(place.entrance.pos[0], 0, place.entrance.pos[1]);
-    scene.add(g);
-    doorMarkers.push(g);
-    // 入口門廊／雨遮與招牌、行政大樓塔樓
     const lm = { brick: brickMat, trim: place.style.facade === 'historicBrick' ? historicTrim : campusTrim };
-    // 美術館的入口換成依街景做的黑色方框門廊（scene/extras.js），不加一般的雨遮
-    if (place.style.extras !== 'museumPortal') scene.add(buildEntrance(place, place.style, lm));
+    place.entrances.forEach((e, i) => {
+      const g = new THREE.Group();
+      const ring = new THREE.Mesh(ringGeo, ringMat);
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.y = 0.25;
+      g.add(ring, new THREE.Mesh(beamGeo, beamMat));
+      g.position.set(e.pos[0], 0, e.pos[1]);
+      scene.add(g);
+      doorMarkers.push(g);
+      // 入口門廊／雨遮與招牌（側門的招牌寫門的名字）；美術館的入口換成依街景做的黑色方框門廊（scene/extras.js）
+      if (place.style.extras !== 'museumPortal' || i > 0) scene.add(buildEntrance({ ...place, entrance: e, name: i === 0 ? place.name : e.name }, place.style, lm));
+    });
     if (place.style.tower) scene.add(buildTower(place, place.style, lm));
   }
 
@@ -721,8 +737,8 @@ async function main() {
     }
     const nq = nextQuest(quests, state.visited);
     minimap.draw({
-      player: indoor ? indoor.place.entrance.pos : playerPos(),
-      facing: indoor ? indoor.place.entrance.facing : player.rotation.y,
+      player: indoor ? (indoor.via ?? indoor.place.entrance).pos : playerPos(),
+      facing: indoor ? (indoor.via ?? indoor.place.entrance).facing : player.rotation.y,
       heading: lastHeading,
       route: indoor ? null : state.route,
       target: indoor ? null : state.route?.length ? state.route.at(-1) : state.selected?.center ?? null,
@@ -757,7 +773,7 @@ async function main() {
       toast(indoor.layout.type === 'plan' ? '房間可以直接走進去；左邊的樓層按鈕或 Q／R 換樓層，綠色地墊是出口' : indoor.mode === 'floor' ? '走到教室門口按 E 進教室；左邊的樓層按鈕可以換樓層' : '走到綠色出口地墊就能離開');
       return;
     }
-    if (nearDoor) return enterPlace(nearDoor);
+    if (nearDoor) return enterPlace(nearDoor.place, { via: nearDoor.entrance });
     const w = life.nearestWalker(playerPos());
     if (w) {
       const nq = nextQuest(quests, state.visited);
@@ -807,17 +823,18 @@ async function main() {
     nearDoor = null;
     let best = ENTER_DISTANCE;
     for (const p of places) {
-      if (!p.entrance) continue;
-      const d = Math.hypot(p.entrance.pos[0] - pos[0], p.entrance.pos[1] - pos[1]);
-      if (d < best) {
-        best = d;
-        nearDoor = p;
+      for (const e of p.entrances ?? []) {
+        const d = Math.hypot(e.pos[0] - pos[0], e.pos[1] - pos[1]);
+        if (d < best) {
+          best = d;
+          nearDoor = { place: p, entrance: e };
+        }
       }
     }
     if (nearDoor) {
       el.hidden = false;
       el.innerHTML = '<kbd>E</kbd> 進入 <b></b>';
-      el.querySelector('b').textContent = nearDoor.name;
+      el.querySelector('b').textContent = nearDoor.entrance.name ?? nearDoor.place.name;
     } else if (life.nearestWalker(pos)) {
       el.hidden = false;
       el.innerHTML = '<kbd>E</kbd> 聊天';
@@ -844,9 +861,9 @@ async function main() {
     const t = state.targetRoom?.placeId === place.id ? state.targetRoom.floor : null;
     return t !== null && !list.includes(t) ? [...list, t].sort((x, y) => x - y) : list;
   }
-  function floorLayoutFor(place, floor) {
+  function floorLayoutFor(place, floor, spawnPx = null) {
     const plan = plans.buildings[place.id]?.floors[floorLabel(floor)];
-    if (plan) return planLayout(place, floor, plan);
+    if (plan) return planLayout(place, floor, spawnPx ? { ...plan, spawn: spawnPx } : plan);
     const prefix = prefixOf(roomData, place.id);
     const b = buildingByRef.get(place.id);
     const xs = b.poly.map((p) => p[0]);
@@ -877,15 +894,17 @@ async function main() {
     };
   }
 
-  function enterPlace(place, { floor = null, spawn = null } = {}) {
+  /** via：從哪個門進來（決定進到哪一層、出生在哪、離開時回到哪個門） */
+  function enterPlace(place, { floor = null, spawn = null, via = null } = {}) {
     if (!place?.entrance) return;
     if (indoor && floor === null) return;
     const multi = hasFloors(place);
-    const startFloor = floor ?? (state.targetRoom?.placeId === place.id ? state.targetRoom.floor : 1);
+    const door = via ?? indoor?.via ?? place.entrance;
+    const startFloor = floor ?? (state.targetRoom?.placeId === place.id ? state.targetRoom.floor : door.floor ?? 1);
     const layout = multi
-      ? floorLayoutFor(place, startFloor)
+      ? floorLayoutFor(place, startFloor, floor === null && door.floor === startFloor ? door.spawnPx : null)
       : buildInterior(place.style.interior.type ?? interiorTypeFor(place), { ...place.style.interior, seed: seedOf(place.id) });
-    openIndoor(place, layout, { mode: multi ? 'floor' : 'room', floor: multi ? startFloor : null, spawn });
+    openIndoor(place, layout, { mode: multi ? 'floor' : 'room', floor: multi ? startFloor : null, spawn, via: door });
   }
 
   /** 走進走廊上的某間教室（示意教室，出口回到同一扇門前） */
@@ -905,7 +924,7 @@ async function main() {
     }
   }
 
-  function openIndoor(place, layout, { mode, floor = null, spawn = null, back = null }) {
+  function openIndoor(place, layout, { mode, floor = null, spawn = null, back = null, via = null }) {
     const built = layout.type === 'plan' ? buildPlanScene(layout, state.highQuality) : buildInteriorScene(layout, state.highQuality);
     const plan = layout.type === 'plan' && planObstacles(layout);
     const old = indoor;
@@ -926,6 +945,7 @@ async function main() {
         mode,
         floor,
         back,
+        via: via ?? old?.via ?? place.entrance,
         scene: built.scene,
         exitMat: built.exitMat,
         spinners: built.spinners,
@@ -978,7 +998,8 @@ async function main() {
 
   function changeFloor(f) {
     if (indoor?.mode !== 'floor' || f === indoor.floor || !indoor.layout.floors.includes(f)) return;
-    enterPlace(indoor.place, { floor: f, spawn: [3.2, indoor.layout.depth / 2 - 1.5] });
+    // 照平面圖的大樓用該層平面圖上的出生點（樓梯口）；示意走廊從電梯旁出來
+    enterPlace(indoor.place, { floor: f, spawn: plans.buildings[indoor.place.id] ? null : [3.2, indoor.layout.depth / 2 - 1.5] });
   }
   /** 上一層／下一層（跳過不存在的 0 樓） */
   function stepFloor(dir) {
@@ -990,12 +1011,16 @@ async function main() {
   function exitIndoor(instant = false) {
     if (!indoor) return;
     const place = indoor.place;
+    const leaving = indoor;
     const go = () => {
+      // 淡出期間又觸發一次離開（例如連按 E、踩到出口地墊）時，第二次什麼都不做
+      if (indoor !== leaving) return;
       scene.add(player);
       player.scale.setScalar(1);
-      const [x, z] = place.entrance.pos;
+      const door = indoor.via ?? place.entrance; // 從哪個門進來就從哪個門出去
+      const [x, z] = door.pos;
       player.position.set(x, 0, z);
-      player.rotation.y = place.entrance.facing + Math.PI; // 背對建築
+      player.rotation.y = door.facing + Math.PI; // 背對建築
       indoor.scene.traverse((o) => {
         o.geometry?.dispose?.();
       });
@@ -1372,7 +1397,7 @@ async function main() {
   }
 
   function persist() {
-    writeSave(safeStorage(), { visited: state.visited, player: indoor ? indoor.place.entrance.pos : playerPos() });
+    writeSave(safeStorage(), { visited: state.visited, player: indoor ? (indoor.via ?? indoor.place.entrance).pos : playerPos() });
   }
 }
 

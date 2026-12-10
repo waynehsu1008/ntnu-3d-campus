@@ -8,6 +8,7 @@ export function styleFor(placeId, styles) {
     entrance: s.entrance ?? d.entrance,
     parapet: s.parapet ?? 'plain',
     tower: s.tower ?? null,
+    doors: s.doors ?? null, // 指定位置的入口（多個門、各自進到哪一層）
     extras: s.extras ?? null, // 依街景加的立體配件：colonnade（落地柱列）、acUnits（冷氣機）、museumPortal（美術館門廊）
     interior: { ...d.interior, ...(s.interior ?? {}) },
   };
