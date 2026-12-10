@@ -94,6 +94,11 @@ async function main() {
   campus.crossings = tidyCrossings(campus.crossings ?? [], campus.roads);
   // 一樓挑空的穿廊：從底下走得過去，只有柱子擋（styles.json 的 passages）
   Object.assign(campus, applyPassages(campus, styles.passages));
+  const loadingText = (t) => {
+    const el = document.querySelector('.loading__text');
+    if (el) el.textContent = t;
+  };
+  loadingText('建立校園建築與道路…');
   const places = buildPlaces(campus, guide);
   const placeById = new Map(places.map((p) => [p.id, p]));
   // 科工、機械大樓的樓層與房間改用現場平面圖（plans.json）
@@ -320,6 +325,7 @@ async function main() {
   addRoadDetails(scene, campus, ([x, z]) => Math.hypot(x - campus.meta.spawn[0], z - campus.meta.spawn[1]) < 450);
   addRooftops(scene, campus.buildings, state.highQuality);
   addVerticalSigns(scene, campus.buildings, campus.roads.filter((rd) => ['primary', 'secondary', 'tertiary', 'residential'].includes(rd.kind)), campus.meta.spawn);
+  loadingText('載入路人、車輛與紅綠燈…');
   await modelReady;
   // 室外碰撞：建築外牆、水池、圍牆、樹幹、路燈、號誌桿、停放的機車、候車亭
   // 依街景照片加的建築配件（科工學院柱列、冷氣機、美術館門廊）；柱子和門廊也會擋路
@@ -490,11 +496,13 @@ async function main() {
       toast(`已設定目的地，約 ${Math.round(pathLength(path))} 公尺`);
     },
     onPlace: (place) => showMapCard(place),
+    hasPlan: (place) => hasFloors(place),
   });
   $('bigmap-close').onclick = closeBigMap;
   // 大地圖圖例：建築類別顏色、任務、目的地、自己
   $('bigmap-legend').innerHTML = [
     ...Object.entries(CATEGORY_COLORS).map(([k, c]) => `<div><i style="background:${c}"></i>${k}</div>`),
+    '<div><i style="background:#fff;border:1.5px solid #2b3550;border-radius:1px"></i>有平面圖（點建築看）</div>',
     '<div><i class="dot" style="background:#ffd23f"></i>任務地點</div>',
     '<div><i class="dot" style="background:#c04dd8"></i>目的地</div>',
     '<div><i style="background:#fff;clip-path:polygon(50% 0,100% 100%,50% 70%,0 100%)"></i>你</div>',
@@ -592,6 +600,12 @@ async function main() {
       camera.position.x += dx;
       camera.position.z += dz;
     }
+  });
+  // 用了頂點顏色材質、但幾何沒有頂點顏色的網格（塔樓、門廊等）會畫成全黑：補上白色頂點顏色
+  scene.traverse((o) => {
+    if (!o.isMesh || !o.material?.vertexColors || o.geometry.attributes.color) return;
+    const n = o.geometry.attributes.position.count;
+    o.geometry.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(n * 3).fill(1), 3));
   });
   setFollowCamera(true);
 
