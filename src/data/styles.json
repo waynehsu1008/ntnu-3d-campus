@@ -9,7 +9,8 @@
     "hall",
     "cream",
     "techBrick",
-    "slateCorten"
+    "slateCorten",
+    "graniteBay"
   ],
   "roofs": [
     "flat",
@@ -194,7 +195,9 @@
       }
     },
     "H201": {
-      "facade": "ribbon",
+      "facade": "graniteBay",
+      "extras": "acUnits",
+      "facadeNote": "依 Google 街景：米灰洗石子、壁柱分格凹窗、窗下冷氣",
       "interior": {
         "type": "classroom",
         "variant": "tiered"

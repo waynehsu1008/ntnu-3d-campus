@@ -10,7 +10,7 @@ import { searchPlaces } from './logic/search.js';
 import { isQuestComplete, questProgress, visitPlace, nextQuest } from './logic/quests.js';
 import { loadSave, writeSave, clearSave } from './logic/save.js';
 import { MassBuilder, addBuilding } from './scene/buildings.js';
-import { historicBrickFacade, modernTileFacade, ribbonFacade, titaniumFacade, dormFacade, hallFacade, creamFacade, techBrickFacade, slateCortenFacade, slateRoofTexture } from './scene/textures.js';
+import { historicBrickFacade, modernTileFacade, ribbonFacade, titaniumFacade, dormFacade, hallFacade, creamFacade, techBrickFacade, slateCortenFacade, slateRoofTexture, graniteBayFacade } from './scene/textures.js';
 import { buildEntrance, buildTower } from './scene/landmarks.js';
 import { windowMask } from './scene/textures.js';
 import { sunState, mixColor } from './logic/daytime.js';
@@ -221,7 +221,7 @@ async function main() {
   // 依參考照片的校內立面樣式
   const facadeTex = {
     historicBrick: historicBrickFacade(), modernTile: modernTileFacade(), ribbon: ribbonFacade(), titanium: titaniumFacade(),
-    dorm: dormFacade(), hall: hallFacade(), cream: creamFacade(), techBrick: techBrickFacade(), slateCorten: slateCortenFacade(),
+    dorm: dormFacade(), hall: hallFacade(), cream: creamFacade(), techBrick: techBrickFacade(), slateCorten: slateCortenFacade(), graniteBay: graniteBayFacade(),
   };
   const historicTrim = new THREE.MeshLambertMaterial({ color: 0xefe8dc, side: THREE.DoubleSide, vertexColors: true });
   const darkTrim = new THREE.MeshLambertMaterial({ color: 0x34373a, side: THREE.DoubleSide, vertexColors: true });
