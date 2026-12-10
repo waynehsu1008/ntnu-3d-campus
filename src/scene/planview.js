@@ -28,9 +28,17 @@ export function createPlanViewer(el) {
     apply();
   });
 
-  /** 一排房間按鈕（照片樓層：平面圖上的房間；其他大樓：分佈圖上的教室與單位） */
-  function renderChips(container, labels) {
+  let chipSource = null; // [container, labels]：篩選時重畫用
+  /** 一排房間按鈕（照片樓層：平面圖上的房間；其他大樓：分佈圖上的教室與單位）；有輸入篩選字就只列符合的 */
+  function renderChips(container, all) {
+    chipSource = [container, all];
+    const q = (el.filter?.value ?? '').trim().toLowerCase();
+    const labels = q ? all.filter((l) => l.toLowerCase().includes(q)) : all;
     container.innerHTML = '';
+    if (q && !labels.length) {
+      container.textContent = '這層沒有符合的房間。';
+      return;
+    }
     if (!labels.length) {
       container.textContent = '這層沒有教室或單位的資料。';
       return;
@@ -53,6 +61,7 @@ export function createPlanViewer(el) {
 
   function showFloor(floor) {
     cur.floor = floor;
+    if (el.filter) el.filter.value = '';
     picked = null;
     const photo = cur.getPhoto(floor);
     el.photoBox.hidden = !photo;
@@ -132,6 +141,7 @@ export function createPlanViewer(el) {
     el.onGo(place, picked.floor, picked.label);
   };
   el.close.onclick = () => close();
+  el.filter?.addEventListener('input', () => chipSource && renderChips(...chipSource));
   addEventListener('resize', () => cur && apply());
 
   function close() {

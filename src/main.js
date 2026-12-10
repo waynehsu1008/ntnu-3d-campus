@@ -526,6 +526,7 @@ async function main() {
     photoBox: $('planview-photo'),
     img: $('planview-img'),
     rooms: $('planview-rooms'),
+    filter: $('planview-filter'),
     list: $('planview-list'),
     info: $('planview-info'),
     go: $('planview-go'),
