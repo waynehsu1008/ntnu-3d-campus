@@ -46,7 +46,7 @@ import { buildInterior, interiorTypeFor, interiorObstacles, interiorBounds } fro
 import { reachableMask } from './logic/nav.js';
 import { entranceFor } from './logic/places.js';
 import { buildInteriorScene } from './scene/interiors.js';
-import { createMinimap } from './scene/minimap.js';
+import { createMinimap, CATEGORY_COLORS } from './scene/minimap.js';
 import { createStreetLife, setTrafficNight } from './scene/traffic.js';
 
 const $ = (id) => document.getElementById(id);
@@ -470,6 +470,13 @@ async function main() {
     onPlace: (place) => showMapCard(place),
   });
   $('bigmap-close').onclick = closeBigMap;
+  // 大地圖圖例：建築類別顏色、任務、目的地、自己
+  $('bigmap-legend').innerHTML = [
+    ...Object.entries(CATEGORY_COLORS).map(([k, c]) => `<div><i style="background:${c}"></i>${k}</div>`),
+    '<div><i class="dot" style="background:#ffd23f"></i>任務地點</div>',
+    '<div><i class="dot" style="background:#c04dd8"></i>目的地</div>',
+    '<div><i style="background:#fff;clip-path:polygon(50% 0,100% 100%,50% 70%,0 100%)"></i>你</div>',
+  ].join('');
   $('bigmap-in').onclick = () => minimap.zoomIn();
   $('bigmap-out').onclick = () => minimap.zoomOut();
   $('bigmap-me').onclick = () => minimap.centerOnPlayer();
