@@ -18,6 +18,7 @@ import { pickLine } from './logic/dialogue.js';
 import { tidyCrossings } from './logic/roadmarks.js';
 import { applyPassages } from './logic/passages.js';
 import { createPlanViewer } from './scene/planview.js';
+import { addTrackDetails } from './scene/sportsfield.js';
 import { clampTarget } from './logic/mapview.js';
 import { planPhoto } from './logic/floors.js';
 import { styleFor, seedOf } from './logic/styles.js';
@@ -196,7 +197,8 @@ async function main() {
     water: new THREE.MeshLambertMaterial({ color: 0x6fa8c8 }),
   };
   for (const ring of campus.meta.campusRings) addFlat(scene, ring, paving, 0.02);
-  for (const area of campus.areas) addFlat(scene, area.poly, areaMat[area.kind] ?? paving, area.kind === 'track' ? 0.08 : 0.05);
+  for (const area of campus.areas) addFlat(scene, area.poly, areaMat[area.kind] ?? paving, area.kind === 'track' ? 0.08 : area.kind === 'pitch' ? 0.15 : 0.05); // 球場畫在跑道上面（內場草地不被跑道蓋住）
+  addTrackDetails(scene, campus); // 操場：分道線、足球場標線、割草條紋、球門
   addRoads(scene, campus.roads);
   addRoadMarkings(scene, campus.roads);
   addCurbs(scene, campus.roads.filter((rd) => ['primary', 'secondary', 'tertiary', 'residential', 'unclassified'].includes(rd.kind)));
