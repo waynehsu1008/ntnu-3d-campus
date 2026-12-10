@@ -1,6 +1,7 @@
 // 玩家與路人角色：使用 KayKit「Prototype Pete」glTF 模型（CC0，Kay Lousberg，assets/KayKit-License.txt），
 // 含 Idle / Walk / Run 等骨架動作。模型載入失敗時，改用程式組出來的低多邊形學生，遊戲照樣能玩。
 import * as THREE from 'three';
+import { partOf, lookFor, PLAYER_LOOK } from '../logic/looks.js';
 
 const MODEL_URL = new URL('../../assets/character.glb', import.meta.url);
 const HEIGHT = 1.75; // 統一身高（公尺）
@@ -32,13 +33,81 @@ export async function preloadCharacterModel() {
  */
 export async function createCharacter() {
   await preloadCharacterModel();
-  return template ? await modelCharacter({ ring: true, shadow: true }) : proceduralStudent();
+  return template ? await modelCharacter({ ring: true, shadow: true, look: PLAYER_LOOK }) : proceduralStudent();
 }
 
 const clipByName = (name) => template.gltf.animations.find((c) => c.name === name);
 
-/** 依模板複製一個會動的角色；tint 會乘在原本的顏色上（路人換衣服顏色） */
-async function modelCharacter({ ring = false, shadow = false, tint = null } = {}) {
+/** 依部位替頂點上色（皮膚、頭髮、上衣、袖子、手、褲子、鞋子） */
+function paintMesh(mesh, look) {
+  const geo = mesh.geometry.clone();
+  const pos = geo.attributes.position;
+  const idx = geo.attributes.skinIndex;
+  const wt = geo.attributes.skinWeight;
+  const colors = new Float32Array(pos.count * 3);
+  const c = new THREE.Color();
+  for (let i = 0; i < pos.count; i++) {
+    let best = 0;
+    for (let k = 1; k < 4; k++) if (wt.getComponent(i, k) > wt.getComponent(i, best)) best = k;
+    const joint = mesh.skeleton.bones[idx.getComponent(i, best)]?.name ?? 'Body';
+    c.setHex(look[partOf(joint, pos.getY(i), pos.getZ(i))]);
+    colors.set([c.r, c.g, c.b], i * 3);
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  mesh.geometry = geo;
+  mesh.material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, metalness: 0 });
+}
+
+/** 配件：掛在骨頭上，跟著動作一起動。座標用模型空間（未縮放）寫，再換算到骨頭座標 */
+function addAccessories(mesh, look) {
+  const bones = Object.fromEntries(mesh.skeleton.bones.map((b, i) => [b.name, { bone: b, inv: mesh.skeleton.boneInverses[i] }]));
+  const anchor = (name) => {
+    const b = bones[name];
+    if (!b) return null;
+    const g = new THREE.Group();
+    b.inv.decompose(g.position, g.quaternion, g.scale);
+    b.bone.add(g);
+    return g;
+  };
+  const mat = (color) => new THREE.MeshStandardMaterial({ color, roughness: 0.7 });
+  const head = anchor('Head');
+  const body = anchor('Body');
+  if (head && look.cap !== null) {
+    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.5, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2), mat(look.cap));
+    cap.position.set(0, 1.24, -0.02);
+    cap.scale.set(1.08, 0.75, 1.08);
+    const brim = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.05, 0.36), mat(look.cap));
+    brim.position.set(0, 1.27, 0.5);
+    brim.rotation.x = 0.12;
+    head.add(cap, brim);
+  }
+  if (head && look.glasses) {
+    const frame = mat(0x1d1f24);
+    for (const x of [-0.17, 0.17]) {
+      const lens = new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.018, 6, 16), frame);
+      lens.position.set(x, 1.08, 0.6);
+      head.add(lens);
+    }
+    const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.02, 0.02), frame);
+    bridge.position.set(0, 1.1, 0.61);
+    head.add(bridge);
+  }
+  if (head && look.bun) {
+    const bun = new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 10), mat(look.hair));
+    bun.position.set(0, 1.36, -0.44);
+    head.add(bun);
+  }
+  if (body && look.bag !== null) {
+    const bag = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.46, 0.2), mat(look.bag));
+    bag.position.set(0, 0.48, -0.32);
+    const flap = new THREE.Mesh(new THREE.BoxGeometry(0.47, 0.14, 0.21), mat(0x3a2a24));
+    flap.position.set(0, 0.67, -0.32);
+    body.add(bag, flap);
+  }
+}
+
+/** 依模板複製一個會動的角色，套上外觀（配色＋配件） */
+async function modelCharacter({ ring = false, shadow = false, look = PLAYER_LOOK } = {}) {
   const { clone } = await import('three/addons/utils/SkeletonUtils.js');
   const model = clone(template.gltf.scene);
   model.scale.setScalar(template.scale);
@@ -46,9 +115,9 @@ async function modelCharacter({ ring = false, shadow = false, tint = null } = {}
   model.traverse((o) => {
     if (!o.isMesh) return;
     o.castShadow = shadow;
-    if (tint !== null) {
-      o.material = o.material.clone();
-      o.material.color.multiply(new THREE.Color(tint));
+    if (o.isSkinnedMesh) {
+      paintMesh(o, look);
+      addAccessories(o, look);
     }
   });
   const object = new THREE.Group();
@@ -117,11 +186,9 @@ const NPC_SHIRTS = [0xf4f4f2, 0x2f3540, 0xc0392b, 0x2f8f5b, 0xe8b923, 0x8e44ad, 
 const NPC_JACKETS = [0x2f5fa3, 0x1f2328, 0x9a6b43, 0x6b7078, 0xc9a98a, 0x3f7a3a, 0xb5543c, 0xf4f4f2];
 const NPC_PANTS = [0x2f3540, 0x1d1f24, 0x3c4f6e, 0x7a6a58, 0xd9d0c4];
 const NPC_HAIR = [0x2b211c, 0x1a1512, 0x4a3326, 0x6b4a2e];
-// 模型路人的色調（乘在原色上）
-const NPC_TINTS = [0xffffff, 0xffd6c8, 0xc8dcff, 0xd6ffd0, 0xfff0b0, 0xe6ccff, 0xbfbfbf, 0xffc0c0];
 export async function createNpc(seed) {
   const pick = (arr, k) => arr[Math.floor(((seed * 9301 + k * 49297) % 233280) / 233280 * arr.length) % arr.length];
-  if (template) return modelCharacter({ tint: pick(NPC_TINTS, 7) });
+  if (template) return modelCharacter({ look: lookFor(seed) });
   return proceduralStudent({
     shirt: pick(NPC_SHIRTS, 1), vest: pick(NPC_JACKETS, 2), pants: pick(NPC_PANTS, 3), hair: pick(NPC_HAIR, 4),
     bag: (seed * 7) % 3 < 1 ? null : pick([0xb5543c, 0x2f6db5, 0x1f2328, 0xe8b923], 5),
