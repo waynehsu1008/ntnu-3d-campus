@@ -13,7 +13,7 @@ import { historicBrickFacade, modernTileFacade, ribbonFacade, titaniumFacade, do
 import { buildEntrance, buildTower } from './scene/landmarks.js';
 import { styleFor, seedOf } from './logic/styles.js';
 import { brickFacade, cityFacades, roofTexture, asphaltTexture, pavingTexture, grassTexture, trackTexture } from './scene/textures.js';
-import { scatterTrees, addTrees, addCrossings, addRoadMarkings, addLamps, addSignals, addBarriers, addRooftops } from './scene/streetscape.js';
+import { scatterTrees, addTrees, addCrossings, addRoadMarkings, addLamps, addBarriers, addRooftops, addVerticalSigns, addCurbs } from './scene/streetscape.js';
 import { shopfrontTexture } from './scene/textures.js';
 import { createCharacter } from './scene/character.js';
 import { createHeightField, firstBlock } from './logic/heightfield.js';
@@ -162,6 +162,7 @@ async function main() {
   for (const area of campus.areas) addFlat(scene, area.poly, areaMat[area.kind] ?? paving, area.kind === 'track' ? 0.08 : 0.05);
   addRoads(scene, campus.roads);
   addRoadMarkings(scene, campus.roads);
+  addCurbs(scene, campus.roads.filter((rd) => ['primary', 'secondary', 'tertiary', 'residential', 'unclassified'].includes(rd.kind)));
   addCrossings(scene, campus.crossings ?? []);
 
   // 建築材質：校內紅磚，校外三種立面
@@ -212,9 +213,10 @@ async function main() {
   const treePoints = [...(campus.trees ?? []), ...scatterTrees(campus.areas, 17)];
   const trees = addTrees(scene, treePoints, state.highQuality);
   addLamps(scene, campus.lamps ?? []);
-  addSignals(scene, campus.signals ?? []);
+  // 紅綠燈改由 traffic.js 產生（會變色）
   addBarriers(scene, campus.barriers ?? []);
   addRooftops(scene, campus.buildings, state.highQuality);
+  addVerticalSigns(scene, campus.buildings, campus.roads.filter((rd) => ['primary', 'secondary', 'tertiary', 'residential'].includes(rd.kind)), campus.meta.spawn);
   // 街頭生活：車、機車、路人、公車站、YouBike（以校園為中心）
   const life = createStreetLife(scene, campus, { center: campus.meta.spawn, radius: 330, highQuality: state.highQuality });
 
@@ -526,6 +528,10 @@ async function main() {
     }
     if (indoor) checkExit();
     if (!indoor) lastHeading = controls.getAzimuthalAngle();
+    if (reachTimer === 0) {
+      const now = new Date();
+      $('hud-time').textContent = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    }
     const nq = nextQuest(quests, state.visited);
     minimap.draw({
       player: indoor ? indoor.place.entrance.pos : playerPos(),
@@ -542,7 +548,7 @@ async function main() {
   addEventListener('pagehide', persist);
 
   // 測試與除錯用（E2E 測試透過它讀取狀態）
-  window.__campus = { state, player, grid, places, quests, isWalkable: (p) => isWalkable(grid, p), enter: (id) => enterPlace(placeById.get(id)), exit: () => exitIndoor(), get indoor() { return indoor; } };
+  window.__campus = { scene, state, player, grid, places, quests, isWalkable: (p) => isWalkable(grid, p), enter: (id) => enterPlace(placeById.get(id)), exit: () => exitIndoor(), get indoor() { return indoor; } };
 
   // ---------- 函式 ----------
   // 移動時鏡頭慢慢轉到角色身後，保持高度與距離

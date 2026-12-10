@@ -243,3 +243,111 @@ export function addRooftops(scene, buildings, highQuality) {
     scene.add(mesh);
   }
 }
+
+// ---------- 台北街景細節 ----------
+
+/** 直立式招牌貼圖：直寫的店名 */
+function verticalSignTexture(text, bg, fg) {
+  const c = document.createElement('canvas');
+  c.width = 96;
+  c.height = 320;
+  const g = c.getContext('2d');
+  g.fillStyle = bg;
+  g.fillRect(0, 0, 96, 320);
+  g.strokeStyle = 'rgba(255,255,255,0.6)';
+  g.lineWidth = 4;
+  g.strokeRect(4, 4, 88, 312);
+  g.fillStyle = fg;
+  g.font = 'bold 60px "Microsoft JhengHei", sans-serif';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  [...text].forEach((ch, i, arr) => g.fillText(ch, 48, 160 + (i - (arr.length - 1) / 2) * 70));
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+const SIGNS = [
+  ['牛肉麵', '#c0392b', '#fff'], ['補習班', '#1f6fb5', '#fff'], ['咖啡', '#3b2a20', '#f3e1b5'], ['牙醫', '#ffffff', '#1f6fb5'],
+  ['書局', '#2f8f5b', '#fff'], ['眼鏡', '#e8b923', '#1f2328'], ['滷味', '#e8792b', '#fff'], ['租屋', '#8e44ad', '#fff'],
+];
+
+/**
+ * 臨街建築外牆掛直立招牌（往街道方向突出）
+ * @param roads 車道（用來判斷哪一面朝街）
+ */
+export function addVerticalSigns(scene, buildings, roads, center, radius = 300) {
+  const segs = [];
+  for (const r of roads) for (let i = 1; i < r.line.length; i++) segs.push([r.line[i - 1], r.line[i]]);
+  const perMat = SIGNS.map(() => []);
+  for (const b of buildings) {
+    if (b.campus || b.height < 9) continue;
+    const c0 = b.poly[0];
+    if (Math.hypot(c0[0] - center[0], c0[1] - center[1]) > radius) continue;
+    // 找最靠近車道的那面牆
+    let best = null;
+    for (let i = 0; i < b.poly.length; i++) {
+      const a = b.poly[i];
+      const bb = b.poly[(i + 1) % b.poly.length];
+      const len = Math.hypot(bb[0] - a[0], bb[1] - a[1]);
+      if (len < 4) continue;
+      const mid = [(a[0] + bb[0]) / 2, (a[1] + bb[1]) / 2];
+      for (const [p, q] of segs) {
+        const dx = q[0] - p[0], dz = q[1] - p[1];
+        const L2 = dx * dx + dz * dz || 1;
+        const t = Math.max(0, Math.min(1, ((mid[0] - p[0]) * dx + (mid[1] - p[1]) * dz) / L2));
+        const d = Math.hypot(mid[0] - (p[0] + t * dx), mid[1] - (p[1] + t * dz));
+        if (d < 14 && (!best || d < best.d)) best = { d, a, b: bb, mid, len, road: [p[0] + t * dx, p[1] + t * dz] };
+      }
+    }
+    if (!best) continue;
+    const ux = (best.b[0] - best.a[0]) / best.len;
+    const uz = (best.b[1] - best.a[1]) / best.len;
+    let nx = -uz, nz = ux;
+    if (nx * (best.road[0] - best.mid[0]) + nz * (best.road[1] - best.mid[1]) < 0) { nx = -nx; nz = -nz; }
+    const count = Math.min(3, Math.floor(best.len / 6));
+    for (let k = 0; k < count; k++) {
+      const along = (k - (count - 1) / 2) * 5;
+      const h = hash(best.mid[0] + k, best.mid[1]);
+      perMat[Math.floor(h * SIGNS.length) % SIGNS.length].push({
+        x: best.mid[0] + ux * along + nx * 0.6, z: best.mid[1] + uz * along + nz * 0.6,
+        y: 5.5 + h * 3, angle: Math.atan2(nx, nz),
+      });
+    }
+  }
+  const geo = new THREE.BoxGeometry(0.15, 3, 0.9);
+  const m = new THREE.Matrix4();
+  perMat.forEach((list, i) => {
+    if (!list.length) return;
+    const [text, bg, fg] = SIGNS[i];
+    const tex = verticalSignTexture(text, bg, fg);
+    const mesh = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial({ map: tex, emissive: 0x222222, emissiveMap: tex }), list.length);
+    list.forEach((s, j) => {
+      m.makeRotationY(s.angle);
+      m.setPosition(s.x, s.y, s.z);
+      mesh.setMatrixAt(j, m);
+    });
+    scene.add(mesh);
+  });
+}
+
+/** 人行道緣石：沿車道兩側的淺色細條，讓路面和人行道分得出來 */
+export function addCurbs(scene, roads) {
+  const pos = [];
+  for (const r of roads) {
+    if (r.width < 7) continue;
+    for (let i = 1; i < r.line.length; i++) {
+      const a = r.line[i - 1];
+      const b = r.line[i];
+      const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (len < 0.5) continue;
+      const d = [(b[0] - a[0]) / len, (b[1] - a[1]) / len];
+      const n = [-d[1], d[0]];
+      for (const side of [-1, 1]) {
+        const off = side * (r.width / 2);
+        quad(pos, [(a[0] + b[0]) / 2 + n[0] * off, (a[1] + b[1]) / 2 + n[1] * off], d, n, len / 2, 0.18, 0);
+      }
+    }
+  }
+  if (pos.length) scene.add(flatMesh(pos, 0xd9d6cf, 0.17));
+}

@@ -190,3 +190,13 @@ kbd {
   .prompt { bottom: calc(30vh + 110px); }
   .room-banner { left: 12px; bottom: auto; top: 150px; }
 }
+
+/* GTA 式右上角時鐘 */
+.hud-clock {
+  position: fixed; top: 14px; right: 16px; z-index: 11; text-align: right; color: #fff; pointer-events: none;
+  text-shadow: 0 2px 4px rgba(0, 0, 0, 0.6), 0 0 1px #000;
+}
+.hud-clock #hud-time { display: block; font: 800 30px/1 system-ui, sans-serif; letter-spacing: 1px; }
+.hud-clock__place { font-size: 12px; font-weight: 700; color: #ffd23f; }
+.quests { top: 72px; }
+@media (max-width: 720px) { .hud-clock { top: 110px; } }

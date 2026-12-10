@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { buildPath, createAgent, stepAgent, agentPose, blockedBy } from '../logic/agents.js';
 import { createNpc } from './character.js';
+import { buildRoadGraph, createVehicle, stepVehicle, vehiclePose, signalState, axisOf, signalNodes } from '../logic/roadnet.js';
 
 const CAR_KINDS = new Set(['primary', 'secondary', 'tertiary', 'unclassified', 'residential']);
 const WALK_KINDS = new Set(['footway', 'pedestrian', 'path', 'living_street', 'service']);
@@ -134,26 +135,75 @@ export function createStreetLife(scene, campus, { center = [0, 0], radius = 320,
     return list.at(-1);
   };
 
+  // 路網：車輛會在路口轉彎、看紅綠燈
+  const graph = buildRoadGraph(campus.roads.filter((rd) => CAR_KINDS.has(rd.kind)), campus.meta.bounds);
+  const lit = signalNodes(graph, campus.signals ?? []);
+  const nearEdges = graph.edges.map((e, i) => i).filter((i) => {
+    const e = graph.edges[i];
+    const p = graph.nodes[e.a].p;
+    return e.len > 4 && Math.hypot(p[0] - center[0], p[1] - center[1]) < radius;
+  });
+  const pickEdge = () => {
+    const total = nearEdges.reduce((s, i) => s + graph.edges[i].len, 0);
+    let x = r() * total;
+    for (const i of nearEdges) if ((x -= graph.edges[i].len) <= 0) return i;
+    return nearEdges.at(-1);
+  };
   const vehicles = [];
   const carColors = [0xf4f4f2, 0x1f2328, 0x9aa0a6, 0xc0392b, 0x2f5fa3, 0xd9d0c4, 0x3c4a55];
-  if (carRoads.length) {
+  if (nearEdges.length) {
     for (let i = 0; i < 26; i++) {
-      const { rd, path } = pickRoad(carRoads);
       const taxi = r() < 0.2;
       const obj = makeCar(taxi ? 0xf2c230 : carColors[Math.floor(r() * carColors.length)], taxi);
-      const agent = createAgent({ path, speed: 7 + r() * 4, offset: rd.width * 0.22, s: r() * path.length, dir: r() < 0.5 ? 1 : -1 });
-      vehicles.push({ obj, agent, base: agent.speed });
+      const id = pickEdge();
+      const v = createVehicle(graph, id, { forward: r() < 0.5, t: r() * graph.edges[id].len, speed: 7 + r() * 4, laneRatio: 0.22 });
+      vehicles.push({ obj, v, base: v.speed, len: 4.6 });
       scene.add(obj);
     }
     // 台北特色：機車很多，靠路邊騎
     for (let i = 0; i < 40; i++) {
-      const { rd, path } = pickRoad(carRoads);
       const obj = makeScooter([0xf4f4f2, 0x1f2328, 0xc0392b, 0x2f6db5, 0x9aa0a6, 0xe8b923][Math.floor(r() * 6)], [0xffffff, 0xe8b923, 0x2f6db5, 0x1f2328, 0xd94f8a][Math.floor(r() * 5)]);
-      const agent = createAgent({ path, speed: 6 + r() * 4, offset: rd.width * 0.42, s: r() * path.length, dir: r() < 0.5 ? 1 : -1 });
-      vehicles.push({ obj, agent, base: agent.speed });
+      const id = pickEdge();
+      const v = createVehicle(graph, id, { forward: r() < 0.5, t: r() * graph.edges[id].len, speed: 6 + r() * 4, laneRatio: 0.4 });
+      vehicles.push({ obj, v, base: v.speed, len: 1.8 });
       scene.add(obj);
     }
   }
+
+  // 會變色的紅綠燈：每個路口一組，兩面燈頭分別給南北向、東西向
+  const lampOff = { r: 0x3a1010, y: 0x3a3010, g: 0x103a18 };
+  const lampOn = { r: 0xff3b30, y: 0xffcc00, g: 0x30d158 };
+  const signalHeads = [];
+  for (const n of lit) {
+    const g = new THREE.Group();
+    const p = graph.nodes[n].p;
+    const w = Math.max(...graph.nodes[n].edges.map((id) => graph.edges[id].width)) / 2 + 1.5;
+    g.position.set(p[0] + w, 0, p[1] + w);
+    part(new THREE.CylinderGeometry(0.1, 0.13, 5.2, 8), lam(0x5a6068), 0, 2.6, 0, g);
+    const heads = {};
+    for (const [axis, rotY] of [['ns', 0], ['ew', Math.PI / 2]]) {
+      const head = new THREE.Group();
+      head.rotation.y = rotY;
+      head.position.y = 4.6;
+      part(new THREE.BoxGeometry(0.36, 1.05, 0.3), lam(0x2b2d31), 0, 0, 0, head);
+      const lamps = {};
+      for (const [c, y] of [['r', 0.32], ['y', 0], ['g', -0.32]]) {
+        for (const side of [1, -1]) {
+          const m = new THREE.Mesh(new THREE.CircleGeometry(0.12, 14), new THREE.MeshBasicMaterial({ color: lampOff[c] }));
+          m.position.set(0, y, side * 0.16);
+          if (side < 0) m.rotation.y = Math.PI;
+          head.add(m);
+          (lamps[c] ??= []).push(m);
+        }
+      }
+      heads[axis] = lamps;
+      g.add(head);
+    }
+    scene.add(g);
+    signalHeads.push({ heads, state: {} });
+  }
+  let clockT = 0;
+  const canEnter = (node, forward) => !lit.has(node) || signalState(clockT, axisOf(forward)) === 'green';
 
   // 路人
   const walkers = [];
@@ -213,15 +263,39 @@ export function createStreetLife(scene, campus, { center = [0, 0], radius = 320,
 
   return {
     update(dt, playerPos, camPos) {
-      for (const v of vehicles) {
-        const pose = agentPose(v.agent);
-        // 玩家擋在前面就停下來（禮讓行人）
-        v.agent.paused = blockedBy(pose.pos, pose.forward, playerPos, 7, 1.6);
-        stepAgent(v.agent, dt);
-        const p = agentPose(v.agent);
-        v.obj.position.set(p.pos[0], 0.12, p.pos[1]);
-        v.obj.rotation.y = p.heading;
+      clockT += dt;
+      // 更新號誌燈色（狀態改變才換顏色）
+      for (const s of signalHeads) {
+        for (const axis of ['ns', 'ew']) {
+          const st = signalState(clockT, axis);
+          if (s.state[axis] === st) continue;
+          s.state[axis] = st;
+          for (const c of ['r', 'y', 'g']) {
+            const on = (c === 'r' && st === 'red') || (c === 'y' && st === 'yellow') || (c === 'g' && st === 'green');
+            for (const m of s.heads[axis][c]) m.material.color.setHex(on ? lampOn[c] : lampOff[c]);
+          }
+        }
       }
+      const poses = vehicles.map((x) => vehiclePose(graph, x.v));
+      vehicles.forEach((x, i) => {
+        const pose = poses[i];
+        // 禮讓行人、跟車：前方有玩家或同車道的車就先停
+        let blocked = blockedBy(pose.pos, pose.forward, playerPos, 7, 1.6);
+        for (let j = 0; j < vehicles.length && !blocked; j++) {
+          if (j === i) continue;
+          const o = poses[j];
+          if (o.forward[0] * pose.forward[0] + o.forward[1] * pose.forward[1] < 0.7) continue;
+          blocked = blockedBy(pose.pos, pose.forward, o.pos, x.len / 2 + vehicles[j].len / 2 + 1.5, 1.0);
+        }
+        x.v.speed = blocked ? 0 : x.base;
+        stepVehicle(graph, x.v, dt, { canEnter, rnd: r });
+        const p = vehiclePose(graph, x.v);
+        x.obj.position.set(p.pos[0], 0.12, p.pos[1]);
+        // 轉彎時平滑轉向
+        let d = p.heading - x.obj.rotation.y;
+        d = Math.atan2(Math.sin(d), Math.cos(d));
+        x.obj.rotation.y += d * Math.min(1, dt * 8);
+      });
       for (const w of walkers) {
         stepAgent(w.agent, dt);
         const p = agentPose(w.agent);
