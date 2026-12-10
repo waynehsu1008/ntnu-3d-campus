@@ -212,3 +212,50 @@ export function planObstacles(layout) {
 export function roomAt(layout, [x, z]) {
   return layout.rects.find((r) => r.kind === 'R' && inside(r, x, z)) ?? null;
 }
+
+/** 字串 → 0～1 的固定亂數 */
+function hash01(text) {
+  let h = 2166136261;
+  for (const ch of String(text)) {
+    h ^= ch.codePointAt(0);
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0) / 2 ** 32;
+}
+
+/**
+ * 每段走廊的樣式：'white'（白牆酒紅門）或 'wood'（木紋牆板黑格柵天花板）
+ * mode 是 'white'／'wood' 時整層一樣；'mixed'（科工大樓：同一棟兩種都有）時依樓層與走廊段固定亂數決定，
+ * 每層木紋的比例不同（25%～75%），同一層至少兩種都有（只有一段走廊時除外）
+ * @returns {Map<string, 'white'|'wood'>} 走廊矩形 id → 樣式
+ */
+export function corridorStyles(layout, mode = 'white', seedKey = '') {
+  const cs = layout.rects.filter((r) => r.kind === 'C');
+  const out = new Map();
+  if (mode !== 'mixed') {
+    for (const r of cs) out.set(r.id, mode === 'wood' ? 'wood' : 'white');
+    return out;
+  }
+  const share = 0.25 + hash01(`${seedKey}|share`) * 0.5;
+  for (const r of cs) out.set(r.id, hash01(`${seedKey}|${r.id}`) < share ? 'wood' : 'white');
+  const kinds = new Set(out.values());
+  if (cs.length > 1 && kinds.size === 1) {
+    // 全部抽到同一種：最長的那段改成另一種
+    const longest = [...cs].sort((a, b) => Math.max(b.x1 - b.x0, b.z1 - b.z0) - Math.max(a.x1 - a.x0, a.z1 - a.z0))[0];
+    out.set(longest.id, out.get(longest.id) === 'wood' ? 'white' : 'wood');
+  }
+  return out;
+}
+
+/** 某一點所在（或 tol 公尺內最近）的走廊段樣式 */
+export function styleAt(layout, styles, [x, z], tol = 0.8) {
+  let best = null;
+  for (const r of layout.rects) {
+    if (r.kind !== 'C') continue;
+    const dx = Math.max(r.x0 - x, 0, x - r.x1);
+    const dz = Math.max(r.z0 - z, 0, z - r.z1);
+    const d = Math.hypot(dx, dz);
+    if (d <= tol && (!best || d < best.d)) best = { d, r };
+  }
+  return best ? styles.get(best.r.id) : null;
+}

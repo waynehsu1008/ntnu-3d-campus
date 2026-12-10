@@ -1,6 +1,7 @@
 // 照現場平面圖組出的一層樓（配置由 src/logic/planfloor.js 算）：地板、牆、門與門牌、樓梯、電梯、廁所、家具、地上的房名。
 // 牆只有 2.6 公尺高、沒有天花板，從上方斜看像剖面模型，整層一眼看得到。
 import * as THREE from 'three';
+import { corridorStyles, styleAt } from '../logic/planfloor.js';
 
 const WALL_H = 2.6;
 const mats = new Map();
@@ -202,14 +203,31 @@ export function buildPlanScene(layout, highQuality) {
   key.target.position.set(cx, 0, cz);
   scene.add(key, key.target);
 
-  const cs = CORRIDOR[layout.corridor] ?? CORRIDOR.white;
+  // 走廊每一段的樣式（科工大樓同一層兩種都有，每層不同）；材質依樣式各做一份
+  const segStyle = corridorStyles(layout, layout.corridor ?? 'white', `${layout.placeId ?? ''}|${layout.floorLabel ?? ''}`);
+  const kit = {};
+  const kitOf = (name) => {
+    if (kit[name]) return kit[name];
+    const cs = CORRIDOR[name] ?? CORRIDOR.white;
+    kit[name] = {
+      cs,
+      floor: new THREE.MeshStandardMaterial({ map: terrazzo(cs.floor, cs.chips), roughness: 0.38, metalness: 0 }),
+      // 天花板不受光（朝下的面只會吃到地面反光，會變得很暗），直接用貼圖原色
+      ceil: new THREE.MeshBasicMaterial({ map: ceilingTexture(cs.ceiling), side: THREE.BackSide, color: 0xe6e6e6 }),
+      wall: mat(cs.wall),
+      wood: cs.panel ? new THREE.MeshLambertMaterial({ map: woodPanel() }) : null,
+      frame: mat(cs.frame),
+      leaf: mat(cs.door),
+    };
+    return kit[name];
+  };
+  const kitAt = (pt) => kitOf(styleAt(layout, segStyle, pt) ?? [...segStyle.values()][0] ?? 'white');
   // 地板：走廊水磨石（微亮）、實驗室水泥灰、一般房間淺色地磚、不能走的區域深色
-  const tz = terrazzo(cs.floor, cs.chips);
-  const floorMat = { C: new THREE.MeshStandardMaterial({ map: tz, roughness: 0.38, metalness: 0 }), lab: mat(0xa9a9a4), room: mat(0xe4ded2), V: mat(0x3a4047), W: mat(0xdfe6ea), S: mat(0xb9b4ab), E: mat(0x9aa0a6) };
+  const floorMat = { C: null, lab: mat(0xa9a9a4), room: mat(0xe4ded2), V: mat(0x3a4047), W: mat(0xdfe6ea), S: mat(0xb9b4ab), E: mat(0x9aa0a6) };
   for (const r of layout.rects) {
     const w = r.x1 - r.x0;
     const d = r.z1 - r.z0;
-    const m = r.kind === 'R' ? (isLab(r.name) ? floorMat.lab : floorMat.room) : floorMat[r.kind] ?? floorMat.room;
+    const m = r.kind === 'R' ? (isLab(r.name) ? floorMat.lab : floorMat.room) : r.kind === 'C' ? kitOf(segStyle.get(r.id)).floor : floorMat[r.kind] ?? floorMat.room;
     const geo = new THREE.PlaneGeometry(w, d);
     if (r.kind === 'C') tileUV(geo, w, d, 1.8);
     const f = new THREE.Mesh(geo, m);
@@ -220,22 +238,19 @@ export function buildPlanScene(layout, highQuality) {
   }
 
   // 走廊上方的天花板：朝下的單面，從走廊裡抬頭看得到，從上方俯看是透明的
-  // 天花板不受光（朝下的面只會吃到地面反光，會變得很暗），直接用貼圖原色
-  const ceilMat = new THREE.MeshBasicMaterial({ map: ceilingTexture(cs.ceiling), side: THREE.BackSide, color: 0xe6e6e6 });
   for (const r of layout.rects.filter((x) => x.kind === 'C')) {
     const w = r.x1 - r.x0;
     const d = r.z1 - r.z0;
-    const c = new THREE.Mesh(tileUV(new THREE.PlaneGeometry(w, d), w, d, 1.2), ceilMat);
+    const c = new THREE.Mesh(tileUV(new THREE.PlaneGeometry(w, d), w, d, 1.2), kitOf(segStyle.get(r.id)).ceil);
     c.rotation.x = -Math.PI / 2;
     c.position.set((r.x0 + r.x1) / 2, WALL_H, (r.z0 + r.z1) / 2);
     scene.add(c);
   }
 
   // 牆：房間那面淺色；走廊那面黑色踢腳板（wood 樣式再貼木紋牆板）；房間與走廊之間的牆上緣開一排高窗
-  const wallMat = mat(cs.wall);
+  const wallMat = mat(CORRIDOR.white.wall);
   const base = mat(0x8a8277);
   const kick = mat(0x18181a);
-  const woodMat = cs.panel ? new THREE.MeshLambertMaterial({ map: woodPanel() }) : null;
   const glass = new THREE.MeshLambertMaterial({ color: 0x33424d, emissive: 0x1c2a33 });
   const winFrame = mat(0x3b2b22);
   const cork = mat(0xb88a55);
@@ -246,7 +261,10 @@ export function buildPlanScene(layout, highQuality) {
     const g = new THREE.Group();
     g.position.set((w.a[0] + w.b[0]) / 2, 0, (w.a[1] + w.b[1]) / 2);
     g.rotation.y = Math.atan2(w.b[1] - w.a[1], w.b[0] - w.a[0]) * -1;
-    box(len + 0.15, WALL_H, 0.15, wallMat, 0, WALL_H / 2, 0, g);
+    // 朝走廊的牆用那段走廊的樣式
+    const k = w.face ? kitAt([(w.a[0] + w.b[0]) / 2 + w.face[0] * 0.6, (w.a[1] + w.b[1]) / 2 + w.face[1] * 0.6]) : null;
+    const woodMat = k?.wood ?? null;
+    box(len + 0.15, WALL_H, 0.15, k?.wall ?? wallMat, 0, WALL_H / 2, 0, g);
     if (!w.face) {
       box(len + 0.16, 0.12, 0.17, base, 0, 0.06, 0, g);
       scene.add(g);
@@ -300,8 +318,6 @@ export function buildPlanScene(layout, highQuality) {
   }
 
   // 門：門楣、門框、往房間裡開著的門片、門牌（掛在走廊那側），目標門有黃圈與箭頭
-  const frame = mat(cs.frame);
-  const leafMat = mat(cs.door);
   const knob = mat(0xc9ccd1);
   const plateMat = mat(0xd8c98a);
   const spinners = [];
@@ -309,6 +325,9 @@ export function buildPlanScene(layout, highQuality) {
     const g = new THREE.Group();
     g.position.set(d.x, 0, d.z);
     g.rotation.y = Math.atan2(d.n[0], d.n[1]); // 群組 +z 朝走廊
+    const dk = kitAt([d.x + d.n[0] * 0.6, d.z + d.n[1] * 0.6]);
+    const frame = dk.frame;
+    const leafMat = dk.leaf;
     box(d.w + 0.3, WALL_H - 2.15, 0.17, wallMat, 0, 2.15 + (WALL_H - 2.15) / 2, 0, g);
     for (const s of [-1, 1]) box(0.06, 2.15, 0.2, frame, s * (d.w / 2 + 0.03), 1.075, 0, g);
     box(d.w + 0.12, 0.06, 0.2, frame, 0, 2.15, 0, g);
