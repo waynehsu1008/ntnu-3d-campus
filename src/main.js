@@ -14,6 +14,7 @@ import { buildEntrance, buildTower } from './scene/landmarks.js';
 import { windowMask } from './scene/textures.js';
 import { sunState, mixColor } from './logic/daytime.js';
 import { pickLine } from './logic/dialogue.js';
+import { tidyCrossings } from './logic/roadmarks.js';
 import { styleFor, seedOf } from './logic/styles.js';
 import { brickFacade, cityFacades, roofTexture, asphaltTexture, pavingTexture, grassTexture, trackTexture } from './scene/textures.js';
 import { scatterTrees, addTrees, addCrossings, addRoadMarkings, addLamps, addBarriers, addRooftops, addVerticalSigns, addCurbs } from './scene/streetscape.js';
@@ -80,6 +81,8 @@ async function main() {
       }),
     ),
   );
+  // 斑馬線：只留在汽車道上的，貼齊道路、長度等於路寬、去掉重複（停止線、車道線也用整理後的）
+  campus.crossings = tidyCrossings(campus.crossings ?? [], campus.roads);
   const places = buildPlaces(campus, guide);
   // 科工、機械大樓的樓層與房間改用現場平面圖（plans.json）
   const floorData = withPlans(floorDataRaw, plans);
@@ -338,7 +341,7 @@ async function main() {
   }
   addAcUnits(scene, acSpots);
   const gateColliders = gate ? [...gateFx.pillars.map((p) => post(p, gateFx.pillarSize / 2 + 0.15)), boxCapsule(gateFx.folded.center, Math.atan2(gate.along[0], gate.along[1]), gateFx.folded.len + 0.5, 0.5)] : [];
-  const colliders = campusColliders(campus, { trees: treePoints, lamps: [...(campus.lamps ?? []), ...extraLamps], capsules: [...life.staticColliders, ...gateColliders, ...extrasColliders] });
+  const colliders = campusColliders(campus, { trees: treePoints, lamps: [...(campus.lamps ?? []), ...extraLamps], signals: [], capsules: [...life.staticColliders, ...gateColliders, ...extrasColliders] });
 
   // 校內建築：每個地點一個網格，可點選、可變色
   const placeMeshes = [];

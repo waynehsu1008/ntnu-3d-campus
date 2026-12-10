@@ -199,7 +199,7 @@ export function campusBarriers(campus) {
  * 室外完整的靜態碰撞：地形＋樹、路燈、號誌桿，再加上場景另外擺的東西（候車亭、停放的機車）
  * @param {{trees?: [number,number][], lamps?: [number,number][], capsules?: Capsule[]}} extra
  */
-export function campusColliders(campus, { trees = campus.trees ?? [], lamps = campus.lamps ?? [], capsules = [] } = {}) {
+export function campusColliders(campus, { trees = campus.trees ?? [], lamps = campus.lamps ?? [], signals = campus.signals ?? [], capsules = [] } = {}) {
   const { polygons, lines } = campusBarriers(campus);
   return createColliders({
     polygons,
@@ -207,7 +207,7 @@ export function campusColliders(campus, { trees = campus.trees ?? [], lamps = ca
     capsules: [
       ...trees.map((p) => post(p, SIZES.tree)),
       ...lamps.map((p) => post(p, SIZES.lamp)),
-      ...(campus.signals ?? []).map((p) => post(p, SIZES.signal)),
+      ...signals.map((p) => post(p, SIZES.signal)),
       ...capsules,
     ],
   });

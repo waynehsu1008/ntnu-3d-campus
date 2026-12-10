@@ -4,7 +4,7 @@ import { buildPath, createAgent, stepAgent, agentPose, blockedBy } from '../logi
 import { boxCapsule, post } from '../logic/collision.js';
 import { createNpc } from './character.js';
 import { genderOf } from '../logic/people.js';
-import { buildRoadGraph, createVehicle, stepVehicle, vehiclePose, signalState, axisOf, signalNodes } from '../logic/roadnet.js';
+import { buildRoadGraph, createVehicle, stepVehicle, vehiclePose, signalState, axisOf, signalPlan, signalPoles } from '../logic/roadnet.js';
 
 const CAR_KINDS = new Set(['primary', 'secondary', 'tertiary', 'unclassified', 'residential']);
 const WALK_KINDS = new Set(['footway', 'pedestrian', 'path', 'living_street', 'service']);
@@ -20,6 +20,30 @@ function rand(seed) {
 }
 
 const lam = (color, extra) => new THREE.MeshLambertMaterial({ color, ...extra });
+
+/** 行人號誌的小人（白色剪影，燈色由材質顏色決定） */
+function pedestrianTexture() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d');
+  g.fillStyle = '#fff';
+  g.beginPath();
+  g.arc(32, 12, 7, 0, Math.PI * 2);
+  g.fill();
+  g.lineCap = 'round';
+  g.strokeStyle = '#fff';
+  g.lineWidth = 8;
+  g.beginPath();
+  g.moveTo(32, 22); g.lineTo(30, 40); // 身體
+  g.moveTo(30, 40); g.lineTo(22, 58); // 腳
+  g.moveTo(30, 40); g.lineTo(40, 57);
+  g.moveTo(31, 26); g.lineTo(21, 36); // 手
+  g.moveTo(31, 26); g.lineTo(42, 34);
+  g.stroke();
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
 function part(geo, material, x, y, z, parent) {
   const m = new THREE.Mesh(geo, material);
   m.position.set(x, y, z);
@@ -141,7 +165,9 @@ export function createStreetLife(scene, campus, { center = [0, 0], radius = 320,
 
   // 路網：車輛會在路口轉彎、看紅綠燈
   const graph = buildRoadGraph(campus.roads.filter((rd) => CAR_KINDS.has(rd.kind)), campus.meta.bounds);
-  const lit = signalNodes(graph, campus.signals ?? []);
+  // 紅綠燈：路口（四個角都有燈桿）＋路段中間的行人穿越道；車子在這些節點照燈號停
+  const plan = signalPlan(graph, campus.signals ?? [], campus.crossings ?? []);
+  const lit = new Set([...plan.intersections, ...plan.midblock.map((m) => m.node)]);
   const nearEdges = graph.edges.map((e, i) => i).filter((i) => {
     const e = graph.edges[i];
     const p = graph.nodes[e.a].p;
@@ -174,38 +200,83 @@ export function createStreetLife(scene, campus, { center = [0, 0], radius = 320,
     }
   }
 
-  // 會變色的紅綠燈：每個路口一組，兩面燈頭分別給南北向、東西向
+  // 會變色的紅綠燈（台灣樣式）：灰色燈桿、懸臂伸到車道上方、橫式三燈（紅黃綠由左到右），桿上掛行人小綠人
+  // 燈的變色依南北向／東西向兩組號誌（signalState）；行人燈在它橫越的那條路是紅燈時變綠
   const lampOff = { r: 0x3a1010, y: 0x3a3010, g: 0x103a18 };
   const lampOn = { r: 0xff3b30, y: 0xffcc00, g: 0x30d158 };
-  const signalHeads = [];
-  for (const n of lit) {
+  const carLamps = { ns: { r: [], y: [], g: [] }, ew: { r: [], y: [], g: [] } };
+  const pedLamps = { ns: { r: [], g: [] }, ew: { r: [], g: [] } };
+  const poleMat = lam(0x8d939a);
+  const housing = lam(0x24262a);
+  const manTex = pedestrianTexture();
+  const lampGeo = new THREE.CircleGeometry(0.13, 14);
+  const signals = new THREE.Group();
+  /** 在 parent 上加一個朝 face 方向的群組 */
+  const facing = (x, y, z, face, parent) => {
     const g = new THREE.Group();
-    const p = graph.nodes[n].p;
-    const w = Math.max(...graph.nodes[n].edges.map((id) => graph.edges[id].width)) / 2 + 1.5;
-    g.position.set(p[0] + w, 0, p[1] + w);
-    part(new THREE.CylinderGeometry(0.1, 0.13, 5.2, 8), lam(0x5a6068), 0, 2.6, 0, g);
-    const heads = {};
-    for (const [axis, rotY] of [['ns', 0], ['ew', Math.PI / 2]]) {
-      const head = new THREE.Group();
-      head.rotation.y = rotY;
-      head.position.y = 4.6;
-      part(new THREE.BoxGeometry(0.36, 1.05, 0.3), lam(0x2b2d31), 0, 0, 0, head);
-      const lamps = {};
-      for (const [c, y] of [['r', 0.32], ['y', 0], ['g', -0.32]]) {
-        for (const side of [1, -1]) {
-          const m = new THREE.Mesh(new THREE.CircleGeometry(0.12, 14), new THREE.MeshBasicMaterial({ color: lampOff[c] }));
-          m.position.set(0, y, side * 0.16);
-          if (side < 0) m.rotation.y = Math.PI;
-          head.add(m);
-          (lamps[c] ??= []).push(m);
-        }
-      }
-      heads[axis] = lamps;
-      g.add(head);
+    g.position.set(x, y, z);
+    g.rotation.y = Math.atan2(face[0], face[1]);
+    parent.add(g);
+    return g;
+  };
+  const carHead = (x, y, z, face, axis) => {
+    const h = facing(x, y, z, face, signals);
+    part(new THREE.BoxGeometry(1.05, 0.38, 0.28), housing, 0, 0, 0, h);
+    for (const [c, lx] of [['r', -0.33], ['y', 0], ['g', 0.33]]) {
+      const m = new THREE.Mesh(lampGeo, new THREE.MeshBasicMaterial({ color: lampOff[c] }));
+      m.position.set(lx, 0, 0.145);
+      h.add(m);
+      carLamps[axis][c].push(m);
+      // 遮光罩
+      part(new THREE.BoxGeometry(0.3, 0.03, 0.14), housing, lx, 0.15, 0.2, h);
     }
-    scene.add(g);
-    signalHeads.push({ heads, state: {} });
+  };
+  const pedHead = (x, y, z, face, axis) => {
+    const h = facing(x, y, z, face, signals);
+    part(new THREE.BoxGeometry(0.34, 0.66, 0.2), housing, 0, 0, 0, h);
+    for (const [c, ly] of [['r', 0.16], ['g', -0.16]]) {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(0.26, 0.26), new THREE.MeshBasicMaterial({ map: manTex, color: lampOff[c], transparent: true }));
+      m.position.set(0, ly, 0.105);
+      h.add(m);
+      pedLamps[axis][c].push(m);
+    }
+  };
+  const poleSpots = [];
+  const pole = ([x, z], h = 5.8) => poleSpots.push([x, z]) && part(new THREE.CylinderGeometry(0.11, 0.14, h, 8), poleMat, x, h / 2, z, signals);
+  const arm = ([x, z], [tx, tz], y) => {
+    const len = Math.hypot(tx - x, tz - z);
+    if (len < 0.3) return;
+    const m = part(new THREE.CylinderGeometry(0.07, 0.08, len, 6), poleMat, (x + tx) / 2, y, (z + tz) / 2, signals);
+    m.rotation.z = Math.PI / 2;
+    m.rotation.y = -Math.atan2(tz - z, tx - x);
+  };
+  const unit = (v) => {
+    const l = Math.hypot(v[0], v[1]) || 1;
+    return [v[0] / l, v[1] / l];
+  };
+  for (const c of signalPoles(graph, plan)) {
+    pole(c.p);
+    if (c.type === 'mid') {
+      arm(c.p, c.armTo, 5.6);
+      carHead(c.armTo[0], 5.3, c.armTo[1], c.face, c.axis);
+      carHead(c.p[0], 3.8, c.p[1], c.face, c.axis);
+      pedHead(c.p[0] + c.across[0] * 0.2, 2.7, c.p[1] + c.across[1] * 0.2, c.across, c.axis);
+      continue;
+    }
+    const P = graph.nodes[c.node].p;
+    arm(c.p, c.a.armTo, 5.6);
+    carHead(c.a.armTo[0], 5.3, c.a.armTo[1], c.a.u, c.a.axis);
+    const towardB = unit([P[0] - c.p[0] - c.b.u[0] * 2, P[1] - c.p[1] - c.b.u[1] * 2]);
+    carHead(c.p[0] + towardB[0] * 0.5, 4.2, c.p[1] + towardB[1] * 0.5, c.b.u, c.b.axis);
+    // 行人燈：分別面向 a 路、b 路的對面
+    for (const leg of [c.a, c.b]) {
+      const t = (c.p[0] - P[0]) * leg.u[0] + (c.p[1] - P[1]) * leg.u[1];
+      const across = unit([P[0] + leg.u[0] * t - c.p[0], P[1] + leg.u[1] * t - c.p[1]]);
+      pedHead(c.p[0] + across[0] * 0.2, 2.7, c.p[1] + across[1] * 0.2, across, leg.axis);
+    }
   }
+  scene.add(signals);
+  const signalState0 = {};
   let clockT = 0;
   const canEnter = (node, forward) => !lit.has(node) || signalState(clockT, axisOf(forward)) === 'green';
 
@@ -226,7 +297,7 @@ export function createStreetLife(scene, campus, { center = [0, 0], radius = 320,
   }
 
   // 會擋路的固定物件（停放的機車、候車亭、YouBike 站），交給 main 的碰撞
-  const staticColliders = [];
+  const staticColliders = poleSpots.map((p) => post(p, 0.16)); // 紅綠燈桿
   /** 物件本地座標 (lx, lz) → 世界座標 */
   const toWorld = (g, lx, lz) => {
     const c = Math.cos(g.rotation.y);
@@ -323,16 +394,18 @@ export function createStreetLife(scene, campus, { center = [0, 0], radius = 320,
     update(dt, playerPos, camPos) {
       clockT += dt;
       // 更新號誌燈色（狀態改變才換顏色）
-      for (const s of signalHeads) {
-        for (const axis of ['ns', 'ew']) {
-          const st = signalState(clockT, axis);
-          if (s.state[axis] === st) continue;
-          s.state[axis] = st;
-          for (const c of ['r', 'y', 'g']) {
-            const on = (c === 'r' && st === 'red') || (c === 'y' && st === 'yellow') || (c === 'g' && st === 'green');
-            for (const m of s.heads[axis][c]) m.material.color.setHex(on ? lampOn[c] : lampOff[c]);
-          }
+      for (const axis of ['ns', 'ew']) {
+        const st = signalState(clockT, axis);
+        if (signalState0[axis] === st) continue;
+        signalState0[axis] = st;
+        for (const c of ['r', 'y', 'g']) {
+          const on = (c === 'r' && st === 'red') || (c === 'y' && st === 'yellow') || (c === 'g' && st === 'green');
+          for (const m of carLamps[axis][c]) m.material.color.setHex(on ? lampOn[c] : lampOff[c]);
         }
+        // 行人燈：橫越的這條路紅燈時才是綠燈
+        const walk = st === 'red';
+        for (const m of pedLamps[axis].g) m.material.color.setHex(walk ? lampOn.g : lampOff.g);
+        for (const m of pedLamps[axis].r) m.material.color.setHex(walk ? lampOff.r : lampOn.r);
       }
       const poses = vehicles.map((x) => vehiclePose(graph, x.v));
       vehicles.forEach((x, i) => {

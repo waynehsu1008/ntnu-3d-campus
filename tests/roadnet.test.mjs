@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { buildRoadGraph, createVehicle, stepVehicle, vehiclePose, nextEdge, signalState, axisOf, signalNodes } from '../src/logic/roadnet.js';
 
 // 十字路口：東西向一條、南北向一條，在 (0,0) 交會
@@ -76,4 +77,42 @@ test('方向分類與紅綠燈對應路口', () => {
   const g = buildRoadGraph(roads);
   const set = signalNodes(g, [[3, 4], [40, 40]]);
   assert.equal(set.size, 1); // (40,40) 太遠，不算
+});
+
+test('紅綠燈：校門口過和平東路的斑馬線有號誌，燈桿都站在路面外、彼此不重疊', async () => {
+  const { signalPlan, signalPoles, buildRoadGraph: build } = await import('../src/logic/roadnet.js');
+  const { tidyCrossings } = await import('../src/logic/roadmarks.js');
+  const campus = JSON.parse(fs.readFileSync(new URL('../src/data/campus.json', import.meta.url), 'utf8'));
+  const CAR = new Set(['primary', 'secondary', 'tertiary', 'unclassified', 'residential']);
+  const g = build(campus.roads.filter((r) => CAR.has(r.kind)), campus.meta.bounds);
+  const plan = signalPlan(g, campus.signals, tidyCrossings(campus.crossings, campus.roads));
+  assert.ok(plan.intersections.size >= 5);
+  // 出生點（校門口）旁的穿越道
+  const [sx, sz] = campus.meta.spawn;
+  assert.ok(plan.midblock.some((m) => Math.hypot(m.p[0] - sx, m.p[1] - sz) < 25), '校門口的斑馬線沒有紅綠燈');
+  const poles = signalPoles(g, plan);
+  assert.ok(poles.length >= 15);
+  for (const p of poles) {
+    for (const e of g.edges) {
+      const a = g.nodes[e.a].p;
+      const b = g.nodes[e.b].p;
+      const dx = b[0] - a[0];
+      const dz = b[1] - a[1];
+      const t = Math.max(0, Math.min(1, ((p.p[0] - a[0]) * dx + (p.p[1] - a[1]) * dz) / (dx * dx + dz * dz || 1)));
+      assert.ok(Math.hypot(a[0] + dx * t - p.p[0], a[1] + dz * t - p.p[1]) > e.width / 2, `燈桿 ${p.p} 站在路面上`);
+    }
+  }
+  for (let i = 0; i < poles.length; i++) {
+    for (let j = i + 1; j < poles.length; j++) assert.ok(Math.hypot(poles[i].p[0] - poles[j].p[0], poles[i].p[1] - poles[j].p[1]) >= 4);
+  }
+});
+
+test('穿越道燈桿：靠右行駛，n 側的燈面向 -dir 的來車；行人燈面向對面', async () => {
+  const { crossingPoles } = await import('../src/logic/roadnet.js');
+  const [a, b] = crossingPoles({ p: [0, 0], dir: [1, 0], width: 14 });
+  // n = (-0, 1)：a 在 +z 側
+  assert.ok(a.p[1] > 7 && b.p[1] < -7);
+  assert.deepEqual(a.face, [-1, -0]);
+  assert.deepEqual(a.across.map((v) => v + 0), [0, -1]);
+  assert.equal(a.axis, 'ew');
 });
