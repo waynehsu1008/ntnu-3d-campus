@@ -11,6 +11,9 @@ import { loadSave, writeSave, clearSave } from './logic/save.js';
 import { MassBuilder, addBuilding } from './scene/buildings.js';
 import { historicBrickFacade, modernTileFacade, ribbonFacade, titaniumFacade, dormFacade, hallFacade, creamFacade, slateRoofTexture } from './scene/textures.js';
 import { buildEntrance, buildTower } from './scene/landmarks.js';
+import { windowMask } from './scene/textures.js';
+import { sunState, mixColor } from './logic/daytime.js';
+import { pickLine } from './logic/dialogue.js';
 import { styleFor, seedOf } from './logic/styles.js';
 import { brickFacade, cityFacades, roofTexture, asphaltTexture, pavingTexture, grassTexture, trackTexture } from './scene/textures.js';
 import { scatterTrees, addTrees, addCrossings, addRoadMarkings, addLamps, addBarriers, addRooftops, addVerticalSigns, addCurbs } from './scene/streetscape.js';
@@ -55,8 +58,8 @@ main().catch((err) => {
 });
 
 async function main() {
-  const [campus, guide, quests, styles] = await Promise.all(
-    ['campus.json', 'guide.json', 'quests.json', 'styles.json'].map((f) =>
+  const [campus, guide, quests, styles, tips] = await Promise.all(
+    ['campus.json', 'guide.json', 'quests.json', 'styles.json', 'tips.json'].map((f) =>
       fetch(new URL(`./data/${f}`, import.meta.url)).then((r) => {
         if (!r.ok) throw new Error(`無法載入 ${f}`);
         return r.json();
@@ -129,7 +132,8 @@ async function main() {
   let lastDrag = -10;
   controls.addEventListener('start', () => (lastDrag = performance.now() / 1000));
 
-  scene.add(new THREE.HemisphereLight(0xffffff, 0xb9a48f, 1.6));
+  const hemi = new THREE.HemisphereLight(0xffffff, 0xb9a48f, 1.6);
+  scene.add(hemi);
   const sun = new THREE.DirectionalLight(0xfff2df, 2.2);
   sun.position.set(-180, 260, 140);
   sky.material.uniforms.sunPosition.value.copy(sun.position).normalize();
@@ -173,14 +177,23 @@ async function main() {
   const cityTrim = new THREE.MeshLambertMaterial({ color: 0xa9a49b, side: THREE.DoubleSide, vertexColors: true });
   const brick = brickFacade();
   const slateMat = new THREE.MeshLambertMaterial({ map: slateRoofTexture(), side: THREE.DoubleSide, vertexColors: true });
-  const cityMats = cityFacades().map((map) => new THREE.MeshLambertMaterial({ map, vertexColors: true }));
+  // 夜間窗戶燈光：emissiveMap 只有窗戶，白天強度 0
+  const nightMats = [];
+  const withWindows = (mat, kind) => {
+    mat.emissive.setHex(0xffffff);
+    mat.emissiveMap = windowMask(kind);
+    mat.emissiveIntensity = 0;
+    nightMats.push(mat);
+    return mat;
+  };
+  const cityMats = cityFacades().map((map, i) => withWindows(new THREE.MeshLambertMaterial({ map, vertexColors: true }), ['cityTile', 'cityPlaster', 'cityGlass'][i]));
   // 依參考照片的校內立面樣式
   const facadeTex = {
     historicBrick: historicBrickFacade(), modernTile: modernTileFacade(), ribbon: ribbonFacade(), titanium: titaniumFacade(),
     dorm: dormFacade(), hall: hallFacade(), cream: creamFacade(),
   };
   const historicTrim = new THREE.MeshLambertMaterial({ color: 0xefe8dc, side: THREE.DoubleSide, vertexColors: true });
-  const brickMat = new THREE.MeshLambertMaterial({ map: facadeTex.historicBrick, vertexColors: true });
+  const brickMat = withWindows(new THREE.MeshLambertMaterial({ map: facadeTex.historicBrick, vertexColors: true }), 'historicBrick');
 
   // 校外建築依立面樣式分三批合併，減少繪製次數；校內沒有代號的小建築也合併
   // 每棟建築一個固定色調，避免整排看起來一模一樣
@@ -189,7 +202,9 @@ async function main() {
     const t = CITY_TINTS[Math.floor(seedOf(id) * CITY_TINTS.length) % CITY_TINTS.length];
     return t.map((v) => 1 - (1 - v) * strength);
   };
-  const shopMat = new THREE.MeshLambertMaterial({ map: shopfrontTexture(), vertexColors: true });
+  const shopTex = shopfrontTexture();
+  const shopMat = new THREE.MeshLambertMaterial({ map: shopTex, vertexColors: true, emissive: 0xffffff, emissiveMap: shopTex, emissiveIntensity: 0 });
+  nightMats.push(shopMat); // 夜裡店面招牌亮起來
   const cityBuilders = cityMats.map(() => new MassBuilder());
   const campusMisc = new MassBuilder();
   const historicMisc = new MassBuilder();
@@ -214,7 +229,28 @@ async function main() {
   // 街景
   const treePoints = [...(campus.trees ?? []), ...scatterTrees(campus.areas, 17)];
   const trees = addTrees(scene, treePoints, state.highQuality);
-  addLamps(scene, campus.lamps ?? []);
+  // 路燈：OSM 標記的路燈，加上沿主要道路每 28 公尺補一盞（兩側交錯）
+  const extraLamps = [];
+  for (const rd of campus.roads) {
+    if (!['primary', 'secondary', 'tertiary'].includes(rd.kind)) continue;
+    let carry = 0;
+    let side = 1;
+    for (let i = 1; i < rd.line.length; i++) {
+      const [x1, z1] = rd.line[i - 1];
+      const [x2, z2] = rd.line[i];
+      const len = Math.hypot(x2 - x1, z2 - z1);
+      if (len < 0.1) continue;
+      const nx = -(z2 - z1) / len, nz = (x2 - x1) / len;
+      for (let d = carry; d < len; d += 28) {
+        const off = side * (rd.width / 2 + 0.8);
+        extraLamps.push([x1 + ((x2 - x1) * d) / len + nx * off, z1 + ((z2 - z1) * d) / len + nz * off]);
+        side = -side;
+      }
+      carry = (carry - len) % 28;
+      if (carry < 0) carry += 28;
+    }
+  }
+  const lamps = addLamps(scene, [...(campus.lamps ?? []), ...extraLamps]);
   // 紅綠燈改由 traffic.js 產生（會變色）
   addBarriers(scene, campus.barriers ?? []);
   addRooftops(scene, campus.buildings, state.highQuality);
@@ -235,8 +271,9 @@ async function main() {
     // 校內建築：同一種立面也依建築換窗型與色調
     const tint = historic ? [1, 1, 1] : tintFor(place.id, 0.45);
     for (const id of place.buildingIds) addBuilding(builder, buildingById.get(id), { roof: place.style.roof, crenel: place.style.parapet === 'crenel', tint });
-    const tex = place.style.facade === 'modernTile' ? modernTileFacade(Math.floor(seedOf(place.id + 'w') * 3)) : facadeTex[place.style.facade] ?? brick;
-    const wallMat = new THREE.MeshLambertMaterial({ map: tex, vertexColors: true });
+    const variant = Math.floor(seedOf(place.id + 'w') * 3);
+    const tex = place.style.facade === 'modernTile' ? modernTileFacade(variant) : facadeTex[place.style.facade] ?? brick;
+    const wallMat = withWindows(new THREE.MeshLambertMaterial({ map: tex, vertexColors: true }), place.style.facade === 'modernTile' ? `modernTile${variant}` : place.style.facade);
     const mesh = new THREE.Mesh(builder.build(), [wallMat, roofMat, historic ? historicTrim : campusTrim, slateMat]);
     place.wallMat = wallMat;
     mesh.castShadow = mesh.receiveShadow = true;
@@ -488,7 +525,9 @@ async function main() {
     character.update(dt, dt > 0 ? moved / dt : 0);
     if (!indoor) life.update(dt, playerPos(), [camera.position.x, camera.position.z]);
     if (!indoor && reachTimer === 0) trees.hideNear(camera.position);
-    if (!perf.checked) {
+    // 前 2 秒是載入與著色器編譯，不算進效能偵測
+    perf.warm = (perf.warm ?? 0) + dt;
+    if (!perf.checked && perf.warm > 2) {
       perf.frames++;
       perf.time += dt;
       if (perf.time > 4) {
@@ -532,8 +571,10 @@ async function main() {
     if (indoor) checkExit();
     if (!indoor) lastHeading = controls.getAzimuthalAngle();
     if (reachTimer === 0) {
+      applyDaytime();
       const now = new Date();
-      $('hud-time').textContent = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+      const hh = hourOverride ?? now.getHours() + now.getMinutes() / 60;
+      $('hud-time').textContent = `${String(Math.floor(hh) % 24).padStart(2, '0')}:${String(Math.floor((hh % 1) * 60)).padStart(2, '0')}`;
     }
     const nq = nextQuest(quests, state.visited);
     minimap.draw({
@@ -551,7 +592,7 @@ async function main() {
   addEventListener('pagehide', persist);
 
   // 測試與除錯用（E2E 測試透過它讀取狀態）
-  window.__campus = { scene, state, player, grid, places, quests, isWalkable: (p) => isWalkable(grid, p), enter: (id) => enterPlace(placeById.get(id)), exit: () => exitIndoor(), get indoor() { return indoor; } };
+  window.__campus = { scene, state, player, grid, places, quests, isWalkable: (p) => isWalkable(grid, p), enter: (id) => enterPlace(placeById.get(id)), setHour: (h) => { hourOverride = h; applyDaytime(); }, exit: () => exitIndoor(), get indoor() { return indoor; } };
 
   // ---------- 函式 ----------
   // 移動時鏡頭慢慢轉到角色身後，保持高度與距離
@@ -575,7 +616,25 @@ async function main() {
       else toast('走到綠色出口地墊就能離開');
       return;
     }
-    if (nearDoor) enterPlace(nearDoor);
+    if (nearDoor) return enterPlace(nearDoor);
+    const w = life.nearestWalker(playerPos());
+    if (w) {
+      const nq = nextQuest(quests, state.visited);
+      const line = pickLine(tips, { npcSeed: w.seed, talkCount: w.talkCount++, quest: nq });
+      life.talk(w, 6);
+      showSubtitle(line.speaker, line.text);
+    }
+  }
+
+  let subtitleTimer = null;
+  function showSubtitle(speaker, text) {
+    const el = $('subtitle');
+    el.innerHTML = '<b></b>：<span></span>';
+    el.querySelector('b').textContent = speaker;
+    el.querySelector('span').textContent = text;
+    el.hidden = false;
+    clearTimeout(subtitleTimer);
+    subtitleTimer = setTimeout(() => (el.hidden = true), 6000);
   }
 
   function updatePrompt() {
@@ -597,10 +656,15 @@ async function main() {
         nearDoor = p;
       }
     }
-    el.hidden = !nearDoor;
     if (nearDoor) {
+      el.hidden = false;
       el.innerHTML = '<kbd>E</kbd> 進入 <b></b>';
       el.querySelector('b').textContent = nearDoor.name;
+    } else if (life.nearestWalker(pos)) {
+      el.hidden = false;
+      el.innerHTML = '<kbd>E</kbd> 聊天';
+    } else {
+      el.hidden = true;
     }
   }
 
@@ -803,7 +867,7 @@ async function main() {
     $('info-summary').textContent = place.summary;
     $('info-verified').hidden = place.verified;
     updateDistance();
-    for (const p of places) p.wallMat.emissive.setHex(p === place ? 0x4a1a0c : 0x000000);
+    for (const p of places) tintPlace(p);
     refreshLabels();
     if (focus) {
       const target = new THREE.Vector3(place.center[0], 0, place.center[1]);
@@ -815,7 +879,7 @@ async function main() {
   function closeInfo() {
     state.selected = null;
     $('info').hidden = true;
-    for (const p of places) p.wallMat.emissive.setHex(0x000000);
+    for (const p of places) tintPlace(p);
     refreshLabels();
   }
 
@@ -899,7 +963,34 @@ async function main() {
 
   // 去過的建築外牆帶一點綠色
   function tintPlace(place) {
-    place.wallMat.color.setHex(state.visited.has(place.id) ? 0xcfe9cf : 0xffffff);
+    const selected = state.selected?.id === place.id;
+    place.wallMat.color.setHex(selected ? 0xffb890 : state.visited.has(place.id) ? 0xcfe9cf : 0xffffff);
+  }
+
+  // 日夜：依真實時間；網址加 ?hour=21 可以指定時間（簡報展示用）
+  const hourParam = Number(new URLSearchParams(location.search).get('hour'));
+  let hourOverride = Number.isFinite(hourParam) && new URLSearchParams(location.search).has('hour') ? hourParam : null;
+  function applyDaytime() {
+    const now = new Date();
+    const hours = hourOverride ?? now.getHours() + now.getMinutes() / 60;
+    const s = sunState(hours);
+    const night = 1 - s.day;
+    const el = (Math.max(s.elevation, -10) * Math.PI) / 180;
+    const az = (s.azimuth * Math.PI) / 180;
+    // 東方 = +x、南方 = +z；太陽從東邊升起、經過南方天空、在西邊落下
+    sun.position.set(Math.cos(az) * Math.cos(el) * 300, Math.max(20, Math.sin(el) * 300), Math.sin(az) * Math.cos(el) * 120 + 80);
+    sky.material.uniforms.sunPosition.value.set(Math.cos(az) * Math.cos(el), Math.sin(el), Math.sin(az) * Math.cos(el) * 0.4);
+    sun.intensity = 0.25 + s.day * 1.95;
+    sun.color.setHex(mixColor(0x8fa8ff, s.phase === 'dusk' || s.phase === 'dawn' ? 0xffb070 : 0xfff2df, s.day));
+    hemi.intensity = 0.6 + s.day * 1.0;
+    hemi.color.setHex(mixColor(0x4a5a80, 0xffffff, s.day));
+    const fog = mixColor(0x0e1626, 0xc8d6e2, s.day);
+    scene.fog.color.setHex(fog);
+    scene.background.setHex(fog);
+    renderer.toneMappingExposure = 0.85 + s.day * 0.2;
+    for (const m of nightMats) m.emissiveIntensity = night * (m === shopMat ? 0.75 : 0.5);
+    lamps.setNight(s.lightsOn ? night : 0);
+    return s;
   }
 
   function refreshLabels() {

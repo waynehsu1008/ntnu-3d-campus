@@ -144,7 +144,7 @@ export function addRoadMarkings(scene, roads) {
 }
 
 export function addLamps(scene, points) {
-  if (!points.length) return;
+  if (!points.length) return { setNight() {} };
   const pole = new THREE.CylinderGeometry(0.08, 0.12, 6.5, 6);
   pole.translate(0, 3.25, 0);
   const arm = new THREE.BoxGeometry(1.4, 0.1, 0.1);
@@ -152,9 +152,27 @@ export function addLamps(scene, points) {
   const head = new THREE.BoxGeometry(0.6, 0.18, 0.3);
   head.translate(1.2, 6.3, 0);
   const metal = new THREE.MeshLambertMaterial({ color: 0x4a5058 });
-  const light = new THREE.MeshLambertMaterial({ color: 0xfff6d8, emissive: 0x665c3a });
+  const light = new THREE.MeshLambertMaterial({ color: 0xfff6d8, emissive: 0xffe2a0, emissiveIntensity: 0.2 });
   addInstanced(scene, [pole, arm], metal, points);
   addInstanced(scene, [head], light, points);
+  // 夜間路燈照在地上的光圈（假光：半透明疊加，比真的燈光省效能）
+  const pool = new THREE.CircleGeometry(5, 24);
+  pool.rotateX(-Math.PI / 2);
+  const poolMat = new THREE.MeshBasicMaterial({ color: 0xffd08a, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
+  const pools = new THREE.InstancedMesh(pool, poolMat, points.length);
+  const m = new THREE.Matrix4();
+  points.forEach(([x, z], i) => {
+    m.makeTranslation(x + 1.2, 0.25, z);
+    pools.setMatrixAt(i, m);
+  });
+  scene.add(pools);
+  return {
+    setNight(f) {
+      light.emissiveIntensity = 0.2 + f * 2.5;
+      poolMat.opacity = f * 0.35;
+      pools.visible = f > 0.02;
+    },
+  };
 }
 
 export function addSignals(scene, points) {

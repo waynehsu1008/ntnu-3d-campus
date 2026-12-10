@@ -70,10 +70,28 @@ async function modelCharacter({ ring = false, shadow = false, tint = null } = {}
     current = next;
   };
   play('idle');
+  let gestureUntil = 0;
+  let clock = 0;
   return {
     object,
     kind: 'gltf',
+    /** 播一次動作（例如揮手），播完回到平常動作 */
+    gesture(name) {
+      const a = actions[name];
+      if (!a) return;
+      a.setLoop(THREE.LoopOnce, 1);
+      a.clampWhenFinished = true;
+      current?.fadeOut(0.15);
+      a.reset().fadeIn(0.15).play();
+      current = a;
+      gestureUntil = clock + a.getClip().duration;
+    },
     update(dt, speed) {
+      clock += dt;
+      if (clock < gestureUntil) {
+        mixer.update(dt);
+        return;
+      }
       const mode = speed > 9 ? 'run' : speed > 0.1 ? 'walk' : 'idle';
       play(mode);
       // 動作快慢跟著移動速度，腳步比較不會滑
@@ -210,6 +228,7 @@ function proceduralStudent(palette = {}) {
   return {
     object: root,
     kind: 'procedural',
+    gesture() {},
     update(dt, speed) {
       t += dt;
       const moving = speed > 0.1 ? 1 : 0;

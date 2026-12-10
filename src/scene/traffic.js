@@ -211,7 +211,7 @@ export function createStreetLife(scene, campus, { center = [0, 0], radius = 320,
     for (let i = 0; i < 34; i++) {
       const { rd, path } = pickRoad(walkRoads);
       const agent = createAgent({ path, speed: 1.1 + r() * 0.6, offset: (r() - 0.5) * Math.min(rd.width, 3), s: r() * path.length, dir: r() < 0.5 ? 1 : -1 });
-      const w = { npc: null, agent };
+      const w = { npc: null, agent, seed: i * 17 + 3, talkCount: 0, talkUntil: 0 };
       walkers.push(w);
       // 模型是非同步複製的，好了再放進場景
       createNpc(i * 17 + 3).then((npc) => {
@@ -266,6 +266,26 @@ export function createStreetLife(scene, campus, { center = [0, 0], radius = 320,
   if (!highQuality) scene.traverse((o) => o.isMesh && o.parent && vehicles.some((v) => v.obj === o.parent) && (o.castShadow = false));
 
   return {
+    /** 離玩家最近、距離 maxDist 內的路人 */
+    nearestWalker(pos, maxDist = 2.6) {
+      let best = null;
+      let bd = maxDist;
+      for (const w of walkers) {
+        if (!w.npc) continue;
+        const p = agentPose(w.agent).pos;
+        const d = Math.hypot(p[0] - pos[0], p[1] - pos[1]);
+        if (d < bd) {
+          bd = d;
+          best = w;
+        }
+      }
+      return best;
+    },
+    /** 開始聊天：停下、轉身、揮手 */
+    talk(w, seconds = 5) {
+      w.talkUntil = clockT + seconds;
+      w.npc.gesture('wave');
+    },
     update(dt, playerPos, camPos) {
       clockT += dt;
       // 更新號誌燈色（狀態改變才換顏色）
@@ -303,13 +323,16 @@ export function createStreetLife(scene, campus, { center = [0, 0], radius = 320,
       for (const w of walkers) {
         stepAgent(w.agent, dt);
         if (!w.npc) continue;
+        // 聊天中：停下來面向玩家
+        const talking = w.talkUntil > clockT;
+        w.agent.paused = talking;
         const p = agentPose(w.agent);
         w.npc.object.position.set(p.pos[0], 0.14, p.pos[1]);
-        w.npc.object.rotation.y = p.heading;
+        w.npc.object.rotation.y = talking ? Math.atan2(playerPos[0] - p.pos[0], playerPos[1] - p.pos[1]) : p.heading;
         // 只有鏡頭附近的路人才算手腳動作，省效能
         const near = Math.hypot(p.pos[0] - camPos[0], p.pos[1] - camPos[1]) < 90;
         w.npc.object.visible = Math.hypot(p.pos[0] - camPos[0], p.pos[1] - camPos[1]) < 260;
-        if (near) w.npc.update(dt, w.agent.speed);
+        if (near) w.npc.update(dt, talking ? 0 : w.agent.speed);
       }
     },
   };

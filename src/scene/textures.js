@@ -385,3 +385,46 @@ export function slateRoofTexture() {
     }
   }, [3, 3]);
 }
+
+// ---------- 夜間窗戶燈光 ----------
+// 每種立面在貼圖上的窗戶位置（像素，對應各自貼圖的大小）
+export const WINDOW_RECTS = {
+  brick: [256, [58, 62, 140, 120]],
+  historicBrick: [256, [78, 30, 100, 152]],
+  modernTile0: [128, [16, 22, 96, 76]],
+  modernTile1: [128, [34, 14, 60, 92]],
+  modernTile2: [128, [8, 30, 112, 60]],
+  cityTile: [128, [24, 30, 80, 60]],
+  cityPlaster: [128, [30, 28, 68, 64]],
+  cityGlass: [128, [0, 0, 128, 118]],
+  ribbon: [128, [0, 34, 128, 58]],
+  titanium: [128, [88, 40, 10, 60]],
+  dorm: [128, [22, 24, 84, 62]],
+  hall: [128, [12, 12, 104, 30]],
+  cream: [128, [28, 24, 72, 70]],
+};
+const maskCache = new Map();
+/**
+ * 夜間發光貼圖：一張涵蓋 4×4 個開間，隨機有些窗戶亮（暖黃、日光白），其餘全黑。
+ * 用在材質的 emissiveMap，白天強度設 0 就看不到。
+ */
+export function windowMask(kind) {
+  if (maskCache.has(kind)) return maskCache.get(kind);
+  const [size, [x, y, w, h]] = WINDOW_RECTS[kind] ?? WINDOW_RECTS.cityTile;
+  const N = 4;
+  const r = rng(kind.length * 131 + size);
+  const tex = canvasTexture(size * N, (g) => {
+    g.fillStyle = '#000';
+    g.fillRect(0, 0, size * N, size * N);
+    for (let i = 0; i < N; i++) {
+      for (let j = 0; j < N; j++) {
+        const v = r();
+        if (v < 0.45) continue;
+        g.fillStyle = v < 0.8 ? '#ffd9a0' : v < 0.93 ? '#f2f6ff' : '#9fd0ff';
+        g.fillRect(i * size + x, j * size + y, w, h);
+      }
+    }
+  }, [BAY_WIDTH * N, FLOOR_HEIGHT * N]);
+  maskCache.set(kind, tex);
+  return tex;
+}
