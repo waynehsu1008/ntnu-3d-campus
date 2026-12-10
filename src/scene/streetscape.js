@@ -1,6 +1,7 @@
 // 街景：樹、斑馬線、標線、路燈、紅綠燈、圍牆。大量重複的物件用 InstancedMesh。
 import * as THREE from 'three';
 import { pointInPolygon, bbox, distance } from '../logic/geometry.js';
+import { offsetLine } from '../logic/roadlines.js';
 
 function hash(x, z) {
   const s = Math.sin(x * 12.9898 + z * 78.233) * 43758.5453;
@@ -371,4 +372,31 @@ export function addCurbs(scene, roads) {
     }
   }
   if (pos.length) scene.add(flatMesh(pos, 0xd9d6cf, 0.17));
+}
+
+/**
+ * 連續的道路標線（由 src/logic/roadlines.js 算好）：每條線是一條帶子，轉角斜接，不會斷開或重疊
+ * @param {{color:string, width:number, line:[number,number][]}[]} lines
+ */
+export function addRoadLines(scene, lines, y = 0.2) {
+  const COLORS = { white: 0xf2f2ee, yellow: 0xf2c230, red: 0xc0392b, curb: 0xd9d6cf };
+  const byColor = new Map();
+  for (const l of lines) {
+    const L = offsetLine(l.line, l.width / 2);
+    const R = offsetLine(l.line, -l.width / 2);
+    const pos = byColor.get(l.color) ?? [];
+    for (let i = 1; i < l.line.length; i++) {
+      pos.push(L[i - 1][0], y, L[i - 1][1], R[i][0], y, R[i][1], L[i][0], y, L[i][1]);
+      pos.push(L[i - 1][0], y, L[i - 1][1], R[i - 1][0], y, R[i - 1][1], R[i][0], y, R[i][1]);
+    }
+    byColor.set(l.color, pos);
+  }
+  for (const [color, pos] of byColor) {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.computeVertexNormals();
+    const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ color: COLORS[color] ?? 0xffffff, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 }));
+    m.receiveShadow = true;
+    scene.add(m);
+  }
 }

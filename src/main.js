@@ -17,6 +17,7 @@ import { sunState, mixColor, TIME_MODES, nextTimeMode } from './logic/daytime.js
 import { pickLine } from './logic/dialogue.js';
 import { tidyCrossings } from './logic/roadmarks.js';
 import { applyPassages } from './logic/passages.js';
+import { roadLines } from './logic/roadlines.js';
 import { createPlanViewer } from './scene/planview.js';
 import { addTrackDetails } from './scene/sportsfield.js';
 import { campusProps, bikeRackSpots } from './logic/props.js';
@@ -26,7 +27,7 @@ import { clampTarget } from './logic/mapview.js';
 import { planPhoto } from './logic/floors.js';
 import { styleFor, seedOf } from './logic/styles.js';
 import { brickFacade, cityFacades, roofTexture, asphaltTexture, pavingTexture, grassTexture, trackTexture } from './scene/textures.js';
-import { scatterTrees, addTrees, addCrossings, addRoadMarkings, addLamps, addBarriers, addRooftops, addVerticalSigns, addCurbs } from './scene/streetscape.js';
+import { scatterTrees, addTrees, addCrossings, addRoadLines, addLamps, addBarriers, addRooftops, addVerticalSigns } from './scene/streetscape.js';
 import { shopfrontTexture } from './scene/textures.js';
 import { createCharacter, preloadCharacterModel } from './scene/character.js';
 import { PLAYER_SPEED } from './logic/gait.js';
@@ -208,8 +209,10 @@ async function main() {
   for (const area of campus.areas) addFlat(scene, area.poly, areaMat[area.kind] ?? paving, area.kind === 'track' ? 0.08 : area.kind === 'pitch' ? 0.15 : 0.05); // 球場畫在跑道上面（內場草地不被跑道蓋住）
   addTrackDetails(scene, campus); // 操場：分道線、足球場標線、割草條紋、球門
   addRoads(scene, campus.roads);
-  addRoadMarkings(scene, campus.roads);
-  addCurbs(scene, campus.roads.filter((rd) => ['primary', 'secondary', 'tertiary', 'residential', 'unclassified'].includes(rd.kind)));
+  // 道路標線：同一條路接成連續的線，路口與斑馬線前停止（src/logic/roadlines.js）
+  const lines = roadLines(campus.roads, campus.crossings, campus.signals ?? []);
+  addRoadLines(scene, lines.filter((l) => l.color === 'curb'), 0.17); // 路緣石在標線下面
+  addRoadLines(scene, lines.filter((l) => l.color !== 'curb'), 0.19);
   addCrossings(scene, campus.crossings ?? []);
 
   // 建築材質：校內紅磚，校外三種立面
