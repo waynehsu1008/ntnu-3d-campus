@@ -1,113 +1,73 @@
-// 玩家與路人角色：使用 KayKit「Prototype Pete」glTF 模型（CC0，Kay Lousberg，assets/KayKit-License.txt），
-// 含 Idle / Walk / Run 等骨架動作。模型載入失敗時，改用程式組出來的低多邊形學生，遊戲照樣能玩。
+// 玩家與路人角色：Quaternius「Ultimate Modular Men / Women」正常比例人物（CC0，assets/people/LICENSE.txt），
+// 含 Idle / Walk / Run / Wave 骨架動作。模型載入失敗時，改用程式組出來的低多邊形學生，遊戲照樣能玩。
 import * as THREE from 'three';
-import { partOf, lookFor, PLAYER_LOOK } from '../logic/looks.js';
+import { materialRole, personFor, PLAYER_PERSON } from '../logic/people.js';
 
-const MODEL_URL = new URL('../../assets/character.glb', import.meta.url);
-const HEIGHT = 1.75; // 統一身高（公尺）
+const HEIGHT = 1.72; // 統一身高（公尺）
+const modelUrl = (id) => new URL(`../../assets/people/${id}.glb`, import.meta.url).href;
 
-let template = null; // 載入一次，之後複製給每個角色
-let loading = null;
+const templates = new Map(); // id → Promise<{gltf, scale, lift} | null>
 
-/** 先載入模型（main 在建立路人之前呼叫）；失敗回傳 false */
+/** 載入一個人物模型（同一個只載一次）；失敗回傳 null */
+function loadModel(id) {
+  if (!templates.has(id)) {
+    templates.set(id, (async () => {
+      try {
+        const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
+        const gltf = await new GLTFLoader().loadAsync(modelUrl(id));
+        // 原始材質帶一點金屬光澤，在街景裡像塑膠；改成霧面布料
+        gltf.scene.traverse((o) => {
+          for (const m of o.isMesh ? [o.material].flat() : []) {
+            m.metalness = 0;
+            m.roughness = Math.max(m.roughness ?? 1, 0.75);
+          }
+        });
+        const box = new THREE.Box3().setFromObject(gltf.scene);
+        const s = HEIGHT / (box.max.y - box.min.y || 1);
+        return { gltf, scale: s, lift: -box.min.y * s };
+      } catch (err) {
+        console.warn(`人物模型 ${id} 載入失敗，改用內建角色`, err);
+        return null;
+      }
+    })());
+  }
+  return templates.get(id);
+}
+
+/** 先載入玩家模型（main 在建立路人之前呼叫）；失敗回傳 false */
 export async function preloadCharacterModel() {
-  loading ??= (async () => {
-    try {
-      const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
-      const gltf = await new GLTFLoader().loadAsync(MODEL_URL.href);
-      const box = new THREE.Box3().setFromObject(gltf.scene);
-      const s = HEIGHT / (box.max.y - box.min.y || 1);
-      template = { gltf, scale: s, lift: -box.min.y * s };
-      return true;
-    } catch (err) {
-      console.warn('人物模型載入失敗，改用內建角色', err);
-      return false;
-    }
-  })();
-  return loading;
+  return (await loadModel(PLAYER_PERSON.model)) !== null;
 }
 
 /**
- * @returns {Promise<{object: THREE.Object3D, update(dt:number, speed:number):void, kind:string}>}
+ * @returns {Promise<{object: THREE.Object3D, update(dt:number, speed:number):void, gesture(name:string):void, kind:string}>}
  * speed：0 靜止、約 6 走路、約 14 跑步（公尺/秒）
  */
 export async function createCharacter() {
-  await preloadCharacterModel();
-  return template ? await modelCharacter({ ring: true, shadow: true, look: PLAYER_LOOK }) : proceduralStudent();
+  const t = await loadModel(PLAYER_PERSON.model);
+  return t ? await modelCharacter(t, PLAYER_PERSON, { ring: true, shadow: true }) : proceduralStudent();
 }
 
-const clipByName = (name) => template.gltf.animations.find((c) => c.name === name);
-
-/** 依部位替頂點上色（皮膚、頭髮、上衣、袖子、手、褲子、鞋子） */
-function paintMesh(mesh, look) {
-  const geo = mesh.geometry.clone();
-  const pos = geo.attributes.position;
-  const idx = geo.attributes.skinIndex;
-  const wt = geo.attributes.skinWeight;
-  const colors = new Float32Array(pos.count * 3);
-  const c = new THREE.Color();
-  for (let i = 0; i < pos.count; i++) {
-    let best = 0;
-    for (let k = 1; k < 4; k++) if (wt.getComponent(i, k) > wt.getComponent(i, best)) best = k;
-    const joint = mesh.skeleton.bones[idx.getComponent(i, best)]?.name ?? 'Body';
-    c.setHex(look[partOf(joint, pos.getY(i), pos.getZ(i))]);
-    colors.set([c.r, c.g, c.b], i * 3);
+/** 換髮色、轉衣服色相；材質複製一份，不影響其他角色 */
+function recolor(material, person) {
+  const role = materialRole(material.name, person.model);
+  if (role === 'hair') {
+    const m = material.clone();
+    m.color.setHex(person.hair);
+    // 原本較淺的挑染（Hair_Blond）保留一點層次
+    if (/blond/i.test(material.name)) m.color.offsetHSL(0, 0, 0.08);
+    return m;
   }
-  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  mesh.geometry = geo;
-  mesh.material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, metalness: 0 });
+  if (role === 'cloth' && person.clothHue) {
+    const m = material.clone();
+    m.color.offsetHSL(person.clothHue, 0, 0);
+    return m;
+  }
+  return material;
 }
 
-/** 配件：掛在骨頭上，跟著動作一起動。座標用模型空間（未縮放）寫，再換算到骨頭座標 */
-function addAccessories(mesh, look) {
-  const bones = Object.fromEntries(mesh.skeleton.bones.map((b, i) => [b.name, { bone: b, inv: mesh.skeleton.boneInverses[i] }]));
-  const anchor = (name) => {
-    const b = bones[name];
-    if (!b) return null;
-    const g = new THREE.Group();
-    b.inv.decompose(g.position, g.quaternion, g.scale);
-    b.bone.add(g);
-    return g;
-  };
-  const mat = (color) => new THREE.MeshStandardMaterial({ color, roughness: 0.7 });
-  const head = anchor('Head');
-  const body = anchor('Body');
-  if (head && look.cap !== null) {
-    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.5, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2), mat(look.cap));
-    cap.position.set(0, 1.24, -0.02);
-    cap.scale.set(1.08, 0.75, 1.08);
-    const brim = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.05, 0.36), mat(look.cap));
-    brim.position.set(0, 1.27, 0.5);
-    brim.rotation.x = 0.12;
-    head.add(cap, brim);
-  }
-  if (head && look.glasses) {
-    const frame = mat(0x1d1f24);
-    for (const x of [-0.17, 0.17]) {
-      const lens = new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.018, 6, 16), frame);
-      lens.position.set(x, 1.08, 0.6);
-      head.add(lens);
-    }
-    const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.02, 0.02), frame);
-    bridge.position.set(0, 1.1, 0.61);
-    head.add(bridge);
-  }
-  if (head && look.bun) {
-    const bun = new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 10), mat(look.hair));
-    bun.position.set(0, 1.36, -0.44);
-    head.add(bun);
-  }
-  if (body && look.bag !== null) {
-    const bag = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.46, 0.2), mat(look.bag));
-    bag.position.set(0, 0.48, -0.32);
-    const flap = new THREE.Mesh(new THREE.BoxGeometry(0.47, 0.14, 0.21), mat(0x3a2a24));
-    flap.position.set(0, 0.67, -0.32);
-    body.add(bag, flap);
-  }
-}
-
-/** 依模板複製一個會動的角色，套上外觀（配色＋配件） */
-async function modelCharacter({ ring = false, shadow = false, look = PLAYER_LOOK } = {}) {
+/** 依模板複製一個會動的角色 */
+async function modelCharacter(template, person, { ring = false, shadow = false } = {}) {
   const { clone } = await import('three/addons/utils/SkeletonUtils.js');
   const model = clone(template.gltf.scene);
   model.scale.setScalar(template.scale);
@@ -115,10 +75,8 @@ async function modelCharacter({ ring = false, shadow = false, look = PLAYER_LOOK
   model.traverse((o) => {
     if (!o.isMesh) return;
     o.castShadow = shadow;
-    if (o.isSkinnedMesh) {
-      paintMesh(o, look);
-      addAccessories(o, look);
-    }
+    o.frustumCulled = false; // 骨架動畫的包圍盒不準，避免走到畫面邊緣時消失
+    o.material = Array.isArray(o.material) ? o.material.map((m) => recolor(m, person)) : recolor(o.material, person);
   });
   const object = new THREE.Group();
   object.add(model);
@@ -127,7 +85,7 @@ async function modelCharacter({ ring = false, shadow = false, look = PLAYER_LOOK
   const mixer = new THREE.AnimationMixer(model);
   const actions = {};
   for (const [k, name] of [['idle', 'Idle'], ['walk', 'Walk'], ['run', 'Run'], ['wave', 'Wave']]) {
-    const c = clipByName(name);
+    const c = template.gltf.animations.find((a) => a.name === name);
     if (c) actions[k] = mixer.clipAction(c);
   }
   let current = null;
@@ -139,6 +97,8 @@ async function modelCharacter({ ring = false, shadow = false, look = PLAYER_LOOK
     current = next;
   };
   play('idle');
+  // 路人的待機動作錯開，不會整齊劃一
+  mixer.update(Math.random() * 2);
   let gestureUntil = 0;
   let clock = 0;
   return {
@@ -164,12 +124,16 @@ async function modelCharacter({ ring = false, shadow = false, look = PLAYER_LOOK
       const mode = speed > 9 ? 'run' : speed > 0.1 ? 'walk' : 'idle';
       play(mode);
       // 動作快慢跟著移動速度，腳步比較不會滑
-      if (mode === 'walk') actions.walk.timeScale = Math.min(1.8, Math.max(0.8, speed / 4));
-      if (mode === 'run') actions.run.timeScale = Math.min(1.6, Math.max(0.8, speed / 10));
+      if (mode === 'walk') actions.walk.timeScale = Math.min(1.8, Math.max(0.7, speed / WALK_SPEED));
+      if (mode === 'run') actions.run.timeScale = Math.min(1.6, Math.max(0.8, speed / RUN_SPEED));
       mixer.update(dt);
     },
   };
 }
+
+// 動作原速對應的移動速度（公尺/秒），在瀏覽器量腳步後調整
+const WALK_SPEED = 1.6;
+const RUN_SPEED = 6;
 
 function footRing() {
   const ring = new THREE.Mesh(
@@ -181,14 +145,16 @@ function footRing() {
   return ring;
 }
 
-/** 路人：隨機衣著配色的同一套角色 */
+/** 第 index 位路人：模型照順序輪替，配色依種子；模型載入失敗就用內建學生 */
 const NPC_SHIRTS = [0xf4f4f2, 0x2f3540, 0xc0392b, 0x2f8f5b, 0xe8b923, 0x8e44ad, 0x6d8798, 0xe0a0b0];
 const NPC_JACKETS = [0x2f5fa3, 0x1f2328, 0x9a6b43, 0x6b7078, 0xc9a98a, 0x3f7a3a, 0xb5543c, 0xf4f4f2];
 const NPC_PANTS = [0x2f3540, 0x1d1f24, 0x3c4f6e, 0x7a6a58, 0xd9d0c4];
 const NPC_HAIR = [0x2b211c, 0x1a1512, 0x4a3326, 0x6b4a2e];
-export async function createNpc(seed) {
+export async function createNpc(seed, index = seed) {
+  const person = personFor(index, seed);
+  const t = await loadModel(person.model);
+  if (t) return modelCharacter(t, person);
   const pick = (arr, k) => arr[Math.floor(((seed * 9301 + k * 49297) % 233280) / 233280 * arr.length) % arr.length];
-  if (template) return modelCharacter({ look: lookFor(seed) });
   return proceduralStudent({
     shirt: pick(NPC_SHIRTS, 1), vest: pick(NPC_JACKETS, 2), pants: pick(NPC_PANTS, 3), hair: pick(NPC_HAIR, 4),
     bag: (seed * 7) % 3 < 1 ? null : pick([0xb5543c, 0x2f6db5, 0x1f2328, 0xe8b923], 5),

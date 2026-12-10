@@ -214,7 +214,7 @@ export function createStreetLife(scene, campus, { center = [0, 0], radius = 320,
       const w = { npc: null, agent, seed: i * 17 + 3, talkCount: 0, talkUntil: 0 };
       walkers.push(w);
       // 模型是非同步複製的，好了再放進場景
-      createNpc(i * 17 + 3).then((npc) => {
+      createNpc(i * 17 + 3, i).then((npc) => {
         w.npc = npc;
         scene.add(npc.object);
       });

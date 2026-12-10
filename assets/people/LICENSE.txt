@@ -1,0 +1,17 @@
+Ultimate Modular Men / Ultimate Modular Women
+作者：Quaternius（https://quaternius.com）
+取得來源：Poly Pizza（https://poly.pizza/u/Quaternius）
+授權：Creative Commons Zero（CC0 1.0），http://creativecommons.org/publicdomain/zero/1.0/
+
+本專案用 scripts/slim-glb.mjs 只保留 Idle / Walk / Run / Wave 四段動作以縮小檔案，模型本身未修改。
+
+檔名對照（Poly Pizza 編號）：
+man-casual    Casual Character   kZ3DmIoGip
+man-hoodie    Hoodie Character   gKLBoRsyKe
+man-suit      Business Man       JFrLIKqvCH
+man-beach     Beach Character    DojKLcO34E
+man-punk      Punk               BTALZymknF
+woman-dress   Animated Woman     nIItLV9nxS
+woman-casual  Animated Woman     qJ2gsTUBHL
+woman-suit    Suit               sOUciDsoVV
+woman-punk    Punk               djXoqejw6w

@@ -291,7 +291,7 @@ async function main() {
     labels.set(place.id, { el, label });
   }
 
-  // 玩家（有 assets/character.glb 就用模型，沒有就用內建角色）
+  // 玩家（assets/people/ 的人物模型；載入失敗就用內建角色）
   const character = await createCharacter();
   const player = character.object;
   player.scale.setScalar(1);
