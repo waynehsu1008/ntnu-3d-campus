@@ -143,3 +143,52 @@ export function chatSpots(doors, walkable, { dist = 4.5, max = 6 } = {}) {
   }
   return out;
 }
+
+/**
+ * 過馬路的行人：在斑馬線一端等，行人號誌綠燈而且剩下的時間夠走完才過；到對面休息幾秒，再等下一次綠燈走回來
+ * @param {{a:[number,number], b:[number,number], axis:string, speed?:number}} o axis：橫越的那條路的車流方向
+ */
+export function createCrosser({ a, b, axis, speed = 1.3 }) {
+  return { a, b, axis, speed, len: Math.hypot(b[0] - a[0], b[1] - a[1]), s: 0, state: 'wait', timer: 0 };
+}
+
+/**
+ * @param {(axis:string)=>number} walkLeft 這條路還要紅燈幾秒（＝行人綠燈剩幾秒）
+ * @returns {boolean} 這一步是否走到對面（呼叫端可以更新路徑）
+ */
+export function stepCrosser(c, dt, walkLeft, rnd = Math.random) {
+  if (c.state === 'rest') {
+    c.timer -= dt;
+    if (c.timer <= 0) c.state = 'wait';
+    return false;
+  }
+  if (c.state === 'wait') {
+    if (walkLeft(c.axis) > c.len / c.speed + 1) c.state = 'cross';
+    return false;
+  }
+  c.s += c.speed * dt;
+  if (c.s < c.len) return false;
+  // 到對面：起訖對調，休息 2～8 秒
+  c.s = 0;
+  [c.a, c.b] = [c.b, c.a];
+  c.state = 'rest';
+  c.timer = 2 + rnd() * 6;
+  return true;
+}
+
+/** 目前位置與面向（等的時候面向對面） */
+export function crosserPose(c) {
+  const k = c.len ? c.s / c.len : 0;
+  const pos = [c.a[0] + (c.b[0] - c.a[0]) * k, c.a[1] + (c.b[1] - c.a[1]) * k];
+  return { pos, heading: Math.atan2(c.b[0] - c.a[0], c.b[1] - c.a[1]), moving: c.state === 'cross' };
+}
+
+/**
+ * 有號誌的斑馬線兩端：中心往道路法向兩側各 路寬/2＋margin
+ * @param {{p:[number,number], dir:[number,number], width:number}} crossing
+ */
+export function crosswalkEnds({ p, dir, width }, margin = 1.0) {
+  const n = [-dir[1], dir[0]];
+  const h = width / 2 + margin;
+  return [[p[0] - n[0] * h, p[1] - n[1] * h], [p[0] + n[0] * h, p[1] + n[1] * h]];
+}

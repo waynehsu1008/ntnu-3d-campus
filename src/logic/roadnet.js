@@ -133,6 +133,14 @@ export function axisOf([fx, fz]) {
   return Math.abs(fz) >= Math.abs(fx) ? 'ns' : 'ew';
 }
 
+/** 這個方向還要紅燈幾秒（行人可以橫越這條路的剩餘時間）；不是紅燈回傳 0 */
+export function redLeft(t, axis) {
+  if (signalState(t, axis) !== 'red') return 0;
+  const half = SIGNAL_CYCLE.green + SIGNAL_CYCLE.yellow;
+  const phase = ((t % (half * 2)) + half * 2) % (half * 2);
+  return half - (phase < half ? phase : phase - half);
+}
+
 /** 把紅綠燈位置對應到最近的路網節點（太遠就不算） */
 export function signalNodes(graph, signals, maxDist = 14) {
   const set = new Set();

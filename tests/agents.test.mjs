@@ -90,3 +90,30 @@ test('聊天小團體：在門口外、走得到的地方，2～3 人', async ()
   assert.ok(spots[0].p[1] < -3, '應該在門口外（背對建築那側）');
   assert.ok(spots[0].n >= 2 && spots[0].n <= 3);
 });
+
+test('過馬路的行人：綠燈時間不夠不過、夠才過，到對面休息後換方向', async () => {
+  const { createCrosser, stepCrosser, crosserPose, crosswalkEnds } = await import('../src/logic/agents.js');
+  const [a, b] = crosswalkEnds({ p: [0, 0], dir: [1, 0], width: 14 });
+  assert.deepEqual(a.map((v) => v + 0), [0, -8]);
+  const c = createCrosser({ a, b, axis: 'ew', speed: 2 });
+  stepCrosser(c, 1, () => 5); // 要 8 秒才走得完，只剩 5 秒：不過
+  assert.equal(c.state, 'wait');
+  stepCrosser(c, 0.1, () => 12);
+  assert.equal(c.state, 'cross');
+  for (let i = 0; i < 7; i++) stepCrosser(c, 1, () => 12, () => 0);
+  assert.ok(crosserPose(c).pos[1] > 5, '走到快對面了');
+  const arrived = stepCrosser(c, 2, () => 0, () => 0);
+  assert.equal(arrived, true);
+  assert.equal(c.state, 'rest');
+  assert.deepEqual(c.a, b, '起訖對調');
+  stepCrosser(c, 3, () => 0);
+  assert.equal(c.state, 'wait', '休息完回到等待');
+});
+
+test('剩下的紅燈秒數（行人可以過的時間）', async () => {
+  const { redLeft, signalState, SIGNAL_CYCLE } = await import('../src/logic/roadnet.js');
+  const half = SIGNAL_CYCLE.green + SIGNAL_CYCLE.yellow;
+  assert.equal(signalState(1, 'ew'), 'red');
+  assert.equal(redLeft(1, 'ew'), half - 1);
+  assert.equal(redLeft(1, 'ns'), 0);
+});

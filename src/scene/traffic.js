@@ -1,10 +1,10 @@
 // 街頭生活：行駛的汽車與機車、走路的行人、路邊停的機車、公車站、YouBike 站
 import * as THREE from 'three';
-import { buildPath, createAgent, stepAgent, agentPose, blockedBy, avoidOffset, sidewalkLines } from '../logic/agents.js';
+import { buildPath, createAgent, stepAgent, agentPose, blockedBy, avoidOffset, sidewalkLines, createCrosser, stepCrosser, crosserPose, crosswalkEnds } from '../logic/agents.js';
 import { boxCapsule, post } from '../logic/collision.js';
 import { createNpc } from './character.js';
 import { genderOf } from '../logic/people.js';
-import { buildRoadGraph, createVehicle, stepVehicle, vehiclePose, signalState, axisOf, signalPlan, signalPoles } from '../logic/roadnet.js';
+import { buildRoadGraph, createVehicle, stepVehicle, vehiclePose, signalState, axisOf, signalPlan, signalPoles, redLeft } from '../logic/roadnet.js';
 
 const CAR_KINDS = new Set(['primary', 'secondary', 'tertiary', 'unclassified', 'residential']);
 const WALK_KINDS = new Set(['footway', 'pedestrian', 'path', 'living_street', 'service']);
@@ -375,6 +375,28 @@ export function createStreetLife(scene, campus, { center = [0, 0], radius = 320,
     }
   }
 
+  // 過馬路的人：有號誌的斑馬線（路段中間的穿越道、路口 25 公尺內的斑馬線）各一位，照行人號誌來回走
+  const signalCrossings = [
+    ...plan.midblock,
+    ...(campus.crossings ?? []).filter((c) => [...plan.intersections].some((n) => Math.hypot(graph.nodes[n].p[0] - c.p[0], graph.nodes[n].p[1] - c.p[1]) < 25)),
+  ].filter((c, i, all) => all.findIndex((o) => o.p === c.p) === i && Math.hypot(c.p[0] - center[0], c.p[1] - center[1]) < radius * 0.7);
+  const crossers = [];
+  signalCrossings.slice(0, 10).forEach((cw, k) => {
+    const [a, b] = crosswalkEnds(cw);
+    if (walkable && !(walkable(a) && walkable(b))) return;
+    const flip = r() < 0.5;
+    const c = createCrosser({ a: flip ? b : a, b: flip ? a : b, axis: axisOf(cw.dir), speed: 1.2 + r() * 0.3 });
+    const i = total + k;
+    const w = { npc: null, crosser: c, agent: createAgent({ path: buildPath([c.a, c.b]), speed: 0 }), seed: i * 17 + 3, gender: genderOf(i, i * 17 + 3), talkCount: 0, talkUntil: 0 };
+    w.agent.paused = true;
+    walkers.push(w);
+    crossers.push(w);
+    createNpc(i * 17 + 3, i).then((npc) => {
+      w.npc = npc;
+      scene.add(npc.object);
+    });
+  });
+
   // 會擋路的固定物件（停放的機車、候車亭、YouBike 站），交給 main 的碰撞
   const staticColliders = poleSpots.map((p) => post(p, 0.16)); // 紅綠燈桿
   /** 物件本地座標 (lx, lz) → 世界座標 */
@@ -491,6 +513,10 @@ export function createStreetLife(scene, campus, { center = [0, 0], radius = 320,
         const pose = poses[i];
         // 禮讓行人、跟車：前方有玩家或同車道的車就先停
         let blocked = blockedBy(pose.pos, pose.forward, playerPos, 7, 1.6);
+        for (const w of crossers) {
+          if (blocked || w.crosser.state !== 'cross') continue;
+          blocked = blockedBy(pose.pos, pose.forward, crosserPose(w.crosser).pos, 7, 1.6);
+        }
         for (let j = 0; j < vehicles.length && !blocked; j++) {
           if (j === i) continue;
           const o = poses[j];
@@ -514,6 +540,20 @@ export function createStreetLife(scene, campus, { center = [0, 0], radius = 320,
       });
       const walkerPos = walkers.map((w) => agentPose(w.agent).pos);
       for (const [wi, w] of walkers.entries()) {
+        if (w.crosser) {
+          const c = w.crosser;
+          const talking = w.talkUntil > clockT;
+          if (!talking && stepCrosser(c, dt, (axis) => redLeft(clockT, axis), r)) w.agent.path = buildPath([c.a, c.b]);
+          w.agent.s = c.s;
+          if (!w.npc) continue;
+          const pose = crosserPose(c);
+          w.npc.object.position.set(pose.pos[0], 0.14, pose.pos[1]);
+          w.npc.object.rotation.y = talking ? Math.atan2(playerPos[0] - pose.pos[0], playerPos[1] - pose.pos[1]) : pose.heading;
+          const dCam = Math.hypot(pose.pos[0] - camPos[0], pose.pos[1] - camPos[1]);
+          w.npc.object.visible = dCam < 260;
+          if (dCam < 90) w.npc.update(dt, pose.moving && !talking ? c.speed : 0);
+          continue;
+        }
         if (w.idle) {
           // 站著聊天的人：不走動，偶爾比手勢；被玩家搭話時轉向玩家
           if (!w.npc) continue;
