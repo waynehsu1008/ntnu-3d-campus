@@ -68,7 +68,11 @@ test('校園資料：科工 TD 區入口前的樹拿掉、展示車不壓到建�
     const [x, z] = car.p;
     const fx = Math.sin(car.heading) * 2.3;
     const fz = Math.cos(car.heading) * 2.3;
-    for (const q of [[x + fx, z + fz], [x - fx, z - fz], [x, z]]) {
+    const sx = Math.cos(car.heading); // 車子本地 +x 在世界的方向
+    const sz = -Math.sin(car.heading);
+    const pts = [[x + fx, z + fz], [x - fx, z - fz], [x, z]];
+    for (const k of [-3.0, 1.5]) for (const [px, pz] of [...pts]) pts.push([px + sx * k, pz + sz * k]); // 地墊兩側（含拆下來的零件）
+    for (const q of pts) {
       assert.ok(!campus.buildings.some((b) => pointInPolygon(q, b.poly)), `${car.kind} 壓到建築`);
     }
   }

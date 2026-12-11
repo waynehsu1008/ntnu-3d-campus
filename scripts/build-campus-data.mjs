@@ -171,7 +171,8 @@ for (const way of ways.values()) {
   if (t.highway && ROAD_WIDTH[t.highway]) {
     const line = wayPoints(way);
     if (line && line.length >= 2) {
-      roads.push({ id: `w${way.id}`, name: t.name ?? null, kind: t.highway, width: ROAD_WIDTH[t.highway], line, ...(t.tunnel === 'yes' ? { tunnel: true } : {}) }); // 地下道不畫在地面上
+      if (t.oneway === '-1') line.reverse(); // 單向道：折線方向＝行車方向
+      roads.push({ id: `w${way.id}`, name: t.name ?? null, kind: t.highway, width: ROAD_WIDTH[t.highway], line, ...(t.tunnel === 'yes' ? { tunnel: true } : {}), ...(['yes', '-1'].includes(t.oneway) ? { oneway: true } : {}), ...(parseInt(t.lanes, 10) > 0 ? { lanes: parseInt(t.lanes, 10) } : {}) }); // 地下道不畫在地面上；單向道與車道數給標線用
     }
   }
 }

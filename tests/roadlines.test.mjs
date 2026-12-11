@@ -61,3 +61,33 @@ test('實際資料：和平東路是分隔島兩側的單向道，不畫雙黃�
   assert.ok(lines.length > 100);
   for (const l of lines) assert.ok(l.line.length >= 2);
 });
+
+test('單向道：車道數照 OSM 的 lanes 畫白虛線、不畫雙黃線；斑馬線只在來車那頭留停止線的空間', () => {
+  const road = { kind: 'secondary', name: 'A', width: 12, oneway: true, lanes: 3, line: [[0, 0], [100, 0]] };
+  const lines = roadLines([road], [{ p: [50, 0], dir: [1, 0], width: 12 }], [[50, 5]]);
+  assert.ok(!lines.some((l) => l.color === 'yellow'));
+  const white = lines.filter((l) => l.color === 'white');
+  const offs = new Set(white.map((l) => Math.round(l.line[0][1] * 10) / 10));
+  assert.deepEqual([...offs].sort((a, b) => a - b), [-2, 2], '三線道有兩條分隔線');
+  // 用實線（路緣紅線）看斷開的範圍
+  const red = lines.filter((l) => l.color === 'red' && l.line[0][1] > 0);
+  const maxBefore = Math.max(...red.filter((l) => l.line[0][0] < 50).map((l) => Math.max(...l.line.map((p) => p[0]))));
+  const minAfter = Math.min(...red.filter((l) => l.line[0][0] > 50).map((l) => l.line[0][0]));
+  assert.ok(50 - maxBefore > 6, '來車那頭空出停止線和停等區');
+  assert.ok(minAfter - 50 < 3, '過了斑馬線馬上接回來');
+});
+
+test('雙向道：有 lanes 時每個方向的車道照 lanes 平分', () => {
+  const road = { kind: 'tertiary', name: 'B', width: 12, lanes: 4, line: [[0, 0], [100, 0]] };
+  const lines = roadLines([road], [], []);
+  assert.equal(lines.filter((l) => l.color === 'yellow').length, 2);
+  const offs = new Set(lines.filter((l) => l.color === 'white').map((l) => Math.round(l.line[0][1] * 10) / 10));
+  assert.deepEqual([...offs].sort((a, b) => a - b), [-3, 3]);
+});
+
+test('單向道不會被反過來接（折線方向是行車方向）', () => {
+  const a = { kind: 'secondary', name: 'C', width: 12, oneway: true, line: [[0, 0], [10, 0]] };
+  const b = { kind: 'secondary', name: 'C', width: 12, oneway: true, line: [[20, 0], [10, 0]] };
+  assert.equal(chainRoads([a, b]).length, 2);
+  assert.equal(chainRoads([{ ...a, oneway: undefined }, { ...b, oneway: undefined }]).length, 1);
+});

@@ -74,6 +74,17 @@ export function tidyCrossings(crossings, roads, { maxDist = 4, minGap = 9 } = {}
   return out.map(({ road, ...x }) => x);
 }
 
+/** 單向道在 p 附近那一段的行車方向（折線方向） */
+function travelDir(road, p) {
+  let best = null;
+  for (const { a, len, d } of segments(road)) {
+    const t = Math.max(0, Math.min(len, (p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]));
+    const dist = Math.hypot(a[0] + d[0] * t - p[0], a[1] + d[1] * t - p[1]);
+    if (!best || dist < best.dist) best = { dist, d };
+  }
+  return best.d;
+}
+
 /**
  * 斑馬線前的停止線與機車停等區（台灣右側通行：往 +dir 的車道在法向 n=(-dir.z, dir.x) 那一側）
  * 8 公尺以上的路才畫停止線；10 公尺以上、而且是有紅綠燈的路口（signals 25 公尺內），在停止線與斑馬線之間加機車停等區
@@ -87,6 +98,21 @@ export function stopMarks(crossings, roads, { signals = [], minWidth = 8, boxDep
     const width = road.width;
     const n = [-dir[1], dir[0]];
     const signalled = signals.some((q) => Math.hypot(q[0] - p[0], q[1] - p[1]) < 25);
+    if (road.oneway) {
+      // 單向道：車只從一頭來（折線方向＝行車方向），停止線、停等區只畫在來車那一側，橫跨整個路面
+      const d = travelDir(road, p);
+      const back = [-d[0], -d[1]];
+      const across = [-d[1], d[0]];
+      const half = width / 2 - 0.3;
+      const boxFront = CROSSING_HALF + 0.6;
+      if (width >= 10 && signalled) {
+        scooterBoxes.push(rect(add(p, back, boxFront + boxDepth / 2), across, half, boxDepth / 2));
+        stopLines.push(rect(add(p, back, boxFront + boxDepth + 0.25), across, half, 0.2));
+      } else {
+        stopLines.push(rect(add(p, back, boxFront + 0.25), across, half, 0.2));
+      }
+      continue;
+    }
     for (const side of [1, -1]) {
       // side=1：往 +dir 行駛的車從 p - dir 方向過來，車道在 +n 側
       const back = [-dir[0] * side, -dir[1] * side];
