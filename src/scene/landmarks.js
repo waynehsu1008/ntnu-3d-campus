@@ -21,24 +21,37 @@ export function doorFrame(place) {
   return { wall: best.q, out: n, angle: Math.atan2(n[0], n[1]) };
 }
 
+const SIGN_FONT = '"Microsoft JhengHei", "Noto Sans TC", sans-serif';
+const SIGN_H = 1.15; // 招牌高度（公尺）
+const SIGN_MAX_W = 7.4; // 招牌最寬（公尺），再長就縮字
+
+/** 招牌貼圖：板子寬度跟著字數變（字多的招牌不會被切掉），回傳貼圖與寬高比 */
 function signTexture(text, historic) {
+  const H = 128;
+  const probe = document.createElement('canvas').getContext('2d');
+  let px = 64;
+  probe.font = `bold ${px}px ${SIGN_FONT}`;
+  const maxW = Math.floor((SIGN_MAX_W / SIGN_H) * H);
+  const W = Math.min(maxW, Math.max(512, Math.ceil(probe.measureText(text).width + 96)));
+  while (px > 24 && probe.measureText(text).width > W - 80) probe.font = `bold ${--px}px ${SIGN_FONT}`;
   const c = document.createElement('canvas');
-  c.width = 512;
-  c.height = 128;
+  c.width = W;
+  c.height = H;
   const g = c.getContext('2d');
   g.fillStyle = historic ? '#f3eee6' : '#1f2328';
-  g.fillRect(0, 0, 512, 128);
+  g.fillRect(0, 0, W, H);
   g.strokeStyle = historic ? '#8f3a28' : '#e8792b';
   g.lineWidth = 8;
-  g.strokeRect(6, 6, 500, 116);
+  g.strokeRect(6, 6, W - 12, H - 12);
   g.fillStyle = historic ? '#5a2418' : '#ffffff';
-  g.font = 'bold 64px "Microsoft JhengHei", "Noto Sans TC", sans-serif';
+  g.font = `bold ${px}px ${SIGN_FONT}`;
   g.textAlign = 'center';
   g.textBaseline = 'middle';
-  g.fillText(text, 256, 68);
+  g.fillText(text, W / 2, 68);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
-  return t;
+  t.anisotropy = 4;
+  return { map: t, aspect: W / H };
 }
 
 const m = (color, extra) => new THREE.MeshLambertMaterial({ color, ...extra });
@@ -100,7 +113,8 @@ export function buildEntrance(place, style, materials) {
     g.add(box(0.06, 2.6, 0.1, m(0x3b3b3b), 0, 1.3, 0.1));
   }
   // 招牌
-  const sign = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 1.05), new THREE.MeshBasicMaterial({ map: signTexture(place.name, historic) }));
+  const { map, aspect } = signTexture(place.name, historic);
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(SIGN_H * aspect, SIGN_H), new THREE.MeshBasicMaterial({ map }));
   sign.position.set(0, historic ? 5.2 : 4.3, historic ? 2.25 : 3.02);
   g.add(sign);
   return g;

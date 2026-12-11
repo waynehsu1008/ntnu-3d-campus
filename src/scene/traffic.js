@@ -217,7 +217,9 @@ function textTexture(text, bg, fg) {
   g.fillStyle = bg;
   g.fillRect(0, 0, 512, 128);
   g.fillStyle = fg;
-  g.font = 'bold 54px "Microsoft JhengHei", sans-serif';
+  let px = 54;
+  g.font = `bold ${px}px "Microsoft JhengHei", sans-serif`;
+  while (px > 20 && g.measureText(text).width > 480) g.font = `bold ${--px}px "Microsoft JhengHei", sans-serif`; // 站名太長就縮字
   g.textAlign = 'center';
   g.textBaseline = 'middle';
   g.fillText(text, 256, 66);
