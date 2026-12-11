@@ -141,3 +141,12 @@ test('實際資料：整理後的斑馬線都在汽車道中心線上、長度�
     }
   }
 });
+
+test('單向道：停止線與停等區只畫在來車那一側，橫跨整個路面', () => {
+  const road = { kind: 'secondary', width: 12, oneway: true, line: [[0, 0], [100, 0]] };
+  const { stopLines, scooterBoxes } = stopMarks([{ p: [50, 0], dir: [1, 0], width: 12 }], [road], { signals: [[50, 4]] });
+  assert.equal(stopLines.length, 1);
+  assert.equal(scooterBoxes.length, 1);
+  assert.ok(stopLines[0].c[0] < 50 && scooterBoxes[0].c[0] < 50, '車往 +x 開，從 x 小的那頭來');
+  assert.ok(Math.abs(stopLines[0].c[1]) < 1e-9 && stopLines[0].hu > 5, '橫跨整個路面');
+});

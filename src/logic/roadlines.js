@@ -67,10 +67,11 @@ export function chainRoads(roads) {
         const a = list[i];
         const b = list[j];
         if (a.kind !== b.kind || a.name !== b.name || a.width !== b.width) continue;
+        if (!!a.oneway !== !!b.oneway || a.lanes !== b.lanes) continue; // 車道數或單雙向不同的地方，標線本來就會變
         const end = a.line.at(-1);
         let bl = null;
         if (key(b.line[0]) === key(end)) bl = b.line;
-        else if (key(b.line.at(-1)) === key(end)) bl = [...b.line].reverse();
+        else if (key(b.line.at(-1)) === key(end) && !a.oneway) bl = [...b.line].reverse(); // 單向道不能反過來接（方向＝行車方向）
         if (!bl || degree.get(key(end)) !== 2) continue;
         const d1 = unit(sub(end, a.line.at(-2)));
         const d2 = unit(sub(bl[1], bl[0]));
@@ -171,19 +172,23 @@ export function roadLines(roads, crossings = [], signals = [], { crossingHalf = 
       if (pr.d > c.width / 2) continue;
       const signalled = signals.some((q) => Math.hypot(q[0] - x.p[0], q[1] - x.p[1]) < 25);
       const half = crossingHalf + (signalled && c.width >= 10 ? 5.4 : c.width >= 8 ? 1.4 : 0.6);
-      cuts.push([pr.s - half, pr.s + half]);
+      // 單向道只有來車那頭（里程小的那頭）有停止線、停等區，過了斑馬線車道線就接回來
+      cuts.push([pr.s - half, pr.s + (c.oneway === true ? crossingHalf + 0.6 : half)]);
     }
     const pieces = subtract(L, cuts);
     const curbPieces = subtract(L, jcuts); // 路緣石只在路口斷開，斑馬線那裡照常
-    const dual = ['primary', 'secondary'].includes(c.kind) && isDual(c, chains);
+    // 單向道：OSM 有標 oneway 的照標；沒標的主要道路，用「分隔島兩側同名平行」判斷
+    const oneway = c.oneway === true || (c.oneway === undefined && ['primary', 'secondary'].includes(c.kind) && isDual(c, chains));
     const specs = [];
-    if (dual) {
-      // 單向道路：依路寬分車道（約 3.5 公尺一道），車道之間白色虛線
-      const lanes = Math.max(2, Math.round(c.width / 3.5));
+    if (oneway) {
+      // 單向道路：車道數照 OSM 的 lanes，沒有就依路寬（約 3.5 公尺一道）；車道之間白色虛線，一線道不畫
+      const lanes = c.lanes ?? (['primary', 'secondary'].includes(c.kind) ? Math.max(2, Math.round(c.width / 3.5)) : 1);
       for (let k = 1; k < lanes; k++) specs.push({ off: -c.width / 2 + (c.width * k) / lanes, color: 'white', dash: true, w: 0.15 });
     } else if (c.width >= 9) {
       specs.push({ off: -0.18, color: 'yellow', w: 0.12 }, { off: 0.18, color: 'yellow', w: 0.12 });
-      if (c.width >= 14) for (const s of [-1, 1]) specs.push({ off: (s * c.width) / 4, color: 'white', dash: true, w: 0.15 });
+      // 每個方向的車道數：OSM 的 lanes 平分，沒有就看路寬
+      const perSide = c.lanes ? Math.max(1, Math.round(c.lanes / 2)) : c.width >= 14 ? 2 : 1;
+      for (const s of [-1, 1]) for (let k = 1; k < perSide; k++) specs.push({ off: (s * c.width * k) / (2 * perSide), color: 'white', dash: true, w: 0.15 });
     } else if (c.width >= 6) {
       specs.push({ off: 0, color: 'white', dash: true, w: 0.12 });
     }
