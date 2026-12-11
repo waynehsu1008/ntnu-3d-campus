@@ -1,5 +1,7 @@
 # 師大 3D 校園導覽（和平校區・新生版）
 
+**▶ [直接點開就能玩：waynehsu1008.github.io/ntnu-3d-campus](https://waynehsu1008.github.io/ntnu-3d-campus/)**（電腦、手機瀏覽器都可以，不用安裝）
+
 在瀏覽器裡先逛一遍師大和平校區：找建築、看介紹、規劃路線，完成新生任務。
 
 - 3D 校園由 OpenStreetMap 開放資料自動生成
