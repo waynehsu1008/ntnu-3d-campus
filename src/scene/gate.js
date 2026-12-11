@@ -74,7 +74,9 @@ function plateTexture(text) {
   g.fillStyle = '#f4f1ea';
   g.fillRect(0, 0, 256, 80);
   g.fillStyle = '#7a2a1d';
-  g.font = 'bold 48px "Noto Sans TC", "Microsoft JhengHei", sans-serif';
+  let px = 48;
+  g.font = `bold ${px}px "Noto Sans TC", "Microsoft JhengHei", sans-serif`;
+  while (px > 16 && g.measureText(text).width > 236) g.font = `bold ${--px}px "Noto Sans TC", "Microsoft JhengHei", sans-serif`; // 字太長就縮字
   g.textAlign = 'center';
   g.textBaseline = 'middle';
   g.fillText(text, 128, 42);

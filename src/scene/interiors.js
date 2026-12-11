@@ -94,7 +94,9 @@ function textSign(text, w, h) {
     g.fillStyle = '#1f4e79';
     g.fillRect(0, 0, 256, 64);
     g.fillStyle = '#fff';
-    g.font = 'bold 34px "Microsoft JhengHei", sans-serif';
+    let px = 34;
+    g.font = `bold ${px}px "Microsoft JhengHei", sans-serif`;
+    while (px > 14 && g.measureText(text).width > 240) g.font = `bold ${--px}px "Microsoft JhengHei", sans-serif`; // 字太長就縮字
     g.textAlign = 'center';
     g.textBaseline = 'middle';
     g.fillText(text, 128, 34);
