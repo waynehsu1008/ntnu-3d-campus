@@ -122,3 +122,8 @@ export function hedgeSpots(polys, lawns, doors, { inset = 0.7, step = 1.3, reach
   }
   return out;
 }
+
+/** 拿掉指定圓形範圍內的樹（使用者指定擋路的樹，styles.json 的 showcase.clearTrees） */
+export function clearTrees(trees, zones = []) {
+  return trees.filter((t) => !zones.some(({ center: [x, z], radius }) => Math.hypot(t[0] - x, t[1] - z) < radius));
+}

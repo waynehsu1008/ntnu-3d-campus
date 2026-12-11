@@ -48,3 +48,28 @@ test('草地邊緣灌木：只種在靠近建築那一側的草地邊、往草�
   assert.ok(spots.filter((s) => s.p[1] < 14.5).length >= spots.length * 0.7, '大多數沿著靠建築的那一邊');
   assert.ok(spots.every((s) => s.p[1] < 25), '離建築太遠的草地邊不種');
 });
+
+test('clearTrees：使用者指定範圍內的樹拿掉，其他不動', async () => {
+  const { clearTrees } = await import('../src/logic/props.js');
+  const trees = [[0, 0], [3, 0], [10, 0]];
+  assert.deepEqual(clearTrees(trees, [{ center: [1, 0], radius: 2.5 }]), [[10, 0]]);
+  assert.deepEqual(clearTrees(trees), trees);
+});
+
+test('校園資料：科工 TD 區入口前的樹拿掉、展示車不壓到建築', async () => {
+  const fs = await import('node:fs');
+  const { clearTrees } = await import('../src/logic/props.js');
+  const { pointInPolygon } = await import('../src/logic/geometry.js');
+  const campus = JSON.parse(fs.readFileSync(new URL('../src/data/campus.json', import.meta.url)));
+  const styles = JSON.parse(fs.readFileSync(new URL('../src/data/styles.json', import.meta.url)));
+  const left = clearTrees(campus.trees, styles.showcase.clearTrees);
+  assert.equal(campus.trees.length - left.length, 3);
+  for (const car of styles.showcase.cars) {
+    const [x, z] = car.p;
+    const fx = Math.sin(car.heading) * 2.3;
+    const fz = Math.cos(car.heading) * 2.3;
+    for (const q of [[x + fx, z + fz], [x - fx, z - fz], [x, z]]) {
+      assert.ok(!campus.buildings.some((b) => pointInPolygon(q, b.poly)), `${car.kind} 壓到建築`);
+    }
+  }
+});
