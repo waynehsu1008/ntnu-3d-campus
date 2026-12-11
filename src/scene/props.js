@@ -81,6 +81,8 @@ export function addBikeRacks(scene, racks) {
   const tire = lam(0x1d1f22);
   const frames = [0x2f6db5, 0xc0392b, 0x1f2328, 0xe8b923, 0x9aa0a6, 0x3d7a4a].map(lam);
   const wheel = new THREE.TorusGeometry(0.32, 0.035, 6, 16);
+  const spokeGeo = new THREE.BoxGeometry(0.015, 0.6, 0.015);
+  const basketGeo = new THREE.BoxGeometry(0.32, 0.2, 0.24);
   const all = new THREE.Group(); // 暫時組起來算位置，最後合併
   for (const [ri, r] of racks.entries()) {
     const g = new THREE.Group();
@@ -98,6 +100,18 @@ export function addBikeRacks(scene, racks) {
         w.rotation.y = Math.PI / 2;
         w.position.set(0, 0.34, z);
         b.add(w);
+        // 輪輻（十字）
+        for (const rx of [0, Math.PI / 2]) {
+          const sp = new THREE.Mesh(spokeGeo, metal);
+          sp.position.set(0, 0.34, z);
+          sp.rotation.x = rx;
+          b.add(sp);
+        }
+      }
+      if ((ri + i) % 2 === 0) {
+        const basket = new THREE.Mesh(basketGeo, tire);
+        basket.position.set(0, 0.82, 0.62);
+        b.add(basket);
       }
       const fm = frames[(ri * 5 + i) % frames.length];
       const top = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.04, 0.85), fm);

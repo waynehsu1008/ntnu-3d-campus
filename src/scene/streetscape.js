@@ -419,3 +419,19 @@ export function addRoadLines(scene, lines, y = 0.2) {
     scene.add(m);
   }
 }
+
+/** 行道樹的方形樹穴：深色土面＋淺色水泥框（只放在人行道上的樹，草地上的不放） */
+export function addTreePits(scene, points) {
+  if (!points.length) return;
+  const soil = new THREE.InstancedMesh(new THREE.BoxGeometry(1.1, 0.04, 1.1), new THREE.MeshLambertMaterial({ color: 0x4a3b2e }), points.length);
+  const rim = new THREE.InstancedMesh(new THREE.BoxGeometry(1.3, 0.05, 1.3), new THREE.MeshLambertMaterial({ color: 0xb9b4aa }), points.length);
+  const m = new THREE.Matrix4();
+  points.forEach(([x, z], i) => {
+    m.makeTranslation(x, 0.2, z);
+    soil.setMatrixAt(i, m);
+    m.makeTranslation(x, 0.19, z);
+    rim.setMatrixAt(i, m);
+  });
+  soil.receiveShadow = rim.receiveShadow = true;
+  scene.add(rim, soil);
+}
