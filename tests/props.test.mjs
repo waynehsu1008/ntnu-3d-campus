@@ -73,3 +73,13 @@ test('校園資料：科工 TD 區入口前的樹拿掉、展示車不壓到建�
     }
   }
 });
+
+test('lawnCurbs：沿草地邊緣、步道穿過的地方斷開', async () => {
+  const { lawnCurbs } = await import('../src/logic/props.js');
+  const lawn = [[0, 0], [10, 0], [10, 10], [0, 10]];
+  assert.equal(lawnCurbs([lawn], []).length, 4);
+  const path = { line: [[5, -3], [5, 13]], width: 2 }; // 南北穿過草地
+  const segs = lawnCurbs([lawn], [path]);
+  assert.equal(segs.length, 6, '上下兩條邊各斷成兩段');
+  for (const s of segs) for (const p of [s.a, s.b]) assert.ok(Math.abs(p[0] - 5) >= 1.3 - 1e-9, '斷口留出步道寬度');
+});

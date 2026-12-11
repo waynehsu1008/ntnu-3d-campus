@@ -157,3 +157,23 @@ export function addHedges(scene, spots) {
   scene.add(mesh);
   return spots.map((s) => post(s.p, 0.45));
 }
+
+/** 草地邊緣的矮路緣石（洗石子色），一種幾何用 InstancedMesh 一次畫完；矮到可以跨過，不算碰撞 */
+export function addLawnCurbs(scene, segs) {
+  if (!segs.length) return;
+  const geo = new THREE.BoxGeometry(1, 1, 1);
+  const mesh = new THREE.InstancedMesh(geo, lam(0xcdc6b6), segs.length);
+  const m = new THREE.Matrix4();
+  const q = new THREE.Quaternion();
+  const up = new THREE.Vector3(0, 1, 0);
+  segs.forEach(({ a, b }, i) => {
+    const dx = b[0] - a[0];
+    const dz = b[1] - a[1];
+    const len = Math.hypot(dx, dz);
+    q.setFromAxisAngle(up, Math.atan2(dx, dz));
+    m.compose(new THREE.Vector3((a[0] + b[0]) / 2, 0.1, (a[1] + b[1]) / 2), q, new THREE.Vector3(0.16, 0.13, len + 0.16));
+    mesh.setMatrixAt(i, m);
+  });
+  mesh.receiveShadow = true;
+  scene.add(mesh);
+}
