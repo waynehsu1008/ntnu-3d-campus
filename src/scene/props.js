@@ -134,3 +134,26 @@ export function addBikeRacks(scene, racks) {
   scene.add(merged);
   return colliders;
 }
+
+/** 牆腳的矮灌木（一叢一叢，顏色略有不同）；回傳碰撞用的柱子 */
+export function addHedges(scene, spots) {
+  if (!spots.length) return [];
+  const geo = new THREE.IcosahedronGeometry(0.55, 1);
+  const mesh = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial({ color: 0xffffff }), spots.length);
+  const m = new THREE.Matrix4();
+  const q = new THREE.Quaternion();
+  const c = new THREE.Color();
+  const greens = [0x3f7a3a, 0x4a8a3f, 0x357033, 0x55933f];
+  spots.forEach((s, i) => {
+    const k = (Math.sin(s.p[0] * 12.9898 + s.p[1] * 78.233) * 43758.5453) % 1;
+    const h = Math.abs(k);
+    q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), s.heading);
+    m.compose(new THREE.Vector3(s.p[0], 0.42, s.p[1]), q, new THREE.Vector3(1.25 + h * 0.3, 0.75 + h * 0.25, 0.95));
+    mesh.setMatrixAt(i, m);
+    mesh.setColorAt(i, c.setHex(greens[Math.floor(h * greens.length) % greens.length]));
+  });
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  scene.add(mesh);
+  return spots.map((s) => post(s.p, 0.45));
+}

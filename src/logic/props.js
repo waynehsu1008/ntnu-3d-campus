@@ -78,3 +78,47 @@ export function streetTrees(trees, roads, areas, { maxGap = 5 } = {}) {
     return g > 0 && g < maxGap;
   }));
 }
+
+/** 點離多邊形任一邊是否在 d 公尺內 */
+function near(p, poly, d) {
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i];
+    const b = poly[(i + 1) % poly.length];
+    const dx = b[0] - a[0];
+    const dz = b[1] - a[1];
+    const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / (dx * dx + dz * dz || 1)));
+    if (Math.hypot(a[0] + dx * t - p[0], a[1] + dz * t - p[1]) < d) return true;
+  }
+  return false;
+}
+
+/**
+ * 草地邊緣的矮灌木：沿草地邊界、靠近建築（9 公尺內）的那幾段，往草地內 inset 公尺每 step 公尺一叢；
+ * 門口 5 公尺內與任何建築裡面不種
+ * @returns {{p:[number,number], heading:number}[]} heading：沿邊界方向
+ */
+export function hedgeSpots(polys, lawns, doors, { inset = 0.7, step = 1.3, reach = 9, blockers = polys } = {}) {
+  const out = [];
+  for (const lawn of lawns) {
+    const n = lawn.length;
+    for (let i = 0; i < n; i++) {
+      const a = lawn[i];
+      const b = lawn[(i + 1) % n];
+      const L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (L < 2) continue;
+      const d = [(b[0] - a[0]) / L, (b[1] - a[1]) / L];
+      for (let t = 0.8; t < L - 0.8; t += step) {
+        const e = [a[0] + d[0] * t, a[1] + d[1] * t];
+        // 往草地內側：兩個法向裡落在草地裡的那個
+        let q = [e[0] - d[1] * inset, e[1] + d[0] * inset];
+        if (!pointInPolygon(q, lawn)) q = [e[0] + d[1] * inset, e[1] - d[0] * inset];
+        if (!pointInPolygon(q, lawn)) continue;
+        if (!polys.some((poly) => near(q, poly, reach))) continue;
+        if (doors.some((p) => Math.hypot(p[0] - q[0], p[1] - q[1]) < 5)) continue;
+        if (blockers.some((poly) => pointInPolygon(q, poly) || near(q, poly, 0.6))) continue;
+        out.push({ p: [Math.round(q[0] * 100) / 100, Math.round(q[1] * 100) / 100], heading: Math.atan2(d[0], d[1]) });
+      }
+    }
+  }
+  return out;
+}
