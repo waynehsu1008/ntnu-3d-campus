@@ -87,3 +87,12 @@ test('lawnCurbs：沿草地邊緣、步道穿過的地方斷開', async () => {
   assert.equal(segs.length, 6, '上下兩條邊各斷成兩段');
   for (const s of segs) for (const p of [s.a, s.b]) assert.ok(Math.abs(p[0] - 5) >= 1.3 - 1e-9, '斷口留出步道寬度');
 });
+
+test('clearOfRoads：路面（含步道）和路緣外 clearance 內都不行，地下道不算', async () => {
+  const { clearOfRoads } = await import('../src/logic/props.js');
+  const free = clearOfRoads([{ kind: 'footway', width: 2, line: [[0, 0], [10, 0]] }, { kind: 'footway', width: 2, tunnel: true, line: [[0, 20], [10, 20]] }], 0.5);
+  assert.equal(free([5, 0]), false);
+  assert.equal(free([5, 1.4]), false);
+  assert.equal(free([5, 1.6]), true);
+  assert.equal(free([5, 20]), true);
+});

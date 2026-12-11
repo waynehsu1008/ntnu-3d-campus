@@ -2,7 +2,7 @@
 // 位置由 src/logic/roadmarks.js 算（有測試），這裡只負責畫。同一種東西合併成一個網格，物件數少。
 import * as THREE from 'three';
 import { canvasTexture, rng } from './textures.js';
-import { stopMarks, manholes, drainGrates } from '../logic/roadmarks.js';
+import { stopMarks, manholes, drainGrates, laneArrows, busBays } from '../logic/roadmarks.js';
 
 const MARK_Y = 0.19; // 與 streetscape 的標線同高（柏油在 0.12）
 
@@ -63,6 +63,41 @@ function scooterDecalTexture() {
   });
 }
 
+/** 直行箭頭（往貼圖 +x 指），透明背景 */
+function arrowTexture() {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 64;
+  const g = c.getContext('2d');
+  g.fillStyle = 'rgba(244,244,240,0.95)';
+  g.fillRect(6, 24, 172, 16);
+  g.beginPath();
+  g.moveTo(250, 32);
+  g.lineTo(168, 4);
+  g.lineTo(168, 60);
+  g.closePath();
+  g.fill();
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+/** 「公車停靠區」黃色字（沿貼圖 +x 寫） */
+function busBayTexture() {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 96;
+  const g = c.getContext('2d');
+  g.fillStyle = '#f2c230';
+  g.font = 'bold 72px "Microsoft JhengHei", "Noto Sans TC", sans-serif';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillText('公車停靠區', 256, 52);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
 /** 人孔蓋：鑄鐵圓蓋、同心圓紋、中間字樣 */
 function manholeTexture() {
   return canvasTexture(128, (g, s) => {
@@ -120,7 +155,7 @@ function patchTexture() {
 
 /**
  * @param {THREE.Scene} scene
- * @param {{roads, crossings, signals}} campus
+ * @param {{roads, crossings, signals, busStops}} campus
  * @param {(p:[number,number]) => boolean} [nearby] 只畫這個範圍內的細節（省效能）
  */
 export function addRoadDetails(scene, campus, nearby = () => true) {
@@ -143,6 +178,22 @@ export function addRoadDetails(scene, campus, nearby = () => true) {
   if (decal.length) {
     scene.add(mesh(decal, decalUv, new THREE.MeshLambertMaterial({ map: scooterDecalTexture(), transparent: true, depthWrite: false }), MARK_Y + 0.006));
   }
+
+  // 停止線後面每個車道一個直行箭頭
+  const arrows = [];
+  const arrowUv = [];
+  for (const a of laneArrows(crossings, roads, { signals }).filter(keep)) pushRect(arrows, arrowUv, a, 0);
+  if (arrows.length) scene.add(mesh(arrows, arrowUv, new THREE.MeshLambertMaterial({ map: arrowTexture(), transparent: true, depthWrite: false }), MARK_Y + 0.006));
+
+  // 公車停靠區：黃框＋黃字
+  const bays = busBays(campus.busStops ?? [], roads).filter(keep);
+  const yellow = [];
+  for (const b of bays) for (const r of boxOutline(b, 0.12)) pushRect(yellow, null, r, 0);
+  if (yellow.length) scene.add(mesh(yellow, null, new THREE.MeshLambertMaterial({ color: 0xf2c230 }), MARK_Y + 0.004));
+  const bayText = [];
+  const bayUv = [];
+  for (const b of bays) pushRect(bayText, bayUv, { c: b.c, u: b.u, hu: Math.min(b.hu - 1, 4), hv: Math.min(b.hv - 0.3, 0.75) }, 0);
+  if (bayText.length) scene.add(mesh(bayText, bayUv, new THREE.MeshLambertMaterial({ map: busBayTexture(), transparent: true, depthWrite: false }), MARK_Y + 0.006));
 
   // 排水溝蓋
   const grates = [];

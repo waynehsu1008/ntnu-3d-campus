@@ -20,7 +20,7 @@ import { applyPassages } from './logic/passages.js';
 import { roadLines, offsetLine } from './logic/roadlines.js';
 import { createPlanViewer } from './scene/planview.js';
 import { addTrackDetails } from './scene/sportsfield.js';
-import { campusProps, bikeRackSpots, streetTrees, hedgeSpots, clearTrees, lawnCurbs } from './logic/props.js';
+import { campusProps, bikeRackSpots, streetTrees, hedgeSpots, clearTrees, lawnCurbs, clearOfRoads } from './logic/props.js';
 import { pointInPolygon } from './logic/geometry.js';
 import { addCampusProps, addBikeRacks, addHedges, addLawnCurbs } from './scene/props.js';
 import { clampTarget } from './logic/mapview.js';
@@ -398,7 +398,10 @@ async function main() {
   const gateColliders = gate ? [...gateFx.pillars.map((p) => post(p, gateFx.pillarSize / 2 + 0.15)), boxCapsule(gateFx.folded.center, Math.atan2(gate.along[0], gate.along[1]), gateFx.folded.len + 0.5, 0.5)] : [];
   // 校內步道旁的長椅、垃圾桶、花台：走得到、不擋門口、不在斑馬線上、離樹 1.5 公尺以上
   const doorSpots = places.flatMap((pl) => (pl.entrances ?? []).map((e) => e.pos));
-  const propSpots = campusProps(campus.roads, (q) => reachable(q)
+  // 步道與校內車道（大家走路的地方）上不放任何東西：長椅、停車架、灌木都要在路面外
+  const offRoad = (clearance) => clearOfRoads(campus.roads, clearance);
+  const benchFree = offRoad(0.6);
+  const propSpots = campusProps(campus.roads, (q) => reachable(q) && benchFree(q)
     && !doorSpots.some((d) => Math.hypot(d[0] - q[0], d[1] - q[1]) < 5)
     && !campus.crossings.some((c) => Math.hypot(c.p[0] - q[0], c.p[1] - q[1]) < 6)
     && !treePoints.some((t) => Math.abs(t[0] - q[0]) < 1.5 && Math.abs(t[1] - q[1]) < 1.5)
@@ -408,10 +411,12 @@ async function main() {
   // 面向草地的建築牆腳種一排矮灌木（不擋門口）
   const lawns = campus.areas.filter((a) => a.kind === 'park').map((a) => a.poly);
   addLawnCurbs(scene, lawnCurbs(lawns, campus.roads)); // 草地邊緣的矮路緣石，步道穿過處斷開
-  propColliders.push(...addHedges(scene, hedgeSpots(places.flatMap((pl) => pl.polys), lawns, doorSpots, { blockers: campus.buildings.filter((b) => !b.open).map((b) => b.poly) })));
+  const hedgeFree = offRoad(0.8);
+  propColliders.push(...addHedges(scene, hedgeSpots(places.flatMap((pl) => pl.polys), lawns, doorSpots, { blockers: campus.buildings.filter((b) => !b.open).map((b) => b.poly) }).filter((h) => hedgeFree(h.p))));
   // 教學、生活類建築門口旁的腳踏車停車架
   const rackDoors = places.filter((pl) => ['教學', '生活'].includes(pl.category)).map((pl) => pl.entrance).filter(Boolean);
-  const freeSpot = (q) => reachable(q) && !doorSpots.some((d) => Math.hypot(d[0] - q[0], d[1] - q[1]) < 3.5)
+  const rackFree = offRoad(1.2); // 停好的腳踏車前後各伸出約 1 公尺
+  const freeSpot = (q) => reachable(q) && rackFree(q) && !doorSpots.some((d) => Math.hypot(d[0] - q[0], d[1] - q[1]) < 3.5)
     && !propSpots.some((o) => Math.hypot(o.p[0] - q[0], o.p[1] - q[1]) < 2.5);
   propColliders.push(...addBikeRacks(scene, bikeRackSpots(rackDoors, freeSpot)));
   propColliders.push(...addUnderpassStairs(scene, stairs));

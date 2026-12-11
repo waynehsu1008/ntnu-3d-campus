@@ -196,3 +196,80 @@ export function drainGrates(roads, crossings, { spacing = 15 } = {}) {
   }
   return out;
 }
+
+/**
+ * 停止線後面每個車道一個直行箭頭（10 公尺以上的路）：車道數照 OSM 的 lanes，沒有就依路寬。
+ * 箭頭 u 指向行車方向。離其他斑馬線太近（會壓到）的不畫。
+ * @returns {{c:[number,number], u:[number,number], hu:number, hv:number}[]}
+ */
+export function laneArrows(crossings, roads, { signals = [], minWidth = 10, boxDepth = 4, gap = 4.5, length = 5 } = {}) {
+  const out = [];
+  const boxFront = CROSSING_HALF + 0.6;
+  const onRoad = (q, road) => {
+    for (const { a, len, d } of segments(road)) {
+      const t = (q[0] - a[0]) * d[0] + (q[1] - a[1]) * d[1];
+      if (t < 0 || t > len) continue;
+      if (Math.hypot(a[0] + d[0] * t - q[0], a[1] + d[1] * t - q[1]) < road.width / 2) return true;
+    }
+    return false;
+  };
+  for (const { p, dir } of crossings) {
+    const road = roadAt(p, dir, roads);
+    if (!road || road.width < minWidth) continue;
+    const w = road.width;
+    const signalled = signals.some((q) => Math.hypot(q[0] - p[0], q[1] - p[1]) < 25);
+    const dist = (w >= 10 && signalled ? boxFront + boxDepth + 0.25 : boxFront + 0.25) + gap + length / 2;
+    // 每個方向：[行車方向, 車道所在的一側, 這個方向的路寬, 車道數, 從哪裡開始量]
+    const groups = [];
+    if (road.oneway) {
+      const d = travelDir(road, p);
+      const lanes = road.lanes ?? Math.max(2, Math.round(w / 3.5));
+      groups.push({ d, side: [-d[1], d[0]], start: -w / 2, span: w, lanes });
+    } else {
+      const n = [-dir[1], dir[0]];
+      const perSide = road.lanes ? Math.max(1, Math.round(road.lanes / 2)) : w >= 14 ? 2 : 1;
+      for (const s of [1, -1]) groups.push({ d: [dir[0] * s, dir[1] * s], side: [n[0] * s, n[1] * s], start: 0, span: w / 2, lanes: perSide });
+    }
+    for (const { d, side, start, span, lanes } of groups) {
+      const laneW = span / lanes;
+      for (let k = 0; k < lanes; k++) {
+        const c = add(add(p, d, -dist), side, start + laneW * (k + 0.5));
+        if (!onRoad(c, road)) continue;
+        if (crossings.some((x) => x.p !== p && Math.hypot(x.p[0] - c[0], x.p[1] - c[1]) < CROSSING_HALF + length)) continue;
+        out.push(rect(c, d, length / 2, Math.min(0.6, laneW * 0.3)));
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * 公車站旁的「公車停靠區」：站牌最近的汽車道上，靠站牌那側的路邊，長 15 公尺的黃框
+ * @returns {{c:[number,number], u:[number,number], hu:number, hv:number}[]}
+ */
+export function busBays(busStops, roads, { maxDist = 15, length = 15, depth = 2.8 } = {}) {
+  const out = [];
+  for (const { p } of busStops) {
+    let best = null;
+    for (const r of roads) {
+      if (!CAR_KINDS.has(r.kind) || r.width < 8) continue;
+      const segs = [...segments(r)];
+      const total = segs.reduce((acc, g) => acc + g.len, 0);
+      if (total < length) continue;
+      let s0 = 0;
+      for (const { a, len, d, n } of segs) {
+        const t = Math.max(0, Math.min(len, (p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]));
+        const q = [a[0] + d[0] * t, a[1] + d[1] * t];
+        const dist = Math.hypot(q[0] - p[0], q[1] - p[1]);
+        // 停靠區整個要在這條路上：太靠近路的兩端就往內挪
+        const shift = Math.max(length / 2 - (s0 + t), 0) - Math.max(s0 + t - (total - length / 2), 0);
+        if (dist < maxDist && (!best || dist < best.dist)) best = { dist, q: add(q, d, shift), d, n, w: r.width };
+        s0 += len;
+      }
+    }
+    if (!best) continue;
+    const s = (p[0] - best.q[0]) * best.n[0] + (p[1] - best.q[1]) * best.n[1] >= 0 ? 1 : -1;
+    out.push(rect(add(best.q, best.n, s * (best.w / 2 - depth / 2 - 0.35)), best.d, length / 2, depth / 2));
+  }
+  return out;
+}
