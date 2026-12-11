@@ -150,3 +150,27 @@ test('單向道：停止線與停等區只畫在來車那一側，橫跨整個�
   assert.ok(stopLines[0].c[0] < 50 && scooterBoxes[0].c[0] < 50, '車往 +x 開，從 x 小的那頭來');
   assert.ok(Math.abs(stopLines[0].c[1]) < 1e-9 && stopLines[0].hu > 5, '橫跨整個路面');
 });
+
+test('車道箭頭：在停止線後面、自己的車道上、指向行車方向', async () => {
+  const { laneArrows } = await import('../src/logic/roadmarks.js');
+  const arrows = laneArrows([crossing], [road], { signals: [[8, 3]] });
+  assert.equal(arrows.length, 4, '14 公尺雙向道每個方向兩個車道');
+  for (const a of arrows) {
+    // 往北（u.z>0）的車從南邊來，箭頭在斑馬線南邊、x<0 那半邊
+    if (a.u[1] > 0) assert.ok(a.c[1] < -8 && a.c[0] < 0);
+    else assert.ok(a.c[1] > 8 && a.c[0] > 0);
+    for (const [x] of corners(a)) assert.ok(Math.abs(x) < 7);
+  }
+  const one = { kind: 'secondary', width: 12, oneway: true, lanes: 3, line: [[0, -100], [0, 100]] };
+  const oa = laneArrows([crossing], [one]);
+  assert.equal(oa.length, 3);
+  assert.ok(oa.every((a) => a.c[1] < 0 && a.u[1] === 1), '單向道只有來車那頭');
+});
+
+test('公車停靠區：在站牌那一側的路邊、整個在路面上', async () => {
+  const { busBays } = await import('../src/logic/roadmarks.js');
+  const [bay] = busBays([{ p: [10, 5] }], [road]);
+  assert.ok(bay.c[0] > 0 && bay.c[0] + bay.hv <= 7 + 1e-9, '靠東邊（站牌那側）路邊');
+  assert.equal(busBays([{ p: [60, 0] }], [road]).length, 0, '離路太遠不畫');
+  assert.ok(busBays(campus.busStops, campus.roads).length >= 5);
+});

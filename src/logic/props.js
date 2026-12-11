@@ -179,3 +179,30 @@ export function lawnCurbs(lawns, paths, { step = 0.5, gap = 0.3, minLen = 0.8 } 
   }
   return out;
 }
+
+/**
+ * 「不在路面上」的判斷：離每條路（汽車道、校內車道、步道、樓梯）的路緣至少 clearance 公尺。
+ * 給小物（長椅、停車架、灌木）用，人走的地方不放障礙物。地下道不算（在地面下）。
+ * @returns {(p:[number,number]) => boolean}
+ */
+export function clearOfRoads(roads, clearance = 0.5) {
+  const list = roads.filter((r) => !r.tunnel && r.line.length >= 2).map((r) => {
+    const m = r.width / 2 + clearance;
+    const xs = r.line.map((q) => q[0]);
+    const zs = r.line.map((q) => q[1]);
+    return { r, m, box: [Math.min(...xs) - m, Math.max(...xs) + m, Math.min(...zs) - m, Math.max(...zs) + m] };
+  });
+  return (p) => !list.some(({ r, m, box: [x0, x1, z0, z1] }) => {
+    if (p[0] < x0 || p[0] > x1 || p[1] < z0 || p[1] > z1) return false;
+    for (let i = 0; i < r.line.length - 1; i++) {
+      const a = r.line[i];
+      const b = r.line[i + 1];
+      const dx = b[0] - a[0];
+      const dz = b[1] - a[1];
+      const L = dx * dx + dz * dz || 1;
+      const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / L));
+      if (Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dz) < m) return true;
+    }
+    return false;
+  });
+}
