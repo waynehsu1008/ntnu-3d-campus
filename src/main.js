@@ -20,14 +20,14 @@ import { applyPassages } from './logic/passages.js';
 import { roadLines, offsetLine } from './logic/roadlines.js';
 import { createPlanViewer } from './scene/planview.js';
 import { addTrackDetails } from './scene/sportsfield.js';
-import { campusProps, bikeRackSpots } from './logic/props.js';
+import { campusProps, bikeRackSpots, streetTrees } from './logic/props.js';
 import { pointInPolygon } from './logic/geometry.js';
 import { addCampusProps, addBikeRacks } from './scene/props.js';
 import { clampTarget } from './logic/mapview.js';
 import { planPhoto } from './logic/floors.js';
 import { styleFor, seedOf } from './logic/styles.js';
 import { brickFacade, cityFacades, roofTexture, asphaltTexture, pavingTexture, grassTexture, trackTexture } from './scene/textures.js';
-import { scatterTrees, addTrees, addCrossings, addRoadLines, addLamps, addBarriers, addRooftops, addVerticalSigns } from './scene/streetscape.js';
+import { scatterTrees, addTrees, addCrossings, addRoadLines, addLamps, addBarriers, addRooftops, addVerticalSigns, addTreePits } from './scene/streetscape.js';
 import { shopfrontTexture } from './scene/textures.js';
 import { createCharacter, preloadCharacterModel } from './scene/character.js';
 import { PLAYER_SPEED } from './logic/gait.js';
@@ -291,6 +291,7 @@ async function main() {
   // 街景
   const treePoints = [...(campus.trees ?? []), ...scatterTrees(campus.areas, 17)];
   const trees = addTrees(scene, treePoints, state.highQuality);
+  addTreePits(scene, streetTrees(campus.trees ?? [], campus.roads, campus.areas)); // 行道樹的方形樹穴
   // 路燈：OSM 標記的路燈，加上沿主要道路每 28 公尺補一盞（兩側交錯）
   const extraLamps = [];
   for (const rd of campus.roads) {

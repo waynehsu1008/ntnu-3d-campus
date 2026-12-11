@@ -26,3 +26,11 @@ test('腳踏車停車架：在門口旁、往外、整排都放得下', async ()
   assert.ok(Math.abs(spots[0].p[0]) >= 5, '不擋門口');
   assert.equal(bikeRackSpots([{ pos: [0, 0], facing: 0 }], () => false).length, 0);
 });
+
+test('行道樹：路邊人行道上的才放樹穴，草地裡、離路太遠、在路面上的不放', async () => {
+  const { streetTrees } = await import('../src/logic/props.js');
+  const roads = [{ kind: 'secondary', width: 14, line: [[0, 0], [100, 0]] }];
+  const areas = [{ kind: 'park', poly: [[60, 5], [90, 5], [90, 30], [60, 30]] }];
+  const out = streetTrees([[10, 9], [70, 9], [10, 30], [10, 2]], roads, areas);
+  assert.deepEqual(out, [[10, 9]]);
+});
