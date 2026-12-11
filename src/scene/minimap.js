@@ -87,7 +87,7 @@ function renderBase(campus, places) {
 }
 
 // 設施圖示（依校園配置圖）
-const ICONS = { food: ['🍴', '#e8792b'], atm: ['$', '#2f8f5b'], post: ['✉', '#b5543c'], nursing: ['哺', '#d94f8a'], health: ['+', '#c0392b'], book: ['書', '#2f6db5'], sport: ['⚽', '#5b6470'] };
+const ICONS = { food: ['🍴', '#e8792b'], atm: ['$', '#2f8f5b'], post: ['✉', '#b5543c'], nursing: ['哺', '#d94f8a'], health: ['+', '#c0392b'], book: ['書', '#2f6db5'], sport: ['⚽', '#5b6470'], bus: ['公', '#1f6fb5'], bike: ['單', '#e39a12'] };
 function drawIcon(g, x, y, key, r = 8) {
   const [glyph, color] = ICONS[key] ?? ['?', '#666'];
   g.beginPath();
@@ -217,6 +217,14 @@ export function createMinimap({ campus, places, mini, big, onWaypoint, onPlace =
       if (Math.hypot((mx - px) * zoom, (mz - pz) * zoom) > R - 10) continue; // 只畫小地圖範圍內的
       drawIcon(g, ...toScreen(pos), p.style.icons[0], 7);
     }
+    // 公車站、YouBike 站
+    for (const [key, list] of [['bus', campus.busStops ?? []], ['bike', campus.bikeStations ?? []]]) {
+      for (const { p: pos } of list) {
+        const [mx, mz] = base.toMap(...pos);
+        if (Math.hypot((mx - px) * zoom, (mz - pz) * zoom) > R - 10) continue;
+        drawIcon(g, ...toScreen(pos), key, 6);
+      }
+    }
     for (const q of state.quests ?? []) drawBlip(g, ...toScreen(q), '#ffd23f', '!');
     if (state.target) drawBlip(g, ...toScreen(state.target), '#c04dd8', '');
 
@@ -286,6 +294,9 @@ export function createMinimap({ campus, places, mini, big, onWaypoint, onPlace =
     g.font = `bold ${Math.round(Math.min(16, 10 + s * 1.5))}px "Microsoft JhengHei", sans-serif`;
     g.textAlign = 'center';
     g.textBaseline = 'middle';
+    for (const [key, list] of [['bus', campus.busStops ?? []], ['bike', campus.bikeStations ?? []]]) {
+      for (const { p: pos } of list) drawIcon(g, ...at(pos), key, 7);
+    }
     for (const p of places) {
       (p.style?.icons ?? []).forEach((key, i) => {
         const [ix, iy] = at(p.entrance?.pos ?? p.center);

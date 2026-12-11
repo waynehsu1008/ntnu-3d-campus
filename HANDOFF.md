@@ -1,0 +1,45 @@
+# 交接資料（2026-12-12）
+
+## 現況
+- 網站：https://waynehsu1008.github.io/ntnu-3d-campus/ （GitHub Pages，main 合併後自動部署）
+- Repo：waynehsu1008/ntnu-3d-campus，最新 main = PR #21 合併（地圖上的公車站與 YouBike 站、這份交接資料）
+- 測試：`node --test tests/*.test.mjs`，240 項全過
+- 本機執行：`node scripts/serve.mjs` → http://localhost:4173（`?hour=21` 看夜景）
+- 規則：看 `AGENTS.md`（純函式放 `src/logic/` 並附測試、不加 npm 套件、不呼叫外部 API、`verified` 沒對過官方資料保持 false、保留 OSM 授權、每版更新 `VERIFY.md`）
+- 每一版做了什麼、驗證了什麼：`VERIFY.md`（最新在最上面，目前到 v0.44）
+
+## 程式架構（找東西從這裡開始）
+| 位置 | 內容 |
+|---|---|
+| `src/main.js` | 組場景、操作、HUD、E 鍵互動（進建築、聊天、地下道） |
+| `src/data/campus.json` | OSM 轉出的建築、道路（含 `tunnel`、`oneway`、`lanes`）、樹、斑馬線、號誌、公車站 |
+| `src/data/styles.json` | 每棟建築的外觀、入口位置；`passages`（穿廊）；`showcase`（科工 TD 區走道的展示車與拿掉的樹，使用者指定） |
+| `src/data/tips.json` | 路人台詞：`tips`（地圖提示）、`life`（師大活動，來源在 `_sources`）、`byRole`（身分專屬） |
+| `src/logic/roadlines.js` | 道路標線（連續、路口斷開、單向道照 lanes） |
+| `src/logic/roadmarks.js` | 停止線、機車停等區、車道箭頭、公車停靠區、人孔蓋 |
+| `src/logic/props.js` | 長椅、停車架、行道樹、灌木、草地路緣、`clearOfRoads`（人行道不放東西） |
+| `src/logic/underpass.js` | 地下道入口與穿越 |
+| `src/scene/*.js` | 對應的 3D 畫法（traffic 車流與路人、showcase 拆裝中的車、underpass、landmarks 入口招牌…） |
+| `scripts/build-campus-data.mjs` | 從 OSM 重建 `campus.json`（需要網路；重建後要跑測試） |
+
+## 使用者給過的要求（不要違反）
+- 單機遊玩，不要做分享、連線功能
+- 人行道、步道上不要放障礙物
+- 道路標線要連續、跟實際吻合
+- 平面圖照使用者提供的照片描，不要直接貼照片
+- repo、commit、PR 不提任何參考遊戲的名字
+- 使用者的照片檔（class01.jpg、class02.jpg、ntnu01m.jpg、ntnu02m.jpg、入口對照圖.png）不要 commit
+
+## 流程
+1. 從 main 開分支 `feature/...`
+2. 改完跑測試、在瀏覽器確認（用另開的分頁，不要動使用者正在用的分頁）
+3. 更新 `VERIFY.md`，commit，push，開 PR，等 CI 的 `test` 過，合併
+4. 合併後看 `deploy` 有沒有成功。GitHub Pages 偶爾出錯（「artifact metadata failed」「No／Multiple artifacts named github-pages」）：不要「重跑失敗的工作」，到 GitHub 的 Actions 頁對 pages.yml 按 Run workflow（workflow_dispatch）重新跑一次就好（PR #20 那次就是這樣修好的）
+
+## 還沒做 / 可以接著做
+- 轉彎車道箭頭（目前一律直行，OSM 沒有轉向資料）
+- OSM 沒標 `lanes` 的路仍依路寬推算車道數
+- 其他路口逐一俯瞰檢查（已看過：和平東路×師大路、和平東路×新生南路、音樂系館旁）
+- 展示車、地下道入口外觀是示意，可以找實景照片再修
+- 實體手機效能沒有測過（場景物件變多）
+- 建築介紹 `verified` 大多仍是 false，需要對照學校官方資料

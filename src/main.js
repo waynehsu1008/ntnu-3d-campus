@@ -530,6 +530,8 @@ async function main() {
   $('bigmap-legend').innerHTML = [
     ...Object.entries(CATEGORY_COLORS).map(([k, c]) => `<div><i style="background:${c}"></i>${k}</div>`),
     '<div><i style="background:#fff;border:1.5px solid #2b3550;border-radius:1px"></i>有平面圖（點建築看）</div>',
+    '<div><i class="dot" style="background:#1f6fb5"></i>公車站</div>',
+    '<div><i class="dot" style="background:#e39a12"></i>YouBike 站</div>',
     '<div><i class="dot" style="background:#ffd23f"></i>任務地點</div>',
     '<div><i class="dot" style="background:#c04dd8"></i>目的地</div>',
     '<div><i style="background:#fff;clip-path:polygon(50% 0,100% 100%,50% 70%,0 100%)"></i>你</div>',
