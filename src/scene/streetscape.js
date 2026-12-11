@@ -33,25 +33,44 @@ export function addTrees(scene, points, highQuality) {
   crownGeo.translate(0, 3.9, 0);
   const crown2Geo = new THREE.IcosahedronGeometry(1.15, 1);
   crown2Geo.translate(0.6, 4.9, 0.3);
+  // 第三團樹冠（闊葉樹看起來比較蓬）與高瘦的尖頂樹（約四分之一）
+  const crown3Geo = new THREE.IcosahedronGeometry(1.05, 1);
+  crown3Geo.translate(-0.85, 4.2, -0.55);
+  const coneGeo = new THREE.ConeGeometry(1.25, 4.6, 8);
+  coneGeo.translate(0, 4.7, 0);
   const trunks = new THREE.InstancedMesh(trunkGeo, new THREE.MeshLambertMaterial({ color: 0x6b4f3a }), n);
   const crowns = new THREE.InstancedMesh(crownGeo, new THREE.MeshLambertMaterial({ color: 0xffffff }), n);
   const tops = new THREE.InstancedMesh(crown2Geo, new THREE.MeshLambertMaterial({ color: 0xffffff }), n);
+  const sides = new THREE.InstancedMesh(crown3Geo, new THREE.MeshLambertMaterial({ color: 0xffffff }), n);
+  const cones = new THREE.InstancedMesh(coneGeo, new THREE.MeshLambertMaterial({ color: 0xffffff }), n);
   const m = new THREE.Matrix4();
   const q = new THREE.Quaternion();
   const color = new THREE.Color();
-  const greens = [0x4f8a3c, 0x5f9a45, 0x3f7a3a, 0x6aa04f];
+  const greens = [0x4f8a3c, 0x5f9a45, 0x3f7a3a, 0x6aa04f, 0x55893a, 0x467f45];
+  const zero0 = new THREE.Matrix4().makeScale(0, 0, 0);
   points.forEach(([x, z], i) => {
     const h = hash(x, z);
+    const h2 = hash(z * 1.7 + 3, x * 0.3 - 1);
     const s = 0.7 + h * 0.5;
     q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), h * Math.PI * 2);
-    m.compose(new THREE.Vector3(x, 0, z), q, new THREE.Vector3(s, s, s));
+    // 樹冠稍微壓扁或拉高，每棵不一樣
+    m.compose(new THREE.Vector3(x, 0, z), q, new THREE.Vector3(s, s * (0.9 + h2 * 0.25), s));
     trunks.setMatrixAt(i, m);
-    crowns.setMatrixAt(i, m);
-    tops.setMatrixAt(i, m);
+    const columnar = h2 < 0.25;
+    crowns.setMatrixAt(i, columnar ? zero0 : m);
+    tops.setMatrixAt(i, columnar ? zero0 : m);
+    sides.setMatrixAt(i, columnar || h2 > 0.85 ? zero0 : m);
+    cones.setMatrixAt(i, columnar ? m : zero0);
     color.setHex(greens[Math.floor(h * greens.length) % greens.length]);
     crowns.setColorAt(i, color);
-    tops.setColorAt(i, color.offsetHSL(0, 0, 0.05));
+    cones.setColorAt(i, color.clone().offsetHSL(0.02, 0, -0.05));
+    tops.setColorAt(i, color.clone().offsetHSL(0, 0, 0.05));
+    sides.setColorAt(i, color.clone().offsetHSL(-0.01, 0.02, -0.03));
   });
+  for (const mesh of [sides, cones]) {
+    mesh.castShadow = highQuality;
+    scene.add(mesh);
+  }
   for (const mesh of [trunks, crowns, tops]) {
     mesh.castShadow = highQuality;
     mesh.receiveShadow = false;
