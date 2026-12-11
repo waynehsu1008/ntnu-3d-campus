@@ -142,6 +142,16 @@ function makeScooter(color, helmet, withRider = true, seed = 0) {
       part(new THREE.BoxGeometry(0.1, 0.07, 0.22), dark, sx * 0.13, 0.37, 0.24, lean); // 鞋
     }
   }
+  // 變化：約兩成是外送員（後座外送箱），約一成載乘客
+  if (withRider && seed > 0.8) {
+    const boxColor = seed > 0.9 ? 0xd70f64 : 0x06c167;
+    part(new THREE.BoxGeometry(0.46, 0.42, 0.42), lam(boxColor), 0, 1.12, -0.62, lean);
+    part(new THREE.BoxGeometry(0.47, 0.06, 0.43), lam(0xf4f4f0), 0, 1.36, -0.62, lean);
+  } else if (withRider && seed < 0.1) {
+    const p2 = lam(0x7a8aa0);
+    part(new THREE.CapsuleGeometry(0.15, 0.32, 4, 8), p2, 0, 1.3, -0.55, lean).rotation.x = 0.12;
+    part(new THREE.SphereGeometry(0.16, 12, 10), lam(0xf4f4f0), 0, 1.7, -0.5, lean);
+  }
   // 同一台車依材質合併（約 30 個零件 → 10 個左右），轉彎傾斜仍然作用在 lean 上
   const merged = mergeStatic(lean);
   lean.clear();
