@@ -127,3 +127,55 @@ export function hedgeSpots(polys, lawns, doors, { inset = 0.7, step = 1.3, reach
 export function clearTrees(trees, zones = []) {
   return trees.filter((t) => !zones.some(({ center: [x, z], radius }) => Math.hypot(t[0] - x, t[1] - z) < radius));
 }
+
+/**
+ * 草地邊緣的矮路緣石：沿草地多邊形每條邊，步道（或車道）穿過的地方斷開
+ * @param {[number,number][][]} lawns
+ * @param {{line:[number,number][], width:number}[]} paths 會穿過草地的路
+ * @returns {{a:[number,number], b:[number,number]}[]} 一段段直線
+ */
+export function lawnCurbs(lawns, paths, { step = 0.5, gap = 0.3, minLen = 0.8 } = {}) {
+  const segDist = (p, a, b) => {
+    const dx = b[0] - a[0];
+    const dz = b[1] - a[1];
+    const L = dx * dx + dz * dz || 1;
+    const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / L));
+    return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dz);
+  };
+  const boxes = paths.map((r) => {
+    const m = r.width / 2 + gap;
+    const xs = r.line.map((q) => q[0]);
+    const zs = r.line.map((q) => q[1]);
+    return [Math.min(...xs) - m, Math.max(...xs) + m, Math.min(...zs) - m, Math.max(...zs) + m];
+  });
+  const covered = (p) => paths.some((r, j) => {
+    const [x0, x1, z0, z1] = boxes[j];
+    if (p[0] < x0 || p[0] > x1 || p[1] < z0 || p[1] > z1) return false;
+    for (let i = 0; i < r.line.length - 1; i++) if (segDist(p, r.line[i], r.line[i + 1]) < r.width / 2 + gap) return true;
+    return false;
+  });
+  const out = [];
+  for (const poly of lawns) {
+    for (let i = 0; i < poly.length; i++) {
+      const a = poly[i];
+      const b = poly[(i + 1) % poly.length];
+      const L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (L < 0.01) continue;
+      const n = Math.max(1, Math.round(L / step));
+      let start = null;
+      const at = (k) => [a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n];
+      for (let k = 0; k <= n; k++) {
+        const free = !covered(at(k));
+        if (free && start === null) start = k;
+        if ((!free || k === n) && start !== null) {
+          const end = free ? k : k - 1;
+          const p = at(start);
+          const q = at(end);
+          if (Math.hypot(q[0] - p[0], q[1] - p[1]) >= minLen) out.push({ a: p, b: q });
+          start = null;
+        }
+      }
+    }
+  }
+  return out;
+}
