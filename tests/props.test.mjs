@@ -34,3 +34,17 @@ test('行道樹：路邊人行道上的才放樹穴，草地裡、離路太遠�
   const out = streetTrees([[10, 9], [70, 9], [10, 30], [10, 2]], roads, areas);
   assert.deepEqual(out, [[10, 9]]);
 });
+
+test('草地邊緣灌木：只種在靠近建築那一側的草地邊、往草地內、不擋門口', async () => {
+  const { hedgeSpots } = await import('../src/logic/props.js');
+  const building = [[0, 0], [20, 0], [20, 10], [0, 10]];
+  const lawn = [[-5, 13], [25, 13], [25, 40], [-5, 40]]; // 草地在建築北邊，中間隔 3 公尺鋪面
+  const spots = hedgeSpots([building], [lawn], [[10, 12]]);
+  assert.ok(spots.length > 5);
+  for (const s of spots) {
+    assert.ok(s.p[1] > 13 && s.p[0] > -5 && s.p[0] < 25, `應該在草地裡 ${s.p}`);
+    assert.ok(Math.hypot(s.p[0] - 10, s.p[1] - 12) >= 5, '擋到門口');
+  }
+  assert.ok(spots.filter((s) => s.p[1] < 14.5).length >= spots.length * 0.7, '大多數沿著靠建築的那一邊');
+  assert.ok(spots.every((s) => s.p[1] < 25), '離建築太遠的草地邊不種');
+});

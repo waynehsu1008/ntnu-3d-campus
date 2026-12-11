@@ -20,9 +20,9 @@ import { applyPassages } from './logic/passages.js';
 import { roadLines, offsetLine } from './logic/roadlines.js';
 import { createPlanViewer } from './scene/planview.js';
 import { addTrackDetails } from './scene/sportsfield.js';
-import { campusProps, bikeRackSpots, streetTrees } from './logic/props.js';
+import { campusProps, bikeRackSpots, streetTrees, hedgeSpots } from './logic/props.js';
 import { pointInPolygon } from './logic/geometry.js';
-import { addCampusProps, addBikeRacks } from './scene/props.js';
+import { addCampusProps, addBikeRacks, addHedges } from './scene/props.js';
 import { clampTarget } from './logic/mapview.js';
 import { planPhoto } from './logic/floors.js';
 import { styleFor, seedOf } from './logic/styles.js';
@@ -396,6 +396,9 @@ async function main() {
     && !extraLamps.some((l) => Math.abs(l[0] - q[0]) < 1.8 && Math.abs(l[1] - q[1]) < 1.8),
   inCampus);
   const propColliders = addCampusProps(scene, propSpots);
+  // 面向草地的建築牆腳種一排矮灌木（不擋門口）
+  const lawns = campus.areas.filter((a) => a.kind === 'park').map((a) => a.poly);
+  propColliders.push(...addHedges(scene, hedgeSpots(places.flatMap((pl) => pl.polys), lawns, doorSpots, { blockers: campus.buildings.filter((b) => !b.open).map((b) => b.poly) })));
   // 教學、生活類建築門口旁的腳踏車停車架
   const rackDoors = places.filter((pl) => ['教學', '生活'].includes(pl.category)).map((pl) => pl.entrance).filter(Boolean);
   const freeSpot = (q) => reachable(q) && !doorSpots.some((d) => Math.hypot(d[0] - q[0], d[1] - q[1]) < 3.5)
