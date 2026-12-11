@@ -17,17 +17,17 @@ import { sunState, mixColor, TIME_MODES, nextTimeMode } from './logic/daytime.js
 import { pickLine } from './logic/dialogue.js';
 import { tidyCrossings } from './logic/roadmarks.js';
 import { applyPassages } from './logic/passages.js';
+import { roadLines, offsetLine } from './logic/roadlines.js';
 import { createPlanViewer } from './scene/planview.js';
 import { addTrackDetails } from './scene/sportsfield.js';
 import { campusProps, bikeRackSpots } from './logic/props.js';
 import { pointInPolygon } from './logic/geometry.js';
 import { addCampusProps, addBikeRacks } from './scene/props.js';
 import { clampTarget } from './logic/mapview.js';
-import { parseDeepLink, shareUrl } from './logic/deeplink.js';
 import { planPhoto } from './logic/floors.js';
 import { styleFor, seedOf } from './logic/styles.js';
 import { brickFacade, cityFacades, roofTexture, asphaltTexture, pavingTexture, grassTexture, trackTexture } from './scene/textures.js';
-import { scatterTrees, addTrees, addCrossings, addRoadMarkings, addLamps, addBarriers, addRooftops, addVerticalSigns, addCurbs } from './scene/streetscape.js';
+import { scatterTrees, addTrees, addCrossings, addRoadLines, addLamps, addBarriers, addRooftops, addVerticalSigns } from './scene/streetscape.js';
 import { shopfrontTexture } from './scene/textures.js';
 import { createCharacter, preloadCharacterModel } from './scene/character.js';
 import { PLAYER_SPEED } from './logic/gait.js';
@@ -209,8 +209,10 @@ async function main() {
   for (const area of campus.areas) addFlat(scene, area.poly, areaMat[area.kind] ?? paving, area.kind === 'track' ? 0.08 : area.kind === 'pitch' ? 0.15 : 0.05); // 球場畫在跑道上面（內場草地不被跑道蓋住）
   addTrackDetails(scene, campus); // 操場：分道線、足球場標線、割草條紋、球門
   addRoads(scene, campus.roads);
-  addRoadMarkings(scene, campus.roads);
-  addCurbs(scene, campus.roads.filter((rd) => ['primary', 'secondary', 'tertiary', 'residential', 'unclassified'].includes(rd.kind)));
+  // 道路標線：同一條路接成連續的線，路口與斑馬線前停止（src/logic/roadlines.js）
+  const lines = roadLines(campus.roads, campus.crossings, campus.signals ?? []);
+  addRoadLines(scene, lines.filter((l) => l.color === 'curb'), 0.17); // 路緣石在標線下面
+  addRoadLines(scene, lines.filter((l) => l.color !== 'curb'), 0.19);
   addCrossings(scene, campus.crossings ?? []);
 
   // 建築材質：校內紅磚，校外三種立面
@@ -623,19 +625,6 @@ async function main() {
   setQuality(state.highQuality);
 
   $('help-close').onclick = () => ($('help').hidden = true);
-  // 分享連結打開時：?place= 直接選到那棟樓、?room= 直接顯示教室（等主程式其他部分都建好再做）
-  const link = parseDeepLink(location.search);
-  if (link.place || link.room) {
-    setTimeout(() => {
-      $('help').hidden = true;
-      if (link.place && placeById.has(link.place)) selectPlace(placeById.get(link.place), true);
-      if (link.room) {
-        const parsed = parseSchedule(link.room, roomPrefixes);
-        if (parsed) showRoomCard(parsed);
-        else toast(`找不到教室「${link.room}」`);
-      }
-    }, 0);
-  }
   $('btn-help').onclick = () => ($('help').hidden = false);
   $('btn-view').onclick = () => setFollowCamera(state.overview);
   $('btn-quality').onclick = () => setQuality(!state.highQuality);
@@ -744,8 +733,6 @@ async function main() {
     }
     const go = $('roomcard-go');
     go.hidden = !info.ok;
-    $('roomcard-share').hidden = !info.ok;
-    $('roomcard-share').onclick = () => copyLink(shareUrl(location.origin, location.pathname, { room: info.code }), info.code);
     go.onclick = () => {
       card.hidden = true;
       const place = placeById.get(info.placeId);
@@ -1457,7 +1444,6 @@ async function main() {
     renderInfoFloors(place);
     $('btn-info-plan').hidden = !hasFloors(place);
     $('btn-info-plan').onclick = () => openPlan(place);
-    $('btn-share').onclick = () => copyLink(shareUrl(location.origin, location.pathname, { place: place.id }), place.name);
     updateDistance();
     for (const p of places) tintPlace(p);
     refreshLabels();
@@ -1465,16 +1451,6 @@ async function main() {
       const target = new THREE.Vector3(place.center[0], 0, place.center[1]);
       if (state.overview) controls.target.copy(target);
       else lookToward(target);
-    }
-  }
-
-  /** 複製分享連結；瀏覽器不讓複製時把網址顯示出來 */
-  async function copyLink(url, name) {
-    try {
-      await navigator.clipboard.writeText(url);
-      toast(`已複製「${name}」的連結`);
-    } catch {
-      toast(url);
     }
   }
 
@@ -1696,9 +1672,25 @@ function addFlat(scene, poly, material, y) {
 function addRoads(scene, roads) {
   const car = [];
   const foot = [];
+  const isFoot = (r) => ['footway', 'path', 'steps', 'pedestrian', 'cycleway'].includes(r.kind);
   for (const r of roads) {
     const g = ribbonGeometry(r.line, r.width, 0);
-    (['footway', 'path', 'steps', 'pedestrian', 'cycleway'].includes(r.kind) ? foot : car).push(g);
+    (isFoot(r) ? foot : car).push(g);
+  }
+  // 路口：兩條以上的路交會的點補一塊圓形路面，轉角不會缺一塊三角形
+  for (const [list, geos] of [[roads.filter((r) => !isFoot(r)), car], [roads.filter(isFoot), foot]]) {
+    const nodes = new Map();
+    for (const r of list) {
+      r.line.forEach((p, i) => {
+        const k = `${Math.round(p[0] * 10)},${Math.round(p[1] * 10)}`;
+        const n = nodes.get(k) ?? { p, ways: 0, ends: 0, w: Infinity };
+        n.ways++;
+        if (i === 0 || i === r.line.length - 1) n.ends++;
+        n.w = Math.min(n.w, r.width); // 用最窄的路寬，T 字路口不會把柏油鋪到人行道上
+        nodes.set(k, n);
+      });
+    }
+    for (const n of nodes.values()) if (n.ways >= 2 && (n.ends > 0 || n.ways >= 3)) geos.push(discGeometry(n.p, n.w / 2));
   }
   const make = (geos, map, y) => {
     if (!geos.length) return;
@@ -1711,20 +1703,16 @@ function addRoads(scene, roads) {
   make(foot, pavingTexture(), 0.14);
 }
 
-// 折線 → 平放的帶狀網格
+// 折線 → 平放的帶狀網格（轉角斜接，彎道外側不會缺角）
 function ribbonGeometry(line, width, y) {
   const pos = [];
-  const half = width / 2;
+  const L = offsetLine(line, width / 2);
+  const R = offsetLine(line, -width / 2);
   for (let i = 0; i < line.length - 1; i++) {
-    const [x1, z1] = line[i];
-    const [x2, z2] = line[i + 1];
-    const len = Math.hypot(x2 - x1, z2 - z1) || 1;
-    const nx = (-(z2 - z1) / len) * half;
-    const nz = ((x2 - x1) / len) * half;
-    const a = [x1 + nx, y, z1 + nz];
-    const b2 = [x1 - nx, y, z1 - nz];
-    const c = [x2 + nx, y, z2 + nz];
-    const d = [x2 - nx, y, z2 - nz];
+    const a = [L[i][0], y, L[i][1]];
+    const b2 = [R[i][0], y, R[i][1]];
+    const c = [L[i + 1][0], y, L[i + 1][1]];
+    const d = [R[i + 1][0], y, R[i + 1][1]];
     pos.push(...a, ...b2, ...c, ...c, ...b2, ...d);
   }
   const geo = new THREE.BufferGeometry();
@@ -1737,6 +1725,23 @@ function ribbonGeometry(line, width, y) {
   // 讓法線一律朝上（帶子方向不一，避免背面被剔除）
   const n = geo.attributes.normal;
   for (let i = 0; i < n.count; i++) n.setXYZ(i, 0, 1, 0);
+  return geo;
+}
+
+/** 平放的圓形（路口補丁），貼圖座標用世界座標、法線朝上 */
+function discGeometry([cx, cz], r, seg = 18) {
+  const pos = [];
+  for (let i = 0; i < seg; i++) {
+    const a0 = (i / seg) * Math.PI * 2;
+    const a1 = ((i + 1) / seg) * Math.PI * 2;
+    pos.push(cx, 0, cz, cx + Math.cos(a0) * r, 0, cz + Math.sin(a0) * r, cx + Math.cos(a1) * r, 0, cz + Math.sin(a1) * r);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  const uv = [];
+  for (let i = 0; i < pos.length; i += 3) uv.push(pos[i], pos[i + 2]);
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(Array.from({ length: pos.length / 3 }, () => [0, 1, 0]).flat(), 3));
   return geo;
 }
 

@@ -2,7 +2,7 @@
 // 位置由 src/logic/roadmarks.js 算（有測試），這裡只負責畫。同一種東西合併成一個網格，物件數少。
 import * as THREE from 'three';
 import { canvasTexture, rng } from './textures.js';
-import { stopMarks, laneDashes, curbRedLines, manholes, drainGrates } from '../logic/roadmarks.js';
+import { stopMarks, manholes, drainGrates } from '../logic/roadmarks.js';
 
 const MARK_Y = 0.19; // 與 streetscape 的標線同高（柏油在 0.12）
 
@@ -131,7 +131,8 @@ export function addRoadDetails(scene, campus, nearby = () => true) {
   const { stopLines, scooterBoxes } = stopMarks(crossings, roads, { signals });
   const boxes = scooterBoxes.filter(keep);
   const white = [];
-  for (const r of [...stopLines.filter(keep), ...laneDashes(roads, { crossings }).filter(keep), ...boxes.flatMap((b) => boxOutline(b))]) pushRect(white, null, r, 0);
+  // 車道虛線、路緣紅線改由 roadlines.js 畫成連續的線（scene/streetscape.js addRoadLines）
+  for (const r of [...stopLines.filter(keep), ...boxes.flatMap((b) => boxOutline(b))]) pushRect(white, null, r, 0);
   if (white.length) scene.add(mesh(white, null, new THREE.MeshLambertMaterial({ color: 0xf2f2ee }), MARK_Y + 0.004));
 
   // 停等區裡的機車圖示：給等紅燈的騎士看。b.u 是騎士的右手方向（文字由左往右），
@@ -142,11 +143,6 @@ export function addRoadDetails(scene, campus, nearby = () => true) {
   if (decal.length) {
     scene.add(mesh(decal, decalUv, new THREE.MeshLambertMaterial({ map: scooterDecalTexture(), transparent: true, depthWrite: false }), MARK_Y + 0.006));
   }
-
-  // 路緣紅線
-  const red = [];
-  for (const r of curbRedLines(roads).filter(keep)) pushRect(red, null, r, 0);
-  if (red.length) scene.add(mesh(red, null, new THREE.MeshLambertMaterial({ color: 0xc0392b }), MARK_Y + 0.002));
 
   // 排水溝蓋
   const grates = [];

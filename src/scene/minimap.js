@@ -1,12 +1,13 @@
 // 小地圖（圓形、跟著鏡頭旋轉）與大地圖（M 鍵：滾輪／雙指縮放、拖曳平移；點建築看介紹與平面圖，點空地設定目的地）
 import { fitView, clampView, zoomAt, panBy, centerOn, toMap as viewToMap, isTap } from '../logic/mapview.js';
 import { pointInPolygon } from '../logic/geometry.js';
+import { roadLines } from '../logic/roadlines.js';
 const PX = 2; // 底圖每公尺幾個像素
 
 const COLORS = {
   bg: '#24303a',
   park: '#3e6a3c', forest: '#345c33', pitch: '#4c7d44', track: '#8a4a35', plaza: '#3b4752', water: '#3a6f9a',
-  road: '#8b97a3', foot: '#566470', city: '#3a4855', campus: '#c2563e', campusMisc: '#8e4a3a', campusGround: '#33404a',
+  road: '#8b97a3', roadEdge: '#5e6872', foot: '#566470', city: '#3a4855', campus: '#c2563e', campusMisc: '#8e4a3a', campusGround: '#33404a',
 };
 
 /** 建築類別的顏色（大地圖圖例也用這組） */
@@ -37,15 +38,40 @@ function renderBase(campus, places) {
   for (const ring of campus.meta.campusRings) poly(ring, COLORS.campusGround);
   for (const a of campus.areas) poly(a.poly, COLORS[a.kind] ?? COLORS.plaza);
   g.lineCap = g.lineJoin = 'round';
-  for (const foot of [true, false]) {
-    for (const r of campus.roads) {
-      const isFoot = ['footway', 'path', 'steps', 'pedestrian', 'cycleway'].includes(r.kind);
-      if (isFoot !== foot) continue;
-      g.strokeStyle = isFoot ? COLORS.foot : COLORS.road;
-      g.lineWidth = Math.max(1.5, r.width * PX * 0.9);
-      g.beginPath();
-      r.line.forEach(([x, z], i) => (i ? g.lineTo(tx(x), tz(z)) : g.moveTo(tx(x), tz(z))));
-      g.stroke();
+  const isFoot = (r) => ['footway', 'path', 'steps', 'pedestrian', 'cycleway'].includes(r.kind);
+  const strokeRoad = (r, color, extra) => {
+    g.strokeStyle = color;
+    g.lineWidth = Math.max(1.5, r.width * PX * 0.9 + extra);
+    g.beginPath();
+    r.line.forEach(([x, z], i) => (i ? g.lineTo(tx(x), tz(z)) : g.moveTo(tx(x), tz(z))));
+    g.stroke();
+  };
+  for (const r of campus.roads) if (isFoot(r)) strokeRoad(r, COLORS.foot, 0);
+  // 汽車道：先畫深色外框（路緣），再畫路面，路口自然接在一起
+  for (const r of campus.roads) if (!isFoot(r)) strokeRoad(r, COLORS.roadEdge, 2.2);
+  for (const r of campus.roads) if (!isFoot(r)) strokeRoad(r, COLORS.road, 0);
+  // 標線（雙黃線、車道線），跟 3D 場景同一套（src/logic/roadlines.js）
+  for (const l of roadLines(campus.roads, campus.crossings ?? [], campus.signals ?? [])) {
+    if (l.color === 'curb' || l.color === 'red') continue;
+    g.strokeStyle = l.color === 'yellow' ? '#e9c24a' : 'rgba(255,255,255,0.75)';
+    g.lineWidth = 0.7;
+    g.lineCap = 'butt';
+    g.beginPath();
+    l.line.forEach(([x, z], i) => (i ? g.lineTo(tx(x), tz(z)) : g.moveTo(tx(x), tz(z))));
+    g.stroke();
+  }
+  g.lineCap = 'round';
+  // 斑馬線
+  g.fillStyle = 'rgba(255,255,255,0.9)';
+  for (const { p, dir, width } of campus.crossings ?? []) {
+    const n = [-dir[1], dir[0]];
+    for (let w = -width / 2 + 0.6; w <= width / 2 - 0.6; w += 1.1) {
+      const c = [p[0] + n[0] * w, p[1] + n[1] * w];
+      g.save();
+      g.translate(tx(c[0]), tz(c[1]));
+      g.rotate(Math.atan2(dir[1], dir[0]));
+      g.fillRect(-1.8 * PX, -0.3 * PX, 3.6 * PX, 0.6 * PX);
+      g.restore();
     }
   }
   // 校內建築依類別上色（大地圖右下有圖例）

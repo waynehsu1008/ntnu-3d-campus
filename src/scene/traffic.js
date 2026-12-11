@@ -149,6 +149,56 @@ function makeScooter(color, helmet, withRider = true, seed = 0) {
   return g;
 }
 
+/**
+ * 騎腳踏車的人（YouBike 樣式：黃色車架、前面籃子），車頭朝 +z。
+ * 回傳 { g, wheels }：wheels 是兩個輪子，前進時轉動
+ */
+function makeCyclist(seed) {
+  const g = new THREE.Group();
+  const frame = lam(0xf2b705);
+  const dark = lam(0x1d1f24);
+  const grey = lam(0x8d939a);
+  const wheels = [];
+  for (const z of [0.55, -0.5]) {
+    const w = new THREE.Group();
+    w.position.set(0, 0.34, z);
+    const tireM = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.035, 6, 18), dark);
+    tireM.rotation.y = Math.PI / 2;
+    const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.6, 0.02), grey);
+    const spoke2 = spoke.clone();
+    spoke2.rotation.x = Math.PI / 2;
+    w.add(tireM, spoke, spoke2);
+    g.add(w);
+    wheels.push(w);
+  }
+  const bar = (len, x, y, z, rx, m = frame) => {
+    const b = part(new THREE.BoxGeometry(0.05, 0.05, len), m, x, y, z, g);
+    b.rotation.x = rx;
+    return b;
+  };
+  bar(0.75, 0, 0.55, 0.02, 0.5); // 下管（低跨式）
+  bar(0.5, 0, 0.62, -0.38, -1.1); // 座管
+  bar(0.45, 0, 0.62, 0.5, 0.35); // 前叉
+  part(new THREE.BoxGeometry(0.55, 0.04, 0.04), grey, 0, 0.98, 0.55, g); // 把手
+  part(new THREE.BoxGeometry(0.34, 0.22, 0.26), lam(0x3a3f44), 0, 0.88, 0.78, g); // 籃子
+  part(new THREE.BoxGeometry(0.14, 0.05, 0.26), dark, 0, 0.86, -0.45, g); // 座墊
+  // 騎士：上身前傾、戴帽子或沒戴
+  const shirts = [0x2f6db5, 0xe9e2d6, 0xc0392b, 0x3d6b4a, 0x2f3540, 0xd98a1f];
+  const shirt = lam(shirts[Math.floor(seed * 997) % shirts.length]);
+  const skin = lam(0xd9a98a);
+  const torso = part(new THREE.CapsuleGeometry(0.16, 0.38, 4, 8), shirt, 0, 1.28, -0.28, g);
+  torso.rotation.x = 0.32;
+  part(new THREE.SphereGeometry(0.13, 10, 8), skin, 0, 1.72, -0.12, g);
+  part(new THREE.SphereGeometry(0.135, 10, 8, 0, Math.PI * 2, 0, Math.PI / 2), lam(seed > 0.5 ? 0x15110f : 0x2e221b), 0, 1.76, -0.13, g); // 頭髮
+  for (const sx of [-1, 1]) {
+    const arm = part(new THREE.CapsuleGeometry(0.05, 0.45, 3, 6), shirt, sx * 0.2, 1.22, 0.2, g);
+    arm.rotation.x = 1.0;
+    const leg = part(new THREE.CapsuleGeometry(0.07, 0.55, 3, 6), lam(0x2a3140), sx * 0.11, 0.78, -0.2, g);
+    leg.rotation.x = sx * 0.5;
+  }
+  return { g, wheels };
+}
+
 function textTexture(text, bg, fg) {
   const c = document.createElement('canvas');
   c.width = 512;
@@ -383,6 +433,16 @@ export function createStreetLife(scene, campus, { center = [0, 0], radius = 320,
     }
   }
 
+  // 騎腳踏車經過的人：校內步道與校內車道上來回騎（比路人快）
+  const cyclists = [];
+  for (let i = 0; i < 8 && walkRoads.length; i++) {
+    const { path } = pickRoad(walkRoads);
+    const { g, wheels } = makeCyclist(r());
+    const agent = createAgent({ path, speed: 3.2 + r() * 1.2, offset: 0.6 + r() * 0.5, s: r() * path.length, dir: r() < 0.5 ? 1 : -1, restAtEnds: 0.5 });
+    scene.add(g);
+    cyclists.push({ g, wheels, agent, base: agent.speed });
+  }
+
   // 過馬路的人：有號誌的斑馬線（路段中間的穿越道、路口 25 公尺內的斑馬線）各一位，照行人號誌來回走
   const signalCrossings = [
     ...plan.midblock,
@@ -547,6 +607,19 @@ export function createStreetLife(scene, campus, { center = [0, 0], radius = 320,
         }
       });
       const walkerPos = walkers.map((w) => agentPose(w.agent).pos);
+      for (const cy of cyclists) {
+        // 前面有路人或玩家就放慢
+        const pose0 = agentPose(cy.agent);
+        const slow = blockedBy(pose0.pos, pose0.forward, playerPos, 4, 0.9) || walkerPos.some((q) => blockedBy(pose0.pos, pose0.forward, q, 3, 0.7));
+        cy.agent.speed = slow ? 0.8 : cy.base;
+        stepAgent(cy.agent, dt);
+        const p = agentPose(cy.agent);
+        cy.g.position.set(p.pos[0], 0.14, p.pos[1]);
+        cy.g.rotation.y = p.heading;
+        const moving = cy.agent.rest > 0 ? 0 : cy.agent.speed;
+        for (const w of cy.wheels) w.rotation.x += (moving * dt) / 0.32;
+        cy.g.visible = Math.hypot(p.pos[0] - camPos[0], p.pos[1] - camPos[1]) < 220;
+      }
       for (const [wi, w] of walkers.entries()) {
         if (w.crosser) {
           const c = w.crosser;
