@@ -2,7 +2,7 @@
 
 ## 現況
 - 網站：https://waynehsu1008.github.io/ntnu-3d-campus/ （GitHub Pages，main 合併後自動部署）
-- Repo：waynehsu1008/ntnu-3d-campus，最新 main = PR #21 合併（地圖上的公車站與 YouBike 站、這份交接資料）
+- Repo：waynehsu1008/ntnu-3d-campus，最新 main = PR #22 合併（部署自動重試）
 - 測試：`node --test tests/*.test.mjs`，240 項全過
 - 本機執行：`node scripts/serve.mjs` → http://localhost:4173（`?hour=21` 看夜景）
 - 規則：看 `AGENTS.md`（純函式放 `src/logic/` 並附測試、不加 npm 套件、不呼叫外部 API、`verified` 沒對過官方資料保持 false、保留 OSM 授權、每版更新 `VERIFY.md`）
@@ -34,7 +34,7 @@
 1. 從 main 開分支 `feature/...`
 2. 改完跑測試、在瀏覽器確認（用另開的分頁，不要動使用者正在用的分頁）
 3. 更新 `VERIFY.md`，commit，push，開 PR，等 CI 的 `test` 過，合併
-4. 合併後看 `deploy` 有沒有成功。GitHub Pages 偶爾出錯（「artifact metadata failed」「No／Multiple artifacts named github-pages」）：不要「重跑失敗的工作」，到 GitHub 的 Actions 頁對 pages.yml 按 Run workflow（workflow_dispatch）重新跑一次就好（PR #20 那次就是這樣修好的）
+4. 合併後看 `deploy` 有沒有成功。GitHub Pages 偶爾出錯（「artifact metadata failed」「No／Multiple artifacts named github-pages」）：不要「重跑失敗的工作」，到 GitHub 的 Actions 頁對 pages.yml 按 Run workflow（workflow_dispatch）重新跑一次就好（PR #20、#21 那次就是這樣修好的）。PR #22 起 workflow 會自動等 30 秒重試一次，應該比較少遇到
 
 ## 還沒做 / 可以接著做
 - 轉彎車道箭頭（目前一律直行，OSM 沒有轉向資料）

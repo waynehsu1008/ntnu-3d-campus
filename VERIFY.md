@@ -1,5 +1,11 @@
 # VERIFY
 
+## v0.45 部署自動重試（2026-12-12）
+
+- PR #18、#20、#21 合併後的部署都失敗在 `deploy-pages`（剛上傳的 artifact 查不到），手動重跑就成功
+- `pages.yml`：第一次部署失敗時等 30 秒再試一次；PR 的測試和 main 的部署分開排隊，PR 不會取消 main 的部署
+- 驗證：合併後看 main 的部署結果（見 PR #22）
+
 ## v0.44 地圖上的公車站與 YouBike 站、交接資料（2026-12-12）
 
 - 大地圖、小地圖加上公車站（藍色「公」）與 YouBike 站（橘色「單」）圖示，位置來自 OSM（`campus.json` 的 busStops、bikeStations）；大地圖圖例加這兩項
