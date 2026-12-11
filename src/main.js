@@ -20,7 +20,7 @@ import { applyPassages } from './logic/passages.js';
 import { roadLines, offsetLine } from './logic/roadlines.js';
 import { createPlanViewer } from './scene/planview.js';
 import { addTrackDetails } from './scene/sportsfield.js';
-import { campusProps, bikeRackSpots, streetTrees, hedgeSpots } from './logic/props.js';
+import { campusProps, bikeRackSpots, streetTrees, hedgeSpots, clearTrees } from './logic/props.js';
 import { pointInPolygon } from './logic/geometry.js';
 import { addCampusProps, addBikeRacks, addHedges } from './scene/props.js';
 import { clampTarget } from './logic/mapview.js';
@@ -54,6 +54,7 @@ import { createMinimap, CATEGORY_COLORS } from './scene/minimap.js';
 import { createStreetLife, setTrafficNight } from './scene/traffic.js';
 import { underpassStairs, underpassExit, exitPose, isTunnel } from './logic/underpass.js';
 import { addUnderpassStairs } from './scene/underpass.js';
+import { addShowcaseCars } from './scene/showcase.js';
 
 const $ = (id) => document.getElementById(id);
 // 主角速度與動作原速對齊，腳步才不會滑（src/logic/gait.js）
@@ -99,6 +100,8 @@ async function main() {
   const stairs = underpassStairs(campus.roads);
   campus.tunnels = campus.roads.filter(isTunnel);
   campus.roads = campus.roads.filter((r) => !isTunnel(r));
+  // 使用者指定拿掉的樹（科工 TD 區入口前，styles.json 的 showcase）
+  campus.trees = clearTrees(campus.trees ?? [], styles.showcase?.clearTrees);
   // 一樓挑空的穿廊：從底下走得過去，只有柱子擋（styles.json 的 passages）
   Object.assign(campus, applyPassages(campus, styles.passages));
   const loadingText = (t) => {
@@ -411,6 +414,7 @@ async function main() {
     && !propSpots.some((o) => Math.hypot(o.p[0] - q[0], o.p[1] - q[1]) < 2.5);
   propColliders.push(...addBikeRacks(scene, bikeRackSpots(rackDoors, freeSpot)));
   propColliders.push(...addUnderpassStairs(scene, stairs));
+  propColliders.push(...addShowcaseCars(scene, styles.showcase?.cars)); // 機械大樓旁的展示車
   const colliders = campusColliders(campus, { trees: treePoints, lamps: [...(campus.lamps ?? []), ...extraLamps], signals: [], capsules: [...life.staticColliders, ...gateColliders, ...extrasColliders, ...propColliders] });
 
   // 校內建築：每個地點一個網格，可點選、可變色
