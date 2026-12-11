@@ -171,7 +171,7 @@ for (const way of ways.values()) {
   if (t.highway && ROAD_WIDTH[t.highway]) {
     const line = wayPoints(way);
     if (line && line.length >= 2) {
-      roads.push({ id: `w${way.id}`, name: t.name ?? null, kind: t.highway, width: ROAD_WIDTH[t.highway], line });
+      roads.push({ id: `w${way.id}`, name: t.name ?? null, kind: t.highway, width: ROAD_WIDTH[t.highway], line, ...(t.tunnel === 'yes' ? { tunnel: true } : {}) }); // 地下道不畫在地面上
     }
   }
 }

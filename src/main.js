@@ -52,6 +52,8 @@ import { entranceFor } from './logic/places.js';
 import { buildInteriorScene } from './scene/interiors.js';
 import { createMinimap, CATEGORY_COLORS } from './scene/minimap.js';
 import { createStreetLife, setTrafficNight } from './scene/traffic.js';
+import { underpassStairs, underpassExit, exitPose, isTunnel } from './logic/underpass.js';
+import { addUnderpassStairs } from './scene/underpass.js';
 
 const $ = (id) => document.getElementById(id);
 // 主角速度與動作原速對齊，腳步才不會滑（src/logic/gait.js）
@@ -93,6 +95,10 @@ async function main() {
   );
   // 斑馬線：只留在汽車道上的，貼齊道路、長度等於路寬、去掉重複（停止線、車道線也用整理後的）
   campus.crossings = tidyCrossings(campus.crossings ?? [], campus.roads);
+  // 地下道在地面下：不畫成人行道，只畫樓梯入口；按 E 從另一頭出來
+  const stairs = underpassStairs(campus.roads);
+  campus.tunnels = campus.roads.filter(isTunnel);
+  campus.roads = campus.roads.filter((r) => !isTunnel(r));
   // 一樓挑空的穿廊：從底下走得過去，只有柱子擋（styles.json 的 passages）
   Object.assign(campus, applyPassages(campus, styles.passages));
   const loadingText = (t) => {
@@ -404,6 +410,7 @@ async function main() {
   const freeSpot = (q) => reachable(q) && !doorSpots.some((d) => Math.hypot(d[0] - q[0], d[1] - q[1]) < 3.5)
     && !propSpots.some((o) => Math.hypot(o.p[0] - q[0], o.p[1] - q[1]) < 2.5);
   propColliders.push(...addBikeRacks(scene, bikeRackSpots(rackDoors, freeSpot)));
+  propColliders.push(...addUnderpassStairs(scene, stairs));
   const colliders = campusColliders(campus, { trees: treePoints, lamps: [...(campus.lamps ?? []), ...extraLamps], signals: [], capsules: [...life.staticColliders, ...gateColliders, ...extrasColliders, ...propColliders] });
 
   // 校內建築：每個地點一個網格，可點選、可變色
@@ -489,6 +496,7 @@ async function main() {
   let activeScene = scene;
   let lastHeading = 0;
   let nearDoor = null;
+  let nearStair = -1; // 靠近哪個地下道入口
 
   // 小地圖
   const minimap = createMinimap({
@@ -993,6 +1001,7 @@ async function main() {
       return;
     }
     if (nearDoor) return enterPlace(nearDoor.place, { via: nearDoor.entrance });
+    if (nearStair >= 0) return walkUnderpass(nearStair);
     const w = life.nearestWalker(playerPos());
     if (w) {
       const nq = nextQuest(quests, state.visited);
@@ -1050,16 +1059,42 @@ async function main() {
         }
       }
     }
+    nearStair = nearDoor ? -1 : stairs.findIndex((st) => {
+      const front = [st.top[0] - st.dir[0] * 0.8, st.top[1] - st.dir[1] * 0.8];
+      return underpassExit(stairs, stairs.indexOf(st)) >= 0 && Math.hypot(front[0] - pos[0], front[1] - pos[1]) < 2.4;
+    });
     if (nearDoor) {
       el.hidden = false;
       el.innerHTML = '<kbd>E</kbd> 進入 <b></b>';
       el.querySelector('b').textContent = nearDoor.entrance.name ?? nearDoor.place.name;
+    } else if (nearStair >= 0) {
+      el.hidden = false;
+      el.innerHTML = '<kbd>E</kbd> 走地下道到對面';
     } else if (life.nearestWalker(pos)) {
       el.hidden = false;
       el.innerHTML = '<kbd>E</kbd> 聊天';
     } else {
       el.hidden = true;
     }
+  }
+
+  // 地下道：淡出、從另一頭的樓梯口出來，鏡頭跟著搬過去
+  function walkUnderpass(i) {
+    const j = underpassExit(stairs, i);
+    if (j < 0) return;
+    const { pos, heading } = exitPose(stairs[j]);
+    fade(() => {
+      const dx = pos[0] - player.position.x;
+      const dz = pos[1] - player.position.z;
+      player.position.set(pos[0], 0, pos[1]);
+      player.rotation.y = heading;
+      camera.position.x += dx;
+      camera.position.z += dz;
+      controls.target.x += dx;
+      controls.target.z += dz;
+      state.autoWalk = false;
+      toast('穿過地下道到對面了');
+    });
   }
 
   async function fade(fn) {
