@@ -52,11 +52,38 @@ export function sliceLine(line, cum, s0, s1) {
 }
 
 /**
+ * 補齊 OSM 未標 lanes 的汽車道：從同名、同單雙向、同等級且相接（優先）或最近的路段繼承 lanes，
+ * 避免同一條大路跨過路口後車道數突然從 2 道跳成 4 道（例如金山南路二段北行、和平東路一段路口段）。
+ */
+export function fillMissingLanes(roads) {
+  const car = roads.filter((r) => CAR.has(r.kind) && r.line.length >= 2);
+  const withLanes = car.filter((r) => r.lanes > 0 && r.name);
+  const endpoints = (r) => [key(r.line[0]), key(r.line.at(-1))];
+  const midOf = (r) => r.line[Math.floor(r.line.length / 2)];
+  return roads.map((r) => {
+    if (!CAR.has(r.kind) || r.lanes > 0 || !r.name || r.line.length < 2) return r;
+    const cands = withLanes.filter((o) => o.name === r.name && o.kind === r.kind && !!o.oneway === !!r.oneway);
+    if (!cands.length) return r;
+    const eps = new Set(endpoints(r));
+    const connected = cands.find((o) => endpoints(o).some((k) => eps.has(k)));
+    if (connected) return { ...r, lanes: connected.lanes };
+    const m = midOf(r);
+    let best = null;
+    for (const o of cands) {
+      const om = midOf(o);
+      const d = Math.hypot(om[0] - m[0], om[1] - m[1]);
+      if (!best || d < best.d) best = { d, lanes: o.lanes };
+    }
+    return best ? { ...r, lanes: best.lanes } : r;
+  });
+}
+
+/**
  * 把同名、同種類、首尾相接而且方向接近的路段接成一條（中間那個點只有這兩段路經過才接）
  * @returns {{kind:string, width:number, name:string|null, line:[number,number][]}[]}
  */
 export function chainRoads(roads) {
-  const list = roads.filter((r) => CAR.has(r.kind) && r.line.length >= 2).map((r) => ({ ...r, line: [...r.line] }));
+  const list = fillMissingLanes(roads).filter((r) => CAR.has(r.kind) && r.line.length >= 2).map((r) => ({ ...r, line: [...r.line] }));
   const degree = new Map();
   for (const r of list) for (const p of r.line) degree.set(key(p), (degree.get(key(p)) ?? 0) + 1);
   let merged = true;

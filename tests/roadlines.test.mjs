@@ -91,3 +91,16 @@ test('單向道不會被反過來接（折線方向是行車方向）', () => {
   assert.equal(chainRoads([a, b]).length, 2);
   assert.equal(chainRoads([{ ...a, oneway: undefined }, { ...b, oneway: undefined }]).length, 1);
 });
+
+test('缺漏 lanes 的汽車道由同名同向路段補齊，不會跨路口突變車道數', async () => {
+  const { fillMissingLanes } = await import('../src/logic/roadlines.js');
+  const campus = JSON.parse(fs.readFileSync(new URL('../src/data/campus.json', import.meta.url), 'utf8'));
+  const filled = fillMissingLanes(campus.roads);
+  const jinshan = filled.filter((r) => r.name === '金山南路二段');
+  assert.ok(jinshan.length >= 4);
+  assert.ok(jinshan.every((r) => r.lanes === 2), `金山南路二段應皆為 2 車道：${jinshan.map((r) => r.lanes)}`);
+  const heping = filled.filter((r) => r.name === '和平東路一段');
+  assert.ok(heping.every((r) => r.lanes > 0), '和平東路一段每段都有車道數');
+  // 單點折線傳入 offsetLine 不拋錯
+  assert.deepEqual(offsetLine([[1, 2]], 1), [[1, 2]]);
+});
