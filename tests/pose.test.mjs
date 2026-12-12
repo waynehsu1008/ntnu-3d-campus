@@ -1,34 +1,52 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { computeAnimePose, blinkWeight } from '../src/logic/pose.js';
+import { computeAnimePose, blinkWeight, cadenceHz } from '../src/logic/pose.js';
 
 test('站立時雙臂自然垂下（不是 T-pose）、雙腿微開垂直不內夾', () => {
   const pose = computeAnimePose({ phase: 0, clock: 0, moveBlend: 0, runBlend: 0 });
-  assert.ok(pose.bones.J_Bip_L_UpperArm[2] > 1.3, '左臂應自然貼身垂放 (+Z)');
-  assert.ok(pose.bones.J_Bip_R_UpperArm[2] < -1.3, '右臂應自然貼身垂放 (-Z)');
+  assert.ok(pose.bones.J_Bip_L_UpperArm[2] > 1.35, '左臂應自然貼身垂放 (+Z)');
+  assert.ok(pose.bones.J_Bip_R_UpperArm[2] < -1.35, '右臂應自然貼身垂放 (-Z)');
   assert.equal(pose.bones.J_Bip_L_UpperLeg[0], 0);
   assert.equal(pose.bones.J_Bip_R_UpperLeg[0], 0);
   assert.ok(pose.bones.J_Bip_L_UpperLeg[2] < 0, '左腿微往外側 (-X) 開立');
   assert.ok(pose.bones.J_Bip_R_UpperLeg[2] > 0, '右腿微往外側 (+X) 開立');
 });
 
-test('走路與跑步時手腳反向擺動，膝蓋只往後彎（<= 0）', () => {
-  const walk = computeAnimePose({ phase: Math.PI / 2, clock: 1, moveBlend: 1, runBlend: 0 });
-  const run = computeAnimePose({ phase: Math.PI / 2, clock: 1, moveBlend: 1, runBlend: 1 });
-  // 左腿向前抬時，右臂向前擺、左臂向後擺
-  assert.ok(walk.bones.J_Bip_L_UpperLeg[0] > 0.3);
-  assert.ok(walk.bones.J_Bip_R_UpperLeg[0] < -0.3);
-  assert.ok(walk.bones.J_Bip_R_UpperArm[0] > 0.2);
-  assert.ok(walk.bones.J_Bip_L_UpperArm[0] < -0.2);
-  // 跑步幅度比走路大，且軀幹前傾更明顯
+test('走路與跑步時手腳反向擺動，膝蓋不反折且跑步落地維持屈膝緩衝', () => {
+  // phase = 0：左腿向前跨出、右腿在後；此時右臂向前擺、左臂向後擺
+  const walk = computeAnimePose({ phase: 0, clock: 1, moveBlend: 1, runBlend: 0 });
+  const run = computeAnimePose({ phase: 0, clock: 1, moveBlend: 1, runBlend: 1 });
+  assert.ok(walk.bones.J_Bip_L_UpperLeg[0] > 0.25);
+  assert.ok(walk.bones.J_Bip_R_UpperLeg[0] < -0.2);
+  assert.ok(walk.bones.J_Bip_R_UpperArm[0] > 0.15);
+  assert.ok(walk.bones.J_Bip_L_UpperArm[0] < -0.15);
+
+  // 跑步幅度與軀幹前傾大於走路，且手肘緊實彎曲、手指握拳
   assert.ok(run.bones.J_Bip_L_UpperLeg[0] > walk.bones.J_Bip_L_UpperLeg[0]);
   assert.ok(run.bones.J_Bip_C_Spine[0] < walk.bones.J_Bip_C_Spine[0]);
-  // 任何相位下膝蓋都不會往前反折（rx <= 0）
+  assert.ok(run.bones.J_Bip_R_LowerArm[1] > 1.2, '跑步時手肘應緊實彎曲避免手臂僵直平伸');
+  assert.ok(run.bones.J_Bip_L_Index1[2] > 0.7, '跑步時手指應自然微握拳');
+  // 跑步時手臂前擺克制（不向前平舉超過 30°），後擺更有力
+  assert.ok(run.bones.J_Bip_R_UpperArm[0] < 0.55);
+
+  // 任何相位下膝蓋都不會往前反折，且跑步任何相位都保留微屈緩衝（<= -0.15）
   for (let i = 0; i < 32; i++) {
-    const p = computeAnimePose({ phase: (i / 32) * Math.PI * 2, clock: i * 0.1, moveBlend: 1, runBlend: 1 });
-    assert.ok(p.bones.J_Bip_L_LowerLeg[0] <= 0);
-    assert.ok(p.bones.J_Bip_R_LowerLeg[0] <= 0);
+    const ph = (i / 32) * Math.PI * 2;
+    const pw = computeAnimePose({ phase: ph, clock: i * 0.1, moveBlend: 1, runBlend: 0 });
+    const pr = computeAnimePose({ phase: ph, clock: i * 0.1, moveBlend: 1, runBlend: 1 });
+    assert.ok(pw.bones.J_Bip_L_LowerLeg[0] < 0 && pw.bones.J_Bip_R_LowerLeg[0] < 0);
+    assert.ok(pr.bones.J_Bip_L_LowerLeg[0] <= -0.15 && pr.bones.J_Bip_R_LowerLeg[0] <= -0.15);
   }
+});
+
+test('步頻隨速度自然提升且有上限，不會像快轉電風扇', () => {
+  assert.equal(cadenceHz(0, 0), 0);
+  const npc = cadenceHz(1.2, 0);
+  const walk = cadenceHz(4.0, 0);
+  const run = cadenceHz(7.0, 1);
+  assert.ok(npc >= 0.7 && npc <= 1.1, `路人步頻 ${npc}`);
+  assert.ok(walk > npc && walk <= 1.7, `主角走路步頻 ${walk}`);
+  assert.ok(run > walk && run <= 2.0, `主角跑步步頻 ${run}`);
 });
 
 test('揮手動作會把右臂舉高且隨時間左右擺動', () => {

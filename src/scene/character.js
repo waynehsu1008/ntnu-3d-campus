@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { materialRole, outlineWidthFor, personFor, PLAYER_PERSON } from '../logic/people.js';
 import { gaitFor, strideOf } from '../logic/gait.js';
-import { computeAnimePose, POSE_STRIDE } from '../logic/pose.js';
+import { computeAnimePose, cadenceHz } from '../logic/pose.js';
 
 const HEIGHT = 1.72; // 統一身高（公尺）
 const OUTLINE_COLOR = 0x281e24; // 日漫深暖咖啡黑墨線（比純黑自然、更有彩漫質感）
@@ -238,9 +238,8 @@ async function modelCharacter(template, person, { ring = false, shadow = false, 
       waveBlend += (targetWave - waveBlend) * Math.min(1, dt * 8);
 
       if (moveBlend > 0.01) {
-        // 依實際速度與步幅推進相位，腳步自然貼地不滑動
-        const strideLen = POSE_STRIDE.walk * (1 - runBlend) + POSE_STRIDE.run * runBlend;
-        phase += (Math.PI * 2 * Math.max(smooth, 0.2) / strideLen) * dt;
+        // 依自然步頻（Hz）推進步態相位，路人悠閒漫步、主角步行輕快、按 Shift 衝刺俐落
+        phase += Math.PI * 2 * cadenceHz(smooth, runBlend) * dt;
       }
       applyPose();
     },
