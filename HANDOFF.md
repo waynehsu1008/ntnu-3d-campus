@@ -2,11 +2,11 @@
 
 ## 現況
 - 網站：https://waynehsu1008.github.io/ntnu-3d-campus/ （GitHub Pages，main 合併後自動部署）
-- Repo：waynehsu1008/ntnu-3d-campus，最新 main = PR #22 合併（部署自動重試）
-- 測試：`node --test tests/*.test.mjs`，240 項全過
+- Repo：waynehsu1008/ntnu-3d-campus，最新 main = v0.49（日漫風角色模型、生活機能點與任務擴充、路口車道數與轉彎箭頭、地下道與展示車外觀細節）
+- 測試：`node --test tests/*.test.mjs`，251 項全過
 - 本機執行：`node scripts/serve.mjs` → http://localhost:4173（`?hour=21` 看夜景）
 - 規則：看 `AGENTS.md`（純函式放 `src/logic/` 並附測試、不加 npm 套件、不呼叫外部 API、`verified` 沒對過官方資料保持 false、保留 OSM 授權、每版更新 `VERIFY.md`）
-- 每一版做了什麼、驗證了什麼：`VERIFY.md`（最新在最上面，目前到 v0.44）
+- 每一版做了什麼、驗證了什麼：`VERIFY.md`（最新在最上面，目前到 v0.49）
 
 ## 程式架構（找東西從這裡開始）
 | 位置 | 內容 |
@@ -15,8 +15,11 @@
 | `src/data/campus.json` | OSM 轉出的建築、道路（含 `tunnel`、`oneway`、`lanes`）、樹、斑馬線、號誌、公車站 |
 | `src/data/styles.json` | 每棟建築的外觀、入口位置；`passages`（穿廊）；`showcase`（科工 TD 區走道的展示車與拿掉的樹，使用者指定） |
 | `src/data/tips.json` | 路人台詞：`tips`（地圖提示）、`life`（師大活動，來源在 `_sources`）、`byRole`（身分專屬） |
-| `src/logic/roadlines.js` | 道路標線（連續、路口斷開、單向道照 lanes） |
-| `src/logic/roadmarks.js` | 停止線、機車停等區、車道箭頭、公車停靠區、人孔蓋 |
+| `src/data/poi.json` | OSM 轉出的 24 處生活機能點（ATM、郵局／郵筒、便利商店、校內餐飲），搭配公車站與 YouBike 共 39 處 |
+| `src/logic/poi.js` | 生活機能點彙整、搜尋（依距離排序）、大地圖點擊命中與室外可抵達找路目標 |
+| `src/logic/pose.js` | VRM Humanoid 標準骨架程序化動作（站姿、走跑、揮手、眨眼） |
+| `src/logic/roadlines.js` | 道路標線（連續、路口斷開、單向道照 lanes、同名同向路段補齊缺漏 lanes） |
+| `src/logic/roadmarks.js` | 停止線、機車停等區、路口轉彎車道箭頭（6 種方向）、公車停靠區、人孔蓋 |
 | `src/logic/props.js` | 長椅、停車架、行道樹、灌木、草地路緣、`clearOfRoads`（人行道不放東西） |
 | `src/logic/underpass.js` | 地下道入口與穿越 |
 | `src/scene/*.js` | 對應的 3D 畫法（traffic 車流與路人、showcase 拆裝中的車、underpass、landmarks 入口招牌…） |
@@ -37,9 +40,8 @@
 4. 合併後看 `deploy` 有沒有成功。GitHub Pages 偶爾出錯（「artifact metadata failed」「No／Multiple artifacts named github-pages」）：不要「重跑失敗的工作」，到 GitHub 的 Actions 頁對 pages.yml 按 Run workflow（workflow_dispatch）重新跑一次就好（PR #20、#21 那次就是這樣修好的）。PR #22 起 workflow 會自動等 30 秒重試一次，應該比較少遇到
 
 ## 還沒做 / 可以接著做
-- 轉彎車道箭頭（目前一律直行，OSM 沒有轉向資料）
-- OSM 沒標 `lanes` 的路仍依路寬推算車道數
-- 其他路口逐一俯瞰檢查（已看過：和平東路×師大路、和平東路×新生南路、音樂系館旁）
-- 展示車、地下道入口外觀是示意，可以找實景照片再修
-- 實體手機效能沒有測過（場景物件變多）
-- 建築介紹 `verified` 大多仍是 false，需要對照學校官方資料
+- 建築介紹 `verified` 目前皆仍是 false，需要逐棟對照臺師大官方網站確認後再改為 true
+- 實體手機效能與首次載入時間沒有測過（目前 7 款日漫模型合計約 14.8 MB）
+- 轉彎車道箭頭係由路網幾何自動推算，若需對應特定路口禁左／專用道標誌可再手動微調
+- 展示車與地下道入口已有臺北地下道與實習工場細節示意，若有現場實景照片可再微調
+- 較遠的校外路口（如羅斯福路×南昌路）可再抽檢俯瞰
