@@ -96,3 +96,15 @@ test('clearOfRoads：路面（含步道）和路緣外 clearance 內都不行，
   assert.equal(free([5, 1.6]), true);
   assert.equal(free([5, 20]), true);
 });
+
+test('shouldHideTreeCanopy：只有鏡頭真正鑽進樹冠內部才隱藏，角色靠近或一般經過不消失', async () => {
+  const { shouldHideTreeCanopy } = await import('../src/logic/props.js');
+  // 鏡頭離樹 2.5～4 公尺（一般走路經過樹旁）：不應隱藏
+  assert.equal(shouldHideTreeCanopy([10, 10], { x: 12.5, y: 2.8, z: 10 }), false);
+  assert.equal(shouldHideTreeCanopy([10, 10], { x: 11.8, y: 2.8, z: 10 }), false);
+  // 鏡頭低於樹冠或高於樹冠（俯瞰）：不應隱藏
+  assert.equal(shouldHideTreeCanopy([10, 10], { x: 10.5, y: 1.2, z: 10 }), false);
+  assert.equal(shouldHideTreeCanopy([10, 10], { x: 10.5, y: 7.5, z: 10 }), false);
+  // 鏡頭本體真正卡進樹冠球心內部（< 1.45m 且在樹冠高度層）：暫時隱藏樹冠避免擋死畫面
+  assert.equal(shouldHideTreeCanopy([10, 10], { x: 10.8, y: 3.5, z: 10 }), true);
+});
