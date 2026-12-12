@@ -248,3 +248,25 @@ test('師大路口西側新增行人穿越道貼齊和平東路雙側車道並�
   const eastApproachBox = scooterBoxes.filter((b) => b.c[0] > 30 && b.c[0] < 40 && b.c[1] > -64 && b.c[1] < -54);
   assert.ok(eastApproachBox.length >= 1, '新增西側斑馬線後，和平東路東行進口側自動產生機車停等區');
 });
+
+test('placeCurbsideStation：所有 YouBike 站移出汽車柏油車道且平行道路不斜插', async () => {
+  const { placeCurbsideStation } = await import('../src/logic/roadmarks.js');
+  const CAR = new Set(['primary', 'secondary', 'tertiary', 'residential', 'unclassified']);
+  for (const st of campus.bikeStations ?? []) {
+    const { pos, heading } = placeCurbsideStation(st.p, campus.roads, { halfDepth: 0.85, clearance: 0.55 });
+    assert.ok(Number.isFinite(heading));
+    // 檢查放置後的 YouBike 站不落在任何汽車柏油車道內
+    for (const r of campus.roads) {
+      if (!CAR.has(r.kind)) continue;
+      for (let i = 1; i < r.line.length; i++) {
+        const a = r.line[i - 1], b = r.line[i];
+        const L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        if (L < 0.5) continue;
+        const t = Math.max(0, Math.min(L, ((pos[0] - a[0]) * (b[0] - a[0]) + (pos[1] - a[1]) * (b[1] - a[1])) / L));
+        const q = [a[0] + ((b[0] - a[0]) * t) / L, a[1] + ((b[1] - a[1]) * t) / L];
+        const dist = Math.hypot(pos[0] - q[0], pos[1] - q[1]);
+        assert.ok(dist >= r.width / 2 + 0.8, `${st.name} 不應伸進 ${r.name || r.kind} 柏油車道（dist=${dist.toFixed(2)}, halfW=${r.width / 2}）`);
+      }
+    }
+  }
+});

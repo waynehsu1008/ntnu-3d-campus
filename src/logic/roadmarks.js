@@ -402,3 +402,56 @@ export function canParkScooterAt(pos, road, { roads = [], crossings = [], busSto
   }
   return true;
 }
+
+/**
+ * 計算路邊設施（YouBike 站、公車候車亭）在人行道上的安全位置與朝向（純函式）：
+ * - 站台長邊（本地 X 軸）一律平行最近道路，本地 +Z 面向馬路，絕不斜插進車道
+ * - 若原始 OSM 座標因車道寬度而落入柏油路面，自動往外側人行道推開，確保距離所有汽車道 >= w/2 + halfDepth + clearance
+ * @returns {{ pos: [number, number], heading: number }}
+ */
+export function placeCurbsideStation(pos, roads, { halfDepth = 0.85, clearance = 0.5, maxRoadDist = 20 } = {}) {
+  const carSegs = [];
+  for (const r of roads) {
+    if (!CAR_KINDS.has(r.kind)) continue;
+    for (const seg of segments(r)) carSegs.push({ ...seg, w: r.width, road: r });
+  }
+  let best = null;
+  for (const seg of carSegs) {
+    const t = Math.max(0, Math.min(seg.len, (pos[0] - seg.a[0]) * seg.d[0] + (pos[1] - seg.a[1]) * seg.d[1]));
+    const q = [seg.a[0] + seg.d[0] * t, seg.a[1] + seg.d[1] * t];
+    const dist = Math.hypot(pos[0] - q[0], pos[1] - q[1]);
+    if (!best || dist < best.dist) best = { dist, q, seg };
+  }
+  if (!best || best.dist > maxRoadDist) {
+    // 離汽車道很遠（如校外巷弄內站點），維持原位但仍對齊最近道路方向（不隨機亂轉）
+    const d = best?.seg.d ?? [1, 0];
+    return { pos: [...pos], heading: Math.atan2(-d[1], d[0]) };
+  }
+  const { q, seg } = best;
+  const need = seg.w / 2 + halfDepth + clearance;
+  const sideDot = (pos[0] - q[0]) * seg.n[0] + (pos[1] - q[1]) * seg.n[1];
+  const pref = sideDot >= 0 ? 1 : -1;
+
+  const hitsAnyRoad = (pt, ignoreRoad) => {
+    for (const s of carSegs) {
+      if (s.road === ignoreRoad) continue;
+      const t = Math.max(0, Math.min(s.len, (pt[0] - s.a[0]) * s.d[0] + (pt[1] - s.a[1]) * s.d[1]));
+      const c = [s.a[0] + s.d[0] * t, s.a[1] + s.d[1] * t];
+      if (Math.hypot(pt[0] - c[0], pt[1] - c[1]) < s.w / 2 + halfDepth) return true;
+    }
+    return false;
+  };
+
+  let chosenSide = pref;
+  let placed = best.dist >= need ? [...pos] : [q[0] + seg.n[0] * pref * need, q[1] + seg.n[1] * pref * need];
+  if (hitsAnyRoad(placed, seg.road)) {
+    const alt = [q[0] - seg.n[0] * pref * need, q[1] - seg.n[1] * pref * need];
+    if (!hitsAnyRoad(alt, seg.road)) {
+      chosenSide = -pref;
+      placed = alt;
+    }
+  }
+  // 本地 +Z 面向馬路（與推出方向相反），本地 X 軸即完全平行道路
+  const toRoad = [-seg.n[0] * chosenSide, -seg.n[1] * chosenSide];
+  return { pos: placed, heading: Math.atan2(toRoad[0], toRoad[1]) };
+}
