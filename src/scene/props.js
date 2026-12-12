@@ -60,7 +60,7 @@ export function addCampusProps(scene, props) {
       const mesh = new THREE.InstancedMesh(geo, mat, list.length);
       list.forEach((x, i) => {
         m.makeRotationY(x.heading);
-        m.setPosition(x.p[0], 0.06, x.p[1]);
+        m.setPosition(x.p[0], 0.026, x.p[1]);
         mesh.setMatrixAt(i, m);
       });
       mesh.castShadow = true;

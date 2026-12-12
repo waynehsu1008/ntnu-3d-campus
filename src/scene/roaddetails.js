@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { canvasTexture, rng } from './textures.js';
 import { stopMarks, manholes, drainGrates, laneArrows, busBays } from '../logic/roadmarks.js';
 
-const MARK_Y = 0.19; // 與 streetscape 的標線同高（柏油在 0.12）
+const MARK_Y = 0.046; // 與 streetscape 的標線同高（柏油在 0.036，壓薄讓角色鞋底不沉沒）
 
 /** 矩形 {c,u,hu,hv} → 兩個朝上的三角形（含 0～1 的 UV） */
 function pushRect(pos, uv, { c, u, hu, hv }, y, flipV = false) {
@@ -281,6 +281,6 @@ export function addRoadDetails(scene, campus, nearby = () => true) {
       const a = r() * Math.PI;
       pushRect(patch, patchUv, { c: [x + (r() - 0.5) * 3, z + (r() - 0.5) * 3], u: [Math.cos(a), Math.sin(a)], hu: 1.2 + r() * 1.5, hv: 0.8 + r() }, 0);
     });
-    scene.add(mesh(patch, patchUv, new THREE.MeshLambertMaterial({ map: patchTexture(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), 0.136));
+    scene.add(mesh(patch, patchUv, new THREE.MeshLambertMaterial({ map: patchTexture(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), 0.039));
   }
 }

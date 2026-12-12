@@ -377,3 +377,28 @@ export function busBays(busStops, roads, { maxDist = 15, length = 15, depth = 2.
   }
   return out;
 }
+
+/**
+ * 判斷位置 pos 是否適合停放路邊機車（純函式）：
+ * - 禁止停在主要紅線幹道（primary／secondary）與單向分隔島大馬路（如和平東路中央分隔島與斑馬線旁）
+ * - 禁止停在校園內（inCampus）
+ * - 必須遠離斑馬線、公車站、主幹道與交叉路口
+ */
+export function canParkScooterAt(pos, road, { roads = [], crossings = [], busStops = [], inCampus = () => false } = {}) {
+  if (!road || MAIN_KINDS.has(road.kind) || road.oneway) return false;
+  if (inCampus(pos)) return false;
+  if (crossings.some(({ p }) => Math.hypot(p[0] - pos[0], p[1] - pos[1]) < 13)) return false;
+  if (busStops.some(({ p }) => Math.hypot(p[0] - pos[0], p[1] - pos[1]) < 11)) return false;
+  for (const r of roads) {
+    if (!CAR_KINDS.has(r.kind)) continue;
+    const isMain = MAIN_KINDS.has(r.kind);
+    if (r === road && !isMain) continue;
+    for (const { a, len, d } of segments(r)) {
+      const t = Math.max(0, Math.min(len, (pos[0] - a[0]) * d[0] + (pos[1] - a[1]) * d[1]));
+      const dist = Math.hypot(a[0] + d[0] * t - pos[0], a[1] + d[1] * t - pos[1]);
+      if (isMain && dist < r.width / 2 + 6) return false;
+      if (!isMain && dist < r.width / 2 + 3.5) return false;
+    }
+  }
+  return true;
+}

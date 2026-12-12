@@ -223,3 +223,28 @@ test('十字路口出口側斑馬線不畫停止線、機車停等區與箭頭�
   const arrows = laneArrows(cxs, [main, cross], { signals: [[50, 8]] });
   assert.ok(arrows.every((a) => a.c[0] < 38), '所有箭頭都只在進口側，不畫進路口中央');
 });
+
+test('canParkScooterAt：禁止停在和平東路中央分隔島／紅線幹道、斑馬線與校內', async () => {
+  const { canParkScooterAt } = await import('../src/logic/roadmarks.js');
+  const main = { kind: 'secondary', name: '和平東路一段', width: 14, oneway: true, line: [[0, 0], [100, 0]] };
+  const alley = { kind: 'residential', name: '巷', width: 7, line: [[50, 30], [50, 120]] };
+  const crossings = [{ p: [50, 60], dir: [0, 1], width: 7 }];
+  const busStops = [{ p: [50, 90] }];
+  assert.equal(canParkScooterAt([50, -8], main, { roads: [main, alley] }), false, '單向幹道分隔島禁停');
+  assert.equal(canParkScooterAt([54, 62], alley, { roads: [main, alley], crossings }), false, '斑馬線旁禁停');
+  assert.equal(canParkScooterAt([54, 92], alley, { roads: [main, alley], busStops }), false, '公車站旁禁停');
+  assert.equal(canParkScooterAt([54, 110], alley, { roads: [main, alley], inCampus: () => true }), false, '校內禁停');
+  assert.equal(canParkScooterAt([54, 110], alley, { roads: [main, alley], crossings, busStops }), true, '校外一般巷弄遠離路口可停');
+});
+
+test('師大路口西側新增行人穿越道貼齊和平東路雙側車道並產生東行進口停等區', async () => {
+  const styles = JSON.parse(fs.readFileSync(new URL('../src/data/styles.json', import.meta.url), 'utf8'));
+  assert.ok(Array.isArray(styles.extraCrossings) && styles.extraCrossings.length >= 2);
+  const tidy = tidyCrossings([...campus.crossings, ...styles.extraCrossings], campus.roads);
+  // 確認師大路口西側（x ≈ 40~43）南北兩段跨越和平東路斑馬線皆保留
+  const westSide = tidy.filter((c) => c.p[0] > 38 && c.p[0] < 45 && c.p[1] > -80 && c.p[1] < -54);
+  assert.equal(westSide.length, 2, `師大路口西側應有東行與西行兩段斑馬線（實際 ${westSide.length}）`);
+  const { scooterBoxes } = stopMarks(tidy, campus.roads, { signals: campus.signals });
+  const eastApproachBox = scooterBoxes.filter((b) => b.c[0] > 30 && b.c[0] < 40 && b.c[1] > -64 && b.c[1] < -54);
+  assert.ok(eastApproachBox.length >= 1, '新增西側斑馬線後，和平東路東行進口側自動產生機車停等區');
+});

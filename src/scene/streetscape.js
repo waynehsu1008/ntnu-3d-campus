@@ -50,6 +50,9 @@ export function addTrees(scene, points, highQuality) {
   const color = new THREE.Color();
   const greens = ANIME_PALETTE.foliageGreens;
   const zero0 = new THREE.Matrix4().makeScale(0, 0, 0);
+  const baseMatrices = [];
+  const isColumnar = [];
+  const hasSide = [];
   points.forEach(([x, z], i) => {
     const h = hash(x, z);
     const h2 = hash(z * 1.7 + 3, x * 0.3 - 1);
@@ -57,11 +60,15 @@ export function addTrees(scene, points, highQuality) {
     q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), h * Math.PI * 2);
     // 樹冠稍微壓扁或拉高，每棵不一樣
     m.compose(new THREE.Vector3(x, 0, z), q, new THREE.Vector3(s, s * (0.9 + h2 * 0.25), s));
+    baseMatrices.push(m.clone());
     trunks.setMatrixAt(i, m);
     const columnar = h2 < 0.25;
+    const sideOn = !columnar && h2 <= 0.85;
+    isColumnar.push(columnar);
+    hasSide.push(sideOn);
     crowns.setMatrixAt(i, columnar ? zero0 : m);
     tops.setMatrixAt(i, columnar ? zero0 : m);
-    sides.setMatrixAt(i, columnar || h2 > 0.85 ? zero0 : m);
+    sides.setMatrixAt(i, sideOn ? m : zero0);
     cones.setMatrixAt(i, columnar ? m : zero0);
     color.setHex(greens[Math.floor(h * greens.length) % greens.length]);
     crowns.setColorAt(i, color);
@@ -82,17 +89,13 @@ export function addTrees(scene, points, highQuality) {
     scene.add(mesh);
     scene.add(attachInstancedOutline(mesh, mesh === trunks ? 0.028 : 0.06));
   }
-  // 鏡頭鑽進樹冠時，把那棵樹暫時縮成 0（只更新有變化的樹）
-  const matrices = points.map((_, i) => {
-    const mm = new THREE.Matrix4();
-    crowns.getMatrixAt(i, mm);
-    return mm;
-  });
+  // 鏡頭鑽進樹冠時，把那棵樹全部 5 個零件（含尖頂樹圓錐與側冠，描邊共享 instanceMatrix 自動同步）一起縮成 0
+  const allMeshes = [trunks, crowns, tops, sides, cones];
   const hidden = new Set();
   const zero = new THREE.Matrix4().makeScale(0, 0, 0);
   return {
-    meshes: [trunks, crowns, tops],
-    hideNear(cam, radius = 4.5) {
+    meshes: allMeshes,
+    hideNear(cam, radius = 4.8) {
       let changed = false;
       points.forEach(([x, z], i) => {
         const near = Math.hypot(x - cam.x, z - cam.z) < radius && cam.y < 8;
@@ -100,9 +103,14 @@ export function addTrees(scene, points, highQuality) {
         changed = true;
         if (near) hidden.add(i);
         else hidden.delete(i);
-        for (const mesh of [trunks, crowns, tops]) mesh.setMatrixAt(i, near ? zero : matrices[i]);
+        const bm = baseMatrices[i];
+        trunks.setMatrixAt(i, near ? zero : bm);
+        crowns.setMatrixAt(i, near || isColumnar[i] ? zero : bm);
+        tops.setMatrixAt(i, near || isColumnar[i] ? zero : bm);
+        sides.setMatrixAt(i, near || !hasSide[i] ? zero : bm);
+        cones.setMatrixAt(i, near || !isColumnar[i] ? zero : bm);
       });
-      if (changed) for (const mesh of [trunks, crowns, tops]) mesh.instanceMatrix.needsUpdate = true;
+      if (changed) for (const mesh of allMeshes) mesh.instanceMatrix.needsUpdate = true;
     },
   };
 }
@@ -137,7 +145,7 @@ export function addCrossings(scene, crossings) {
       quad(pos, [p[0] + n[0] * w, p[1] + n[1] * w], dir, n, 1.8, 0.3, 0);
     }
   }
-  if (pos.length) scene.add(flatMesh(pos, 0xf4f4f0, 0.2));
+  if (pos.length) scene.add(flatMesh(pos, 0xf4f4f0, 0.05));
 }
 
 /** 道路標線：主要道路畫黃色雙實線，其他車道畫白色虛線 */
@@ -396,7 +404,7 @@ export function addCurbs(scene, roads) {
       }
     }
   }
-  if (pos.length) scene.add(flatMesh(pos, 0xd9d6cf, 0.17));
+  if (pos.length) scene.add(flatMesh(pos, 0xd9d6cf, 0.042));
 }
 
 /**
@@ -429,13 +437,13 @@ export function addRoadLines(scene, lines, y = 0.2) {
 /** 行道樹的方形樹穴：深色土面＋淺色水泥框（只放在人行道上的樹，草地上的不放） */
 export function addTreePits(scene, points) {
   if (!points.length) return;
-  const soil = new THREE.InstancedMesh(new THREE.BoxGeometry(1.1, 0.04, 1.1), new THREE.MeshLambertMaterial({ color: 0x4a3b2e }), points.length);
-  const rim = new THREE.InstancedMesh(new THREE.BoxGeometry(1.3, 0.05, 1.3), new THREE.MeshLambertMaterial({ color: 0xb9b4aa }), points.length);
+  const soil = new THREE.InstancedMesh(new THREE.BoxGeometry(1.1, 0.02, 1.1), new THREE.MeshLambertMaterial({ color: 0x4a3b2e }), points.length);
+  const rim = new THREE.InstancedMesh(new THREE.BoxGeometry(1.3, 0.026, 1.3), new THREE.MeshLambertMaterial({ color: 0xb9b4aa }), points.length);
   const m = new THREE.Matrix4();
   points.forEach(([x, z], i) => {
-    m.makeTranslation(x, 0.2, z);
+    m.makeTranslation(x, 0.036, z);
     soil.setMatrixAt(i, m);
-    m.makeTranslation(x, 0.19, z);
+    m.makeTranslation(x, 0.03, z);
     rim.setMatrixAt(i, m);
   });
   soil.receiveShadow = rim.receiveShadow = true;

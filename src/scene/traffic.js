@@ -6,6 +6,7 @@ import { createNpc } from './character.js';
 import { genderOf } from '../logic/people.js';
 import { mergeStatic } from './merge.js';
 import { buildRoadGraph, createVehicle, stepVehicle, vehiclePose, signalState, axisOf, signalPlan, signalPoles, redLeft } from '../logic/roadnet.js';
+import { canParkScooterAt } from '../logic/roadmarks.js';
 
 const CAR_KINDS = new Set(['primary', 'secondary', 'tertiary', 'unclassified', 'residential']);
 const WALK_KINDS = new Set(['footway', 'pedestrian', 'path', 'living_street', 'service']);
@@ -487,18 +488,21 @@ export function createStreetLife(scene, campus, { center = [0, 0], radius = 320,
     return [g.position.x + lx * c + lz * s, g.position.z - lx * s + lz * c];
   };
 
-  // 路邊停的機車（沒有騎士），整排斜停
+  // 路邊停的機車（沒有騎士）：只在巷弄／次要道路非紅線側停放，嚴禁停在和平東路中央分隔島、紅線幹道、斑馬線與校內
   const parked = new THREE.Group();
+  const parkCtx = { roads: campus.roads, crossings: campus.crossings ?? [], busStops: campus.busStops ?? [], inCampus };
   for (const { rd, path } of carRoads) {
-    for (let s = 10; s < path.length - 10; s += 22) {
+    if (rd.oneway || ['primary', 'secondary'].includes(rd.kind)) continue;
+    for (let s = 14; s < path.length - 14; s += 26) {
       if (r() < 0.55) continue;
       const side = r() < 0.5 ? 1 : -1;
-      const n = 3 + Math.floor(r() * 6);
+      const n = 3 + Math.floor(r() * 5);
       for (let k = 0; k < n; k++) {
-        const ag = createAgent({ path, speed: 0, offset: side * (rd.width / 2 + 0.9), s: s + k * 0.8, dir: 1 });
+        const ag = createAgent({ path, speed: 0, offset: side * (rd.width / 2 + 0.9), s: s + k * 0.85, dir: 1 });
         const { pos, heading } = agentPose(ag);
+        if (!canParkScooterAt(pos, rd, parkCtx)) continue;
         const sc = makeScooter([0xf4f4f2, 0x1f2328, 0xc0392b, 0x2f6db5, 0x9aa0a6][Math.floor(r() * 5)], 0, false);
-        sc.position.set(pos[0], 0.12, pos[1]);
+        sc.position.set(pos[0], 0.036, pos[1]);
         sc.rotation.y = heading + Math.PI / 2 + (side > 0 ? 0.35 : -0.35);
         parked.add(sc);
         staticColliders.push(boxCapsule(pos, sc.rotation.y, 1.6, 0.5));
@@ -506,11 +510,11 @@ export function createStreetLife(scene, campus, { center = [0, 0], radius = 320,
     }
   }
   // 停放的機車不會動：依材質合併（幾百台 × 十幾個零件，分開畫太慢）
-  scene.add(mergeStatic(parked));
+  if (parked.children.length) scene.add(mergeStatic(parked));
 
   for (const stop of campus.busStops ?? []) {
     const g = makeBusStop(stop.name);
-    g.position.set(stop.p[0], 0.1, stop.p[1]);
+    g.position.set(stop.p[0], 0.028, stop.p[1]);
     // 讓候車亭背對最近的道路
     let best = null;
     for (const { path } of carRoads) {
@@ -528,7 +532,7 @@ export function createStreetLife(scene, campus, { center = [0, 0], radius = 320,
   for (const st of campus.bikeStations ?? []) {
     if (inCampus(st.p)) continue; // 校內不設腳踏車站點，僅保留校外人行道真實 YouBike 站
     const g = makeBikeStation(st.name);
-    g.position.set(st.p[0], 0.1, st.p[1]);
+    g.position.set(st.p[0], 0.028, st.p[1]);
     g.rotation.y = r() * Math.PI;
     scene.add(g);
     staticColliders.push({ ...segmentOf(toWorld(g, -4.0, 0), toWorld(g, 2.4, 0)), r: 0.5 });
@@ -608,7 +612,7 @@ export function createStreetLife(scene, campus, { center = [0, 0], radius = 320,
         x.v.speed = blocked ? 0 : x.base;
         stepVehicle(graph, x.v, dt, { canEnter, rnd: r });
         const p = vehiclePose(graph, x.v);
-        x.obj.position.set(p.pos[0], 0.12, p.pos[1]);
+        x.obj.position.set(p.pos[0], 0.038, p.pos[1]);
         // 轉彎時平滑轉向；機車往彎的內側傾斜
         let d = p.heading - x.obj.rotation.y;
         d = Math.atan2(Math.sin(d), Math.cos(d));
@@ -628,7 +632,7 @@ export function createStreetLife(scene, campus, { center = [0, 0], radius = 320,
         cy.agent.speed = slow ? 0.8 : cy.base;
         stepAgent(cy.agent, dt);
         const p = agentPose(cy.agent);
-        cy.g.position.set(p.pos[0], 0.14, p.pos[1]);
+        cy.g.position.set(p.pos[0], 0.04, p.pos[1]);
         cy.g.rotation.y = p.heading;
         const moving = cy.agent.rest > 0 ? 0 : cy.agent.speed;
         for (const w of cy.wheels) w.rotation.x += (moving * dt) / 0.32;
@@ -642,7 +646,7 @@ export function createStreetLife(scene, campus, { center = [0, 0], radius = 320,
           w.agent.s = c.s;
           if (!w.npc) continue;
           const pose = crosserPose(c);
-          w.npc.object.position.set(pose.pos[0], 0.14, pose.pos[1]);
+          w.npc.object.position.set(pose.pos[0], 0.05, pose.pos[1]);
           w.npc.object.rotation.y = talking ? Math.atan2(playerPos[0] - pose.pos[0], playerPos[1] - pose.pos[1]) : pose.heading;
           const dCam = Math.hypot(pose.pos[0] - camPos[0], pose.pos[1] - camPos[1]);
           w.npc.object.visible = dCam < 260;
@@ -654,7 +658,7 @@ export function createStreetLife(scene, campus, { center = [0, 0], radius = 320,
           if (!w.npc) continue;
           const talking = w.talkUntil > clockT;
           const p = agentPose(w.agent).pos;
-          w.npc.object.position.set(p[0], 0.14, p[1]);
+          w.npc.object.position.set(p[0], 0.05, p[1]);
           w.npc.object.rotation.y = talking ? Math.atan2(playerPos[0] - p[0], playerPos[1] - p[1]) : w.face;
           const nearCam = Math.hypot(p[0] - camPos[0], p[1] - camPos[1]);
           w.npc.object.visible = nearCam < 260;
@@ -681,7 +685,7 @@ export function createStreetLife(scene, campus, { center = [0, 0], radius = 320,
         w.agent.paused = talking || waiting;
         const resting = w.agent.rest > 0;
         const p = agentPose(w.agent);
-        w.npc.object.position.set(p.pos[0], 0.14, p.pos[1]);
+        w.npc.object.position.set(p.pos[0], 0.05, p.pos[1]);
         w.npc.object.rotation.y = talking ? Math.atan2(playerPos[0] - p.pos[0], playerPos[1] - p.pos[1]) : p.heading;
         // 只有鏡頭附近的路人才算手腳動作，省效能
         const near = Math.hypot(p.pos[0] - camPos[0], p.pos[1] - camPos[1]) < 90;
