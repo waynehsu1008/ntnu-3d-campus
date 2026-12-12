@@ -1,5 +1,21 @@
 # VERIFY
 
+## v0.57 修正 YouBike 站與公車候車亭偏移進馬路並對齊人行道方向（2026-12-12）
+
+### 改動
+- 於 `src/logic/roadmarks.js` 新增純函式 `placeCurbsideStation(pos, roads, { halfDepth, clearance, maxRoadDist })`：
+  - 讓 YouBike 站與公車候車亭長邊一律平行最近汽車道路（取代原本 `r() * Math.PI` 亂數旋轉斜插車道），正面朝向馬路
+  - 若原始 OSM 站點座標因車道寬度而落於柏油車道內，自動沿外側人行道法向推開至 `w / 2 + halfDepth + clearance` 以外，並避開對向車道／中央分隔島
+- 更新 `src/scene/traffic.js`：全部 YouBike 站與公車候車亭改由 `placeCurbsideStation()` 定位，且推離馬路後若落入 `inCampus` 校內範圍亦不擺放
+- 更新 `tests/roadmarks.test.mjs` 與 `HANDOFF.md`
+
+### 驗證
+- `node --test tests/*.test.mjs`：262 項全部通過（新增 `placeCurbsideStation` 測試驗證全部 5 座 YouBike 站皆移出所有汽車柏油車道外且不斜插）
+- 瀏覽器斜俯視實測（`http://127.0.0.1:4173/?hour=14`）：確認和平龍泉街口與臺灣師範大學（圖書館）南北兩側 YouBike 站與公車候車亭皆整齊平行停放於紅線外人行道上、不佔柏油車道亦不撞建築，主控台 0 錯誤
+
+### 尚未驗證
+- 尚未於畫面實景逐一飛至最遠離校園之錦安區民活動中心站點特寫（已由單元測試與幾何腳本確認距離車道外且未撞建築）
+
 ## v0.56 清除和平東路違停機車、補齊師大路口西側斑馬線、移除已填平地下道、修復樹破圖與腳底沉地（2026-12-12）
 
 ### 改動

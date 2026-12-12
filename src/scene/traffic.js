@@ -6,7 +6,7 @@ import { createNpc } from './character.js';
 import { genderOf } from '../logic/people.js';
 import { mergeStatic } from './merge.js';
 import { buildRoadGraph, createVehicle, stepVehicle, vehiclePose, signalState, axisOf, signalPlan, signalPoles, redLeft } from '../logic/roadnet.js';
-import { canParkScooterAt } from '../logic/roadmarks.js';
+import { canParkScooterAt, placeCurbsideStation } from '../logic/roadmarks.js';
 
 const CAR_KINDS = new Set(['primary', 'secondary', 'tertiary', 'unclassified', 'residential']);
 const WALK_KINDS = new Set(['footway', 'pedestrian', 'path', 'living_street', 'service']);
@@ -514,26 +514,20 @@ export function createStreetLife(scene, campus, { center = [0, 0], radius = 320,
 
   for (const stop of campus.busStops ?? []) {
     const g = makeBusStop(stop.name);
-    g.position.set(stop.p[0], 0.028, stop.p[1]);
-    // 讓候車亭背對最近的道路
-    let best = null;
-    for (const { path } of carRoads) {
-      for (let i = 1; i < path.pts.length; i++) {
-        const a = path.pts[i - 1];
-        const d = Math.hypot(a[0] - stop.p[0], a[1] - stop.p[1]);
-        if (!best || d < best.d) best = { d, a, b: path.pts[i] };
-      }
-    }
-    if (best) g.rotation.y = Math.atan2(best.b[0] - best.a[0], best.b[1] - best.a[1]) + Math.PI / 2;
+    const { pos, heading } = placeCurbsideStation(stop.p, campus.roads, { halfDepth: 0.75, clearance: 0.45 });
+    g.position.set(pos[0], 0.028, pos[1]);
+    g.rotation.y = heading;
     scene.add(g);
     // 後牆與長椅擋路，前面留給人站；站牌桿另外算
     staticColliders.push({ ...segmentOf(toWorld(g, -1.5, -0.55), toWorld(g, 1.5, -0.55)), r: 0.2 }, post(toWorld(g, 2.2, 0.4), 0.1));
   }
   for (const st of campus.bikeStations ?? []) {
     if (inCampus(st.p)) continue; // 校內不設腳踏車站點，僅保留校外人行道真實 YouBike 站
+    const { pos, heading } = placeCurbsideStation(st.p, campus.roads, { halfDepth: 0.85, clearance: 0.55 });
+    if (inCampus(pos)) continue; // 推出馬路後若落入校內範圍亦不擺放
     const g = makeBikeStation(st.name);
-    g.position.set(st.p[0], 0.028, st.p[1]);
-    g.rotation.y = r() * Math.PI;
+    g.position.set(pos[0], 0.028, pos[1]);
+    g.rotation.y = heading;
     scene.add(g);
     staticColliders.push({ ...segmentOf(toWorld(g, -4.0, 0), toWorld(g, 2.4, 0)), r: 0.5 });
   }
