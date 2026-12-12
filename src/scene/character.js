@@ -5,34 +5,15 @@ import * as THREE from 'three';
 import { materialRole, outlineWidthFor, personFor, PLAYER_PERSON } from '../logic/people.js';
 import { gaitFor, strideOf } from '../logic/gait.js';
 import { computeAnimePose, cadenceHz } from '../logic/pose.js';
+import { ANIME_PALETTE } from '../logic/animeStyle.js';
+import { getToonGradient } from './animeStyle.js';
 
 const HEIGHT = 1.72; // 統一身高（公尺）
-const OUTLINE_COLOR = 0x281e24; // 日漫深暖咖啡黑墨線（比純黑自然、更有彩漫質感）
+const OUTLINE_COLOR = ANIME_PALETTE.ink; // 日漫深暖咖啡黑墨線（與全場景統一）
 const modelUrl = (id) => new URL(`../../assets/people/${id}.glb`, import.meta.url).href;
 
 const templates = new Map(); // id → Promise<{gltf, scale, lift} | null>
-let toonGradient = null;
 const outlineMatCache = new Map();
-
-/** 4 階日漫賽璐珞色帶：高明度、乾淨色塊交界，背光面維持柔和透亮不發黑 */
-function getToonGradient() {
-  if (toonGradient) return toonGradient;
-  const levels = [165, 206, 240, 255];
-  const data = new Uint8Array(levels.length * 4);
-  levels.forEach((v, i) => {
-    data[i * 4] = v;
-    data[i * 4 + 1] = v;
-    data[i * 4 + 2] = v;
-    data[i * 4 + 3] = 255;
-  });
-  const tex = new THREE.DataTexture(data, levels.length, 1, THREE.RGBAFormat);
-  tex.minFilter = THREE.NearestFilter;
-  tex.magFilter = THREE.NearestFilter;
-  tex.generateMipmaps = false;
-  tex.needsUpdate = true;
-  toonGradient = tex;
-  return tex;
-}
 
 /** 建立漫畫墨線描邊材質（沿法線外推並畫背面；有 MASK 裁切的貼圖保留其透明輪廓） */
 function getOutlineMaterial(srcMat, width) {
@@ -81,7 +62,7 @@ function toMangaMaterial(srcMat, person, isPlayer) {
     name,
     color,
     map: srcMat.map ?? null,
-    gradientMap: getToonGradient(),
+    gradientMap: getToonGradient('character'),
     transparent: srcMat.transparent === true,
     opacity: srcMat.opacity ?? 1,
     alphaTest: srcMat.alphaTest ?? 0,
@@ -188,6 +169,7 @@ async function modelCharacter(template, person, { ring = false, shadow = false, 
   const baseHipY = hipsBone ? hipsBone.position.y : 0;
 
   const object = new THREE.Group();
+  object.userData.animeSkip = true; // 角色已有專屬日漫材質與墨線，不重複套用場景轉換
   object.add(model);
   if (ring) object.add(footRing());
 
@@ -278,7 +260,7 @@ export async function createNpc(seed, index = seed) {
 function proceduralStudent(palette = {}) {
   const mats = new Map();
   const mat = (color) => {
-    if (!mats.has(color)) mats.set(color, new THREE.MeshToonMaterial({ color, gradientMap: getToonGradient() }));
+    if (!mats.has(color)) mats.set(color, new THREE.MeshToonMaterial({ color, gradientMap: getToonGradient('character') }));
     return mats.get(color);
   };
   const skin = mat(palette.skin ?? 0xfbe0c8);
@@ -291,6 +273,7 @@ function proceduralStudent(palette = {}) {
   const noBag = palette.bag === null;
 
   const root = new THREE.Group();
+  root.userData.animeSkip = true;
   const body = new THREE.Group();
   root.add(body);
 

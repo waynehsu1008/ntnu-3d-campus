@@ -56,6 +56,8 @@ import { createStreetLife, setTrafficNight } from './scene/traffic.js';
 import { underpassStairs, underpassExit, exitPose, isTunnel } from './logic/underpass.js';
 import { addUnderpassStairs } from './scene/underpass.js';
 import { addShowcaseCars } from './scene/showcase.js';
+import { animeAtmosphere } from './logic/animeStyle.js';
+import { stylizeAnimeScene } from './scene/animeStyle.js';
 
 const $ = (id) => document.getElementById(id);
 // 主角速度與動作原速對齊，腳步才不會滑（src/logic/gait.js）
@@ -162,15 +164,17 @@ async function main() {
   app.appendChild(labelRenderer.domElement);
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0xbfd3e3);
-  // 遠景霧化：越遠越淡，城市才有空氣感
-  scene.fog = new THREE.Fog(0xc8d6e2, 90, 620);
+  const initAtmo = animeAtmosphere(1, 'day');
+  scene.background = new THREE.Color(initAtmo.fog);
+  // 遠景霧化：清透日漫晴空藍霧氣，遠景自然淡化又有動畫空氣感
+  scene.fog = new THREE.Fog(initAtmo.fog, 100, 660);
   const sky = new Sky();
   sky.scale.setScalar(5000);
-  Object.assign(sky.material.uniforms.turbidity, { value: 6 });
-  sky.material.uniforms.rayleigh.value = 1.6;
-  sky.material.uniforms.mieCoefficient.value = 0.006;
-  sky.material.uniforms.mieDirectionalG.value = 0.8;
+  sky.userData.animeSkip = true;
+  Object.assign(sky.material.uniforms.turbidity, { value: 4.5 });
+  sky.material.uniforms.rayleigh.value = 1.9;
+  sky.material.uniforms.mieCoefficient.value = 0.005;
+  sky.material.uniforms.mieDirectionalG.value = 0.78;
   scene.add(sky);
 
   const camera = new THREE.PerspectiveCamera(58, innerWidth / innerHeight, 0.15, 6000);
@@ -184,9 +188,9 @@ async function main() {
   let lastInput = {}; // 這一格的方向鍵（決定鏡頭要不要跟到背後）
   controls.addEventListener('start', () => (lastDrag = performance.now() / 1000));
 
-  const hemi = new THREE.HemisphereLight(0xffffff, 0xb9a48f, 1.6);
+  const hemi = new THREE.HemisphereLight(initAtmo.hemiSky, initAtmo.hemiGround, 1.55);
   scene.add(hemi);
-  const sun = new THREE.DirectionalLight(0xfff2df, 2.2);
+  const sun = new THREE.DirectionalLight(initAtmo.sunColor, 2.25);
   sun.position.set(-180, 260, 140);
   sky.material.uniforms.sunPosition.value.copy(sun.position).normalize();
   sun.castShadow = true;
@@ -202,6 +206,7 @@ async function main() {
   );
   ground.rotation.x = -Math.PI / 2;
   ground.receiveShadow = true;
+  ground.userData.animeFlat = true;
   scene.add(ground);
 
   // 地面：校園鋪面、草地、跑道、水池
@@ -266,7 +271,7 @@ async function main() {
     return t.map((v) => 1 - (1 - v) * strength);
   };
   const shopTex = shopfrontTexture();
-  const shopMat = new THREE.MeshLambertMaterial({ map: shopTex, vertexColors: true, emissive: 0xffffff, emissiveMap: shopTex, emissiveIntensity: 0 });
+  let shopMat = new THREE.MeshLambertMaterial({ map: shopTex, vertexColors: true, emissive: 0xffffff, emissiveMap: shopTex, emissiveIntensity: 0 });
   nightMats.push(shopMat); // 夜裡店面招牌亮起來
   const cityBuilders = cityMats.map(() => new MassBuilder());
   const campusMisc = new MassBuilder();
@@ -485,6 +490,7 @@ async function main() {
   );
   marker.rotation.x = Math.PI;
   marker.visible = false;
+  marker.userData.animeSkip = true;
   scene.add(marker);
 
   // 入口：門口的黃色光圈，走進去按 E 進入室內
@@ -510,6 +516,16 @@ async function main() {
       if (place.style.extras !== 'museumPortal' || i > 0) scene.add(buildEntrance({ ...place, entrance: e, name: i === 0 ? place.name : e.name }, place.style, lm));
     });
     if (place.style.tower) scene.add(buildTower(place, place.style, lm));
+  }
+
+  // 全室外場景統一轉為日系漫畫／動畫賽璐珞（MeshToonMaterial）＋深暖墨線輪廓（與主角畫風融合）
+  const { matMap: animeMatMap } = stylizeAnimeScene(scene, { indoor: false });
+  for (let i = 0; i < nightMats.length; i++) {
+    if (animeMatMap.has(nightMats[i])) nightMats[i] = animeMatMap.get(nightMats[i]);
+  }
+  if (animeMatMap.has(shopMat)) shopMat = animeMatMap.get(shopMat);
+  for (const place of places) {
+    if (animeMatMap.has(place.wallMat)) place.wallMat = animeMatMap.get(place.wallMat);
   }
 
   // 室內狀態
@@ -1255,6 +1271,8 @@ async function main() {
 
   function openIndoor(place, layout, { mode, floor = null, spawn = null, back = null, via = null }) {
     const built = layout.type === 'plan' ? buildPlanScene(layout, state.highQuality) : buildInteriorScene(layout, state.highQuality);
+    if (built.exitMat) built.exitMat.userData = { ...(built.exitMat.userData ?? {}), animeSkip: true };
+    stylizeAnimeScene(built.scene, { indoor: true });
     const plan = layout.type === 'plan' && planObstacles(layout);
     const old = indoor;
     fade(() => {
@@ -1703,14 +1721,15 @@ async function main() {
     // 東方 = +x、南方 = +z；太陽從東邊升起、經過南方天空、在西邊落下
     sun.position.set(Math.cos(az) * Math.cos(el) * 300, Math.max(20, Math.sin(el) * 300), Math.sin(az) * Math.cos(el) * 120 + 80);
     sky.material.uniforms.sunPosition.value.set(Math.cos(az) * Math.cos(el), Math.sin(el), Math.sin(az) * Math.cos(el) * 0.4);
-    sun.intensity = 0.25 + s.day * 1.95;
-    sun.color.setHex(mixColor(0x8fa8ff, s.phase === 'dusk' || s.phase === 'dawn' ? 0xffb070 : 0xfff2df, s.day));
-    hemi.intensity = 0.6 + s.day * 1.0;
-    hemi.color.setHex(mixColor(0x4a5a80, 0xffffff, s.day));
-    const fog = mixColor(0x0e1626, 0xc8d6e2, s.day);
-    scene.fog.color.setHex(fog);
-    scene.background.setHex(fog);
-    renderer.toneMappingExposure = 0.85 + s.day * 0.2;
+    const atmo = animeAtmosphere(s.day, s.phase);
+    sun.intensity = 0.3 + s.day * 1.95;
+    sun.color.setHex(atmo.sunColor);
+    hemi.intensity = 0.65 + s.day * 0.95;
+    hemi.color.setHex(atmo.hemiSky);
+    hemi.groundColor.setHex(atmo.hemiGround);
+    scene.fog.color.setHex(atmo.fog);
+    scene.background.setHex(atmo.fog);
+    renderer.toneMappingExposure = atmo.exposure;
     for (const m of nightMats) m.emissiveIntensity = night * (m === shopMat ? 0.75 : 0.5);
     lamps.setNight(s.lightsOn ? night : 0);
     setTrafficNight(s.lightsOn ? night : 0); // 車頭燈、車尾燈
