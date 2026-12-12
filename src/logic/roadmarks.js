@@ -87,8 +87,36 @@ function travelDir(road, p) {
 }
 
 /**
+ * 判斷位置 pt 是否落在任何「與本路方向不同（交叉）」的汽車道路面範圍內（用來排除十字路口中央，避免在出口側斑馬線誤畫停止線、停等區與箭頭）。
+ */
+export function inCrossRoad(pt, dir, roads, margin = 2.0) {
+  for (const r of roads) {
+    if (!CAR_KINDS.has(r.kind)) continue;
+    for (const { a, len, d } of segments(r)) {
+      // 同向平行道路不算交叉路口
+      if (Math.abs(d[0] * dir[0] + d[1] * dir[1]) > 0.78) continue;
+      const t = Math.max(0, Math.min(len, (pt[0] - a[0]) * d[0] + (pt[1] - a[1]) * d[1]));
+      const dist = Math.hypot(a[0] + d[0] * t - pt[0], a[1] + d[1] * t - pt[1]);
+      if (dist < r.width / 2 + margin) return true;
+    }
+  }
+  return false;
+}
+
+/** 判斷某斑馬線沿來車反方向 back 退後的位置是否位在交叉路口內部（出口側斑馬線不畫停止線、停等區與箭頭） */
+function isJunctionExitSide(p, back, dir, roads, crossings) {
+  const probeNear = add(p, back, CROSSING_HALF + 3.2);
+  const probeMid = add(p, back, CROSSING_HALF + 6.0);
+  if (inCrossRoad(probeNear, dir, roads, 2.2) || inCrossRoad(probeMid, dir, roads, 1.4)) return true;
+  // 若退後處直接撞上另一條同路斑馬線（例如兩條斑馬線夾著短短路口）也視為出口側不畫
+  if (crossings.some((x) => x.p !== p && Math.hypot(x.p[0] - probeNear[0], x.p[1] - probeNear[1]) < CROSSING_HALF + 2.0)) return true;
+  return false;
+}
+
+/**
  * 斑馬線前的停止線與機車停等區（台灣右側通行：往 +dir 的車道在法向 n=(-dir.z, dir.x) 那一側）
- * 8 公尺以上的路才畫停止線；10 公尺以上、而且是有紅綠燈的路口（signals 25 公尺內），在停止線與斑馬線之間加機車停等區
+ * 8 公尺以上的路才畫停止線；10 公尺以上、而且是有紅綠燈的路口（signals 25 公尺內），在停止線與斑馬線之間加機車停等區。
+ * 僅繪製於進入路口的來車側，出口側（後方即十字路口中央）不畫停止線與停等區。
  */
 export function stopMarks(crossings, roads, { signals = [], minWidth = 8, boxDepth = 4 } = {}) {
   const stopLines = [];
@@ -103,6 +131,7 @@ export function stopMarks(crossings, roads, { signals = [], minWidth = 8, boxDep
       // 單向道：車只從一頭來（折線方向＝行車方向），停止線、停等區只畫在來車那一側，橫跨整個路面
       const d = travelDir(road, p);
       const back = [-d[0], -d[1]];
+      if (isJunctionExitSide(p, back, d, roads, crossings)) continue;
       const across = [-d[1], d[0]];
       const half = width / 2 - 0.3;
       const boxFront = CROSSING_HALF + 0.6;
@@ -120,6 +149,7 @@ export function stopMarks(crossings, roads, { signals = [], minWidth = 8, boxDep
       const lane = [n[0] * side, n[1] * side];
       const halfLane = width / 4 - 0.25;
       const laneMid = add(p, lane, width / 4);
+      if (isJunctionExitSide(laneMid, back, dir, roads, crossings)) continue;
       const boxFront = CROSSING_HALF + 0.6;
       if (width >= 10 && signalled) {
         // 停等區：白框，前緣離斑馬線 0.6 公尺
@@ -298,15 +328,19 @@ export function laneArrows(crossings, roads, { signals = [], minWidth = 10, boxD
       for (const s of [1, -1]) groups.push({ d: [dir[0] * s, dir[1] * s], side: [n[0] * s, n[1] * s], start: 0, span: w / 2, lanes: perSide });
     }
     for (const { d, side, start, span, lanes } of groups) {
+      const back = [-d[0], -d[1]];
+      // 出口側斑馬線（後方為十字路口中央）不畫轉彎箭頭
+      if (isJunctionExitSide(p, back, d, filled, crossings)) continue;
       const laneW = span / lanes;
       const turns = junctionTurns(p, d, road, filled);
       for (let k = 0; k < lanes; k++) {
         const c = add(add(p, d, -dist), side, start + laneW * (k + 0.5));
         if (!onSameRoad(c, road)) continue;
+        if (inCrossRoad(c, d, filled, 2.0)) continue;
         if (crossings.some((x) => x.p !== p && Math.hypot(x.p[0] - c[0], x.p[1] - c[1]) < CROSSING_HALF + length)) continue;
         const kind = arrowKindForLane(k, lanes, turns);
-        const maxHv = kind === 'through' ? 0.6 : 0.95;
-        out.push({ ...rect(c, d, length / 2, Math.min(maxHv, laneW * 0.4)), kind });
+        const maxHv = kind === 'through' ? 0.72 : 1.15;
+        out.push({ ...rect(c, d, length / 2, Math.min(maxHv, laneW * 0.44)), kind });
       }
     }
   }

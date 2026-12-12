@@ -269,7 +269,7 @@ function makeBikeStation(name) {
 /**
  * 建立街頭生活。回傳 update(dt, playerPos, camPos)
  */
-export function createStreetLife(scene, campus, { center = [0, 0], radius = 320, highQuality = true, walkable = null, groupSpots = [] } = {}) {
+export function createStreetLife(scene, campus, { center = [0, 0], radius = 320, highQuality = true, walkable = null, groupSpots = [], inCampus = () => false } = {}) {
   const r = rand(20261209);
   const near = (line) => line.some(([x, z]) => Math.hypot(x - center[0], z - center[1]) < radius);
   const carRoads = campus.roads.filter((rd) => CAR_KINDS.has(rd.kind) && rd.line.length >= 2 && near(rd.line)).map((rd) => ({ rd, path: buildPath(rd.line) })).filter((x) => x.path.length > 40);
@@ -445,12 +445,13 @@ export function createStreetLife(scene, campus, { center = [0, 0], radius = 320,
     }
   }
 
-  // 騎腳踏車經過的人：校內步道與校內車道上來回騎（比路人快）
+  // 騎腳踏車經過的人：臺師大校內禁止騎乘腳踏車，只放在「完全位於校外」的大馬路人行道上
+  const outsideSidewalks = sidewalks.filter(({ path }) => path.pts.every((pt) => !inCampus(pt)));
   const cyclists = [];
-  for (let i = 0; i < 8 && walkRoads.length; i++) {
-    const { path } = pickRoad(walkRoads);
+  for (let i = 0; i < 4 && outsideSidewalks.length; i++) {
+    const { path } = pickRoad(outsideSidewalks);
     const { g, wheels } = makeCyclist(r());
-    const agent = createAgent({ path, speed: 3.2 + r() * 1.2, offset: 0.6 + r() * 0.5, s: r() * path.length, dir: r() < 0.5 ? 1 : -1, restAtEnds: 0.5 });
+    const agent = createAgent({ path, speed: 3.2 + r() * 1.2, offset: 0.4 + r() * 0.4, s: r() * path.length, dir: r() < 0.5 ? 1 : -1, restAtEnds: 0.5 });
     scene.add(g);
     cyclists.push({ g, wheels, agent, base: agent.speed });
   }
@@ -525,6 +526,7 @@ export function createStreetLife(scene, campus, { center = [0, 0], radius = 320,
     staticColliders.push({ ...segmentOf(toWorld(g, -1.5, -0.55), toWorld(g, 1.5, -0.55)), r: 0.2 }, post(toWorld(g, 2.2, 0.4), 0.1));
   }
   for (const st of campus.bikeStations ?? []) {
+    if (inCampus(st.p)) continue; // 校內不設腳踏車站點，僅保留校外人行道真實 YouBike 站
     const g = makeBikeStation(st.name);
     g.position.set(st.p[0], 0.1, st.p[1]);
     g.rotation.y = r() * Math.PI;

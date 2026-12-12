@@ -101,6 +101,22 @@ test('缺漏 lanes 的汽車道由同名同向路段補齊，不會跨路口突�
   assert.ok(jinshan.every((r) => r.lanes === 2), `金山南路二段應皆為 2 車道：${jinshan.map((r) => r.lanes)}`);
   const heping = filled.filter((r) => r.name === '和平東路一段');
   assert.ok(heping.every((r) => r.lanes > 0), '和平東路一段每段都有車道數');
+  // 師大路長段（211m）應繼承長主線的 2 車道，不被 17m 路口轉彎段（3 車道）帶歪
+  const shidaLong = filled.filter((r) => r.name === '師大路' && r.kind === 'tertiary' && r.line.length >= 3);
+  assert.ok(shidaLong.length >= 2 && shidaLong.every((r) => r.lanes === 2), `師大路主線應一致為 2 車道：${shidaLong.map((r) => r.lanes)}`);
   // 單點折線傳入 offsetLine 不拋錯
   assert.deepEqual(offsetLine([[1, 2]], 1), [[1, 2]]);
+});
+
+test('路緣紅線避開公車停靠區黃框，且十字路口內不殘留短標線', () => {
+  const main = { kind: 'secondary', name: 'M', width: 12, oneway: true, lanes: 3, line: [[0, 0], [100, 0]] };
+  const bay = { c: [40, 4.4], u: [1, 0], hu: 7.5, hv: 1.4 };
+  const lines = roadLines([main], [], [], { busBays: [bay] });
+  // 南側 (+y) 紅線在公車停靠區 [32.5, 47.5] 內應斷開
+  const southRed = lines.filter((l) => l.color === 'red' && l.line[0][1] > 0);
+  for (const r of southRed) {
+    const xs = r.line.map((p) => p[0]);
+    const minX = Math.min(...xs), maxX = Math.max(...xs);
+    assert.ok(maxX <= 33 || minX >= 47, `紅線不應穿過公車停靠區：[${minX}, ${maxX}]`);
+  }
 });

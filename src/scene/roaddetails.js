@@ -45,84 +45,99 @@ function boxOutline(r, w = 0.1) {
   ];
 }
 
-/** 停等區裡的機車圖示（白色剪影＋「機車停等區」字樣），透明背景 */
+/** 停等區裡的機車圖示（白色清晰剪影＋「機車停等區」字樣），透明背景 */
 function scooterDecalTexture() {
-  return canvasTexture(256, (g, s) => {
+  return canvasTexture(512, (g, s) => {
     g.clearRect(0, 0, s, s);
-    g.fillStyle = 'rgba(244,244,240,0.95)';
-    // 機車側面剪影：兩個輪子、車身、龍頭
-    g.beginPath(); g.arc(s * 0.3, s * 0.52, s * 0.09, 0, Math.PI * 2); g.fill();
-    g.beginPath(); g.arc(s * 0.72, s * 0.52, s * 0.09, 0, Math.PI * 2); g.fill();
-    g.fillRect(s * 0.28, s * 0.36, s * 0.42, s * 0.1);
-    g.fillRect(s * 0.62, s * 0.18, s * 0.06, s * 0.22);
-    g.fillRect(s * 0.56, s * 0.16, s * 0.18, s * 0.04);
-    g.fillRect(s * 0.3, s * 0.3, s * 0.2, s * 0.06);
-    g.font = `bold ${s * 0.13}px "Noto Sans TC", "Microsoft JhengHei", sans-serif`;
+    g.fillStyle = 'rgba(248,248,244,0.96)';
+    g.strokeStyle = 'rgba(248,248,244,0.96)';
+    // 機車側面剪影（臺灣道路標線風格：簡潔俐落輪廓）
+    g.lineWidth = s * 0.036;
+    g.beginPath(); g.arc(s * 0.28, s * 0.50, s * 0.095, 0, Math.PI * 2); g.stroke();
+    g.beginPath(); g.arc(s * 0.72, s * 0.50, s * 0.095, 0, Math.PI * 2); g.stroke();
+    // 車身與踏板
+    g.lineCap = 'round';
+    g.lineJoin = 'round';
+    g.beginPath();
+    g.moveTo(s * 0.24, s * 0.42);
+    g.lineTo(s * 0.44, s * 0.34);
+    g.lineTo(s * 0.54, s * 0.46);
+    g.lineTo(s * 0.67, s * 0.46);
+    g.lineTo(s * 0.63, s * 0.22);
+    g.stroke();
+    // 把手與座椅
+    g.fillRect(s * 0.24, s * 0.30, s * 0.21, s * 0.055);
+    g.fillRect(s * 0.55, s * 0.19, s * 0.15, s * 0.042);
+    g.font = `900 ${Math.round(s * 0.155)}px "Noto Sans TC", "Microsoft JhengHei", sans-serif`;
     g.textAlign = 'center';
-    g.fillText('機車停等區', s / 2, s * 0.85);
+    g.textBaseline = 'middle';
+    g.fillText('機車停等區', s / 2, s * 0.80);
   });
 }
 
 /**
  * 車道方向箭頭貼圖（+x 指向行車前方；因 CanvasTexture flipY=true，Canvas 頂部 y=0 對應駕駛右手邊＝右轉，底部 y=H 對應左手邊＝左轉）
+ * 採高解析度與加粗筆劃（符合臺灣道路標線清晰比例），俯瞰與平視皆銳利醒目。
  */
 function arrowTexture(kind = 'through') {
   const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 128;
+  c.width = 512;
+  c.height = 256;
   const g = c.getContext('2d');
-  g.fillStyle = 'rgba(244,244,240,0.95)';
-  g.strokeStyle = 'rgba(244,244,240,0.95)';
+  g.fillStyle = 'rgba(248,248,244,0.97)';
+  g.strokeStyle = 'rgba(248,248,244,0.97)';
   g.lineCap = 'butt';
   g.lineJoin = 'miter';
-  const cy = 64;
-  const head = (x, y, dx, dy, sz = 28) => {
+  const cy = 128;
+  const head = (x, y, dx, dy, sz = 52) => {
     const nx = -dy;
     const ny = dx;
     g.beginPath();
-    g.moveTo(x + dx * sz * 1.2, y + dy * sz * 1.2);
-    g.lineTo(x - dx * sz * 0.4 + nx * sz * 0.78, y - dy * sz * 0.4 + ny * sz * 0.78);
-    g.lineTo(x - dx * sz * 0.4 - nx * sz * 0.78, y - dy * sz * 0.4 - ny * sz * 0.78);
+    g.moveTo(x + dx * sz * 1.25, y + dy * sz * 1.25);
+    g.lineTo(x - dx * sz * 0.38 + nx * sz * 0.85, y - dy * sz * 0.38 + ny * sz * 0.85);
+    g.lineTo(x - dx * sz * 0.38 - nx * sz * 0.85, y - dy * sz * 0.38 - ny * sz * 0.85);
     g.closePath();
     g.fill();
   };
   const turnBranch = (dirSign) => {
-    // dirSign = -1 朝 y=0（右轉）；dirSign = +1 朝 y=128（左轉）
-    g.lineWidth = 18;
+    // dirSign = -1 朝 y=0（右轉）；dirSign = +1 朝 y=256（左轉）
+    g.lineWidth = 34;
     g.beginPath();
-    g.moveTo(96, cy);
-    g.quadraticCurveTo(156, cy, 166, cy + dirSign * 36);
+    g.moveTo(192, cy);
+    g.quadraticCurveTo(308, cy, 326, cy + dirSign * 66);
     g.stroke();
-    head(166, cy + dirSign * 38, 0.15, dirSign * 0.98, 22);
+    head(328, cy + dirSign * 70, 0.16, dirSign * 0.98, 40);
   };
   const hasThrough = kind === 'through' || kind === 'through_left' || kind === 'through_right';
   const hasLeft = kind === 'left' || kind === 'through_left' || kind === 'left_right';
   const hasRight = kind === 'right' || kind === 'through_right' || kind === 'left_right';
 
-  // 主幹
-  g.fillRect(10, cy - 10, hasThrough ? 175 : 108, 20);
-  if (hasThrough) head(208, cy, 1, 0, 30);
+  // 加粗主幹
+  g.fillRect(24, cy - 20, hasThrough ? 350 : 214, 40);
+  if (hasThrough) head(412, cy, 1, 0, 56);
   if (hasRight) turnBranch(-1);
   if (hasLeft) turnBranch(1);
 
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
   return t;
 }
 
-/** 「公車停靠區」黃色字（沿貼圖 +x 寫） */
+/** 「公車停靠區」鮮明黃色大字（沿貼圖 +x 寫，配 flipV=true 讓路旁與駕駛皆正向閱讀） */
 function busBayTexture() {
   const c = document.createElement('canvas');
   c.width = 512;
-  c.height = 96;
+  c.height = 128;
   const g = c.getContext('2d');
-  g.fillStyle = '#f2c230';
-  g.font = 'bold 72px "Microsoft JhengHei", "Noto Sans TC", sans-serif';
+  g.fillStyle = '#ffd230';
+  g.font = '900 84px "Microsoft JhengHei", "Noto Sans TC", sans-serif';
   g.textAlign = 'center';
   g.textBaseline = 'middle';
-  g.fillText('公車停靠區', 256, 52);
+  g.fillText('公車停靠區', 256, 66);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
   return t;
 }
 
@@ -199,10 +214,17 @@ export function addRoadDetails(scene, campus, nearby = () => true) {
   if (white.length) scene.add(mesh(white, null, new THREE.MeshLambertMaterial({ color: 0xf2f2ee }), MARK_Y + 0.004));
 
   // 停等區裡的機車圖示：給等紅燈的騎士看。b.u 是騎士的右手方向（文字由左往右），
-  // 矩形法向 (-u.z, u.x) 剛好指向騎士背後，所以貼圖上下要翻過來，字的上方才會朝向斑馬線
+  // 寬度達 9 公尺以上的多車道停等區並排 2 組圖示，較窄的停等區置中 1 組，比例自然不拉扁。
   const decal = [];
   const decalUv = [];
-  for (const b of boxes) pushRect(decal, decalUv, { c: b.c, u: b.u, hu: Math.min(b.hu, 1.6), hv: Math.min(b.hv, 1.6) }, 0, true);
+  for (const b of boxes) {
+    const sz = Math.min(b.hv * 0.88, b.hu * 0.78, 1.75);
+    const offsets = b.hu >= 4.5 ? [-b.hu * 0.45, b.hu * 0.45] : [0];
+    for (const off of offsets) {
+      const c = [b.c[0] + b.u[0] * off, b.c[1] + b.u[1] * off];
+      pushRect(decal, decalUv, { c, u: b.u, hu: sz, hv: sz }, 0, true);
+    }
+  }
   if (decal.length) {
     scene.add(mesh(decal, decalUv, new THREE.MeshLambertMaterial({ map: scooterDecalTexture(), transparent: true, depthWrite: false }), MARK_Y + 0.006));
   }
@@ -219,15 +241,15 @@ export function addRoadDetails(scene, campus, nearby = () => true) {
     scene.add(mesh(pos, uv, new THREE.MeshLambertMaterial({ map: arrowTexture(k), transparent: true, depthWrite: false }), MARK_Y + 0.006));
   }
 
-  // 公車停靠區：黃框＋黃字
+  // 公車停靠區：黃框＋正向閱讀的清晰黃字（flipV=true 修正文字上下顛倒）
   const bays = busBays(campus.busStops ?? [], roads).filter(keep);
   const yellow = [];
-  for (const b of bays) for (const r of boxOutline(b, 0.12)) pushRect(yellow, null, r, 0);
-  if (yellow.length) scene.add(mesh(yellow, null, new THREE.MeshLambertMaterial({ color: 0xf2c230 }), MARK_Y + 0.004));
+  for (const b of bays) for (const r of boxOutline(b, 0.14)) pushRect(yellow, null, r, 0);
+  if (yellow.length) scene.add(mesh(yellow, null, new THREE.MeshLambertMaterial({ color: 0xffd230 }), MARK_Y + 0.005));
   const bayText = [];
   const bayUv = [];
-  for (const b of bays) pushRect(bayText, bayUv, { c: b.c, u: b.u, hu: Math.min(b.hu - 1, 4), hv: Math.min(b.hv - 0.3, 0.75) }, 0);
-  if (bayText.length) scene.add(mesh(bayText, bayUv, new THREE.MeshLambertMaterial({ map: busBayTexture(), transparent: true, depthWrite: false }), MARK_Y + 0.006));
+  for (const b of bays) pushRect(bayText, bayUv, { c: b.c, u: b.u, hu: Math.min(b.hu - 1.2, 4.4), hv: Math.min(b.hv - 0.25, 0.95) }, 0, true);
+  if (bayText.length) scene.add(mesh(bayText, bayUv, new THREE.MeshLambertMaterial({ map: busBayTexture(), transparent: true, depthWrite: false }), MARK_Y + 0.007));
 
   // 排水溝蓋
   const grates = [];
@@ -259,6 +281,6 @@ export function addRoadDetails(scene, campus, nearby = () => true) {
       const a = r() * Math.PI;
       pushRect(patch, patchUv, { c: [x + (r() - 0.5) * 3, z + (r() - 0.5) * 3], u: [Math.cos(a), Math.sin(a)], hu: 1.2 + r() * 1.5, hv: 0.8 + r() }, 0);
     });
-    scene.add(mesh(patch, patchUv, new THREE.MeshLambertMaterial({ map: patchTexture(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), 0.125));
+    scene.add(mesh(patch, patchUv, new THREE.MeshLambertMaterial({ map: patchTexture(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), 0.136));
   }
 }
