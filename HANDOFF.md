@@ -2,11 +2,11 @@
 
 ## 現況
 - 網站：https://waynehsu1008.github.io/ntnu-3d-campus/ （GitHub Pages，main 合併後自動部署）
-- Repo：waynehsu1008/ntnu-3d-campus，最新 main = v0.51（日漫風角色模型、生活機能點與任務擴充、路口車道數與轉彎箭頭、比照 Google 街景重塑校門／總圖／地下道／羅馬廣場與 14 棟建築立面、師大特色對話擴充）
-- 測試：`node --test tests/*.test.mjs`，251 項全過
+- Repo：waynehsu1008/ntnu-3d-campus，最新 main = v0.52（日漫風角色模型與自然走跑步態、生活機能點與任務擴充、路口車道數與轉彎箭頭、比照 Google 街景重塑校門／總圖／地下道／羅馬廣場與 14 棟建築立面、師大特色對話擴充）
+- 測試：`node --test tests/*.test.mjs`，252 項全過
 - 本機執行：`node scripts/serve.mjs` → http://localhost:4173（`?hour=21` 看夜景）
 - 規則：看 `AGENTS.md`（純函式放 `src/logic/` 並附測試、不加 npm 套件、不呼叫外部 API、`verified` 沒對過官方資料保持 false、保留 OSM 授權、每版更新 `VERIFY.md`）
-- 每一版做了什麼、驗證了什麼：`VERIFY.md`（最新在最上面，目前到 v0.51）
+- 每一版做了什麼、驗證了什麼：`VERIFY.md`（最新在最上面，目前到 v0.52）
 
 ## 程式架構（找東西從這裡開始）
 | 位置 | 內容 |

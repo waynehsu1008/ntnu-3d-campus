@@ -13,12 +13,13 @@ test('每個人物模型都有量過的動作原速', () => {
   }
 });
 
-test('站著、走路、跑步依速度切換', () => {
+test('站著、走路、跑步依速度切換（主角一般 WASD 走 4 m/s 為走路，按 Shift 7 m/s 為跑步）', () => {
   assert.equal(gaitFor(0, player).clip, 'idle');
   assert.equal(gaitFor(0.05, player).clip, 'idle');
   assert.equal(gaitFor(NaN, player).clip, 'idle');
   assert.equal(gaitFor(1.3, player).clip, 'walk');
-  assert.equal(gaitFor(4, player).clip, 'run');
+  assert.equal(gaitFor(WALK_SPEED, player).clip, 'walk');
+  assert.equal(gaitFor(RUN_SPEED, player).clip, 'run');
 });
 
 test('主角室外、室內的走與跑，腳步都不滑', () => {
@@ -49,5 +50,5 @@ test('倍率有上下限', () => {
   assert.equal(fast.clip, 'run');
   assert.ok(fast.timeScale <= 2.6);
   assert.ok(fast.slip > 0.5);
-  assert.ok(gaitFor(0.2, player).timeScale >= 0.5);
+  assert.ok(gaitFor(0.2, player).timeScale >= 0.35);
 });

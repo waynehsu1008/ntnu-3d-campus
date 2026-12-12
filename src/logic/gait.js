@@ -21,7 +21,7 @@ export const strideOf = (model) => STRIDES[model] ?? DEFAULT_STRIDE;
 const IDLE_BELOW = 0.15; // 低於這個速度算站著
 const TO_RUN = 1.7; // 超過走路原速的 1.7 倍改跑步
 const TO_WALK = 1.5; // 跑步中降到走路原速的 1.5 倍以下才改回走路（避免在臨界速度來回切換）
-const LIMITS = { walk: [0.5, 2.0], run: [0.6, 2.6] }; // 倍率上下限，太快太慢都很怪
+const LIMITS = { walk: [0.35, 1.85], run: [0.6, 2.6] }; // 倍率上下限，涵蓋路人慢走與主角室外步行／衝刺
 
 /**
  * @param {number} speed 實際移動速度（公尺/秒）
