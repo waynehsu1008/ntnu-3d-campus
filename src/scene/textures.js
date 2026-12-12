@@ -109,7 +109,53 @@ export function cityFacades() {
     g.fillRect(0, 0, 4, s);
     g.fillRect(s / 2 - 2, 0, 4, s);
   }, [BAY_WIDTH, FLOOR_HEIGHT]);
-  return [tile, plaster, glass];
+  // 4. 師大商圈老紅磚公寓＋陽台欄杆
+  const redBrick = canvasTexture(128, (g, s) => {
+    g.fillStyle = '#a65c4a';
+    g.fillRect(0, 0, s, s);
+    g.fillStyle = 'rgba(255,245,235,0.12)';
+    for (let y = 0; y < s; y += 8) g.fillRect(0, y, s, 1);
+    drawWindow(g, 26, 22, 76, 62, { frame: '#f0e7dc', glass: ['#3a4854', '#728391'], mullions: 1 });
+    g.fillStyle = '#cfc7bc';
+    g.fillRect(14, 92, 100, 12); // 陽台底板
+    g.strokeStyle = '#3d4248';
+    g.lineWidth = 2;
+    g.strokeRect(16, 74, 96, 18); // 鐵欄杆
+  }, [BAY_WIDTH, FLOOR_HEIGHT]);
+  // 5. 台北經典墨綠馬賽克磁磚老公寓＋白框氣密窗
+  const greenTile = canvasTexture(128, (g, s) => {
+    g.fillStyle = '#5c7c70';
+    g.fillRect(0, 0, s, s);
+    g.strokeStyle = 'rgba(255,255,255,0.14)';
+    for (let i = 0; i < s; i += 8) {
+      g.beginPath(); g.moveTo(i, 0); g.lineTo(i, s); g.stroke();
+      g.beginPath(); g.moveTo(0, i); g.lineTo(s, i); g.stroke();
+    }
+    drawWindow(g, 28, 28, 72, 60, { frame: '#f3f5f6', glass: ['#3e4e57', '#7b929d'], mullions: 1 });
+    g.fillStyle = '#d9dedc';
+    g.fillRect(24, 90, 80, 6);
+  }, [BAY_WIDTH, FLOOR_HEIGHT]);
+  // 6. 暖杏色洗石子立面＋深棕鋁窗＋雨遮
+  const washStone = canvasTexture(128, (g, s) => {
+    g.fillStyle = '#d7cbb8';
+    g.fillRect(0, 0, s, s);
+    g.fillStyle = 'rgba(70,58,44,0.12)';
+    for (let i = 0; i < 64; i++) g.fillRect((i * 29) % s, (i * 43) % s, 2, 2);
+    g.fillStyle = '#9f9382';
+    g.fillRect(18, 22, 92, 7); // 遮雨棚
+    drawWindow(g, 26, 29, 76, 60, { frame: '#55473a', glass: ['#424c55', '#788894'], mullions: 2 });
+  }, [BAY_WIDTH, FLOOR_HEIGHT]);
+  // 7. 現代淺白灰格柵商住大樓＋落地窗
+  const modernGrid = canvasTexture(128, (g, s) => {
+    g.fillStyle = '#e7e9ec';
+    g.fillRect(0, 0, s, s);
+    g.fillStyle = '#c4c9cf';
+    g.fillRect(0, s - 10, s, 10);
+    g.fillRect(0, 0, 8, s);
+    g.fillRect(s - 8, 0, 8, s);
+    drawWindow(g, 18, 18, 92, 86, { frame: '#343a40', glass: ['#4b6173', '#8ca4b5'], mullions: 2 });
+  }, [BAY_WIDTH, FLOOR_HEIGHT]);
+  return [tile, plaster, glass, redBrick, greenTile, washStone, modernGrid];
 }
 
 /** 屋頂：水泥加一點斑駁 */
@@ -228,6 +274,118 @@ export function historicBrickFacade() {
   }, [BAY_WIDTH, FLOOR_HEIGHT]);
 }
 
+/** 行政大樓（H101，1928 年「小總督府」）：深紅磚、灰色洗石子仿石隅石與腰帶、雙開尖拱窗配洗石子拱頂石 */
+export function adminBrickFacade() {
+  return canvasTexture(256, (g, s) => {
+    const r = rng(101);
+    g.fillStyle = '#863222';
+    g.fillRect(0, 0, s, s);
+    for (let y = 0; y < s; y += 7) {
+      const off = (y / 7) % 2 ? 14 : 0;
+      for (let x = -28 + off; x < s; x += 28) {
+        const v = 115 + Math.floor(r() * 40);
+        g.fillStyle = `rgb(${v + 34},${Math.floor(v * 0.34)},${Math.floor(v * 0.24)})`;
+        g.fillRect(x + 1, y + 1, 26, 5);
+      }
+    }
+    // 兩側灰色洗石子仿石壁柱（隅石交錯）
+    for (let y = 0; y < s; y += 22) {
+      const w = (y / 22) % 2 ? 22 : 16;
+      g.fillStyle = '#cbc5ba';
+      g.fillRect(0, y + 1, w, 19);
+      g.fillRect(s - w, y + 1, w, 19);
+    }
+    // 灰色洗石子水平腰帶與窗台線
+    g.fillStyle = '#d2ccc0';
+    g.fillRect(0, s - 22, s, 22);
+    g.fillRect(0, 184, s, 10);
+    // 雙聯窄尖拱窗（左右對稱）
+    for (const x0 of [46, 146]) {
+      const w = 64, top = 46, bottom = 180;
+      g.fillStyle = '#cfc9bd';
+      g.beginPath();
+      g.moveTo(x0 - 6, bottom + 4);
+      g.lineTo(x0 - 6, top + 28);
+      g.quadraticCurveTo(x0 - 6, top - 10, x0 + w / 2, top - 16);
+      g.quadraticCurveTo(x0 + w + 6, top - 10, x0 + w + 6, top + 28);
+      g.lineTo(x0 + w + 6, bottom + 4);
+      g.closePath();
+      g.fill();
+      const grad = g.createLinearGradient(x0, top, x0 + w, bottom);
+      grad.addColorStop(0, '#2a3742');
+      grad.addColorStop(0.55, '#556c7c');
+      grad.addColorStop(1, '#2a3742');
+      g.fillStyle = grad;
+      g.beginPath();
+      g.moveTo(x0, bottom);
+      g.lineTo(x0, top + 28);
+      g.quadraticCurveTo(x0, top - 2, x0 + w / 2, top - 6);
+      g.quadraticCurveTo(x0 + w, top - 2, x0 + w, top + 28);
+      g.lineTo(x0 + w, bottom);
+      g.closePath();
+      g.fill();
+      g.fillStyle = '#e6e0d4';
+      g.fillRect(x0 + w / 2 - 2, top - 4, 4, bottom - top + 4);
+      g.fillRect(x0, top + 44, w, 4);
+      g.fillRect(x0, top + 90, w, 4);
+    }
+  }, [BAY_WIDTH, FLOOR_HEIGHT]);
+}
+
+/** 禮堂（H113，1929 年原高等學校講堂）：高聳紅磚扶壁柱、哥德式細長尖拱窗花格、洗石子滴水線 */
+export function auditoriumBrickFacade() {
+  return canvasTexture(256, (g, s) => {
+    const r = rng(113);
+    g.fillStyle = '#7d2e20';
+    g.fillRect(0, 0, s, s);
+    for (let y = 0; y < s; y += 7) {
+      const off = (y / 7) % 2 ? 14 : 0;
+      for (let x = -28 + off; x < s; x += 28) {
+        const v = 110 + Math.floor(r() * 38);
+        g.fillStyle = `rgb(${v + 30},${Math.floor(v * 0.32)},${Math.floor(v * 0.22)})`;
+        g.fillRect(x + 1, y + 1, 26, 5);
+      }
+    }
+    // 兩側突出紅磚扶壁柱與陰影
+    g.fillStyle = 'rgba(0,0,0,0.22)';
+    g.fillRect(26, 0, 8, s);
+    g.fillRect(s - 34, 0, 8, s);
+    g.fillStyle = '#cfc9bd';
+    g.fillRect(0, 0, 26, 12);
+    g.fillRect(s - 26, 0, 26, 12);
+    g.fillRect(0, s - 18, s, 18);
+    // 高挑哥德尖拱長窗
+    const x0 = 84, w = 88, top = 26, bottom = 216;
+    g.fillStyle = '#d8d2c6';
+    g.beginPath();
+    g.moveTo(x0 - 8, bottom + 4);
+    g.lineTo(x0 - 8, top + 48);
+    g.quadraticCurveTo(x0 - 8, top - 12, x0 + w / 2, top - 20);
+    g.quadraticCurveTo(x0 + w + 8, top - 12, x0 + w + 8, top + 48);
+    g.lineTo(x0 + w + 8, bottom + 4);
+    g.closePath();
+    g.fill();
+    const grad = g.createLinearGradient(x0, top, x0 + w, bottom);
+    grad.addColorStop(0, '#26343f');
+    grad.addColorStop(0.5, '#4c6578');
+    grad.addColorStop(1, '#26343f');
+    g.fillStyle = grad;
+    g.beginPath();
+    g.moveTo(x0, bottom);
+    g.lineTo(x0, top + 48);
+    g.quadraticCurveTo(x0, top - 2, x0 + w / 2, top - 10);
+    g.quadraticCurveTo(x0 + w, top - 2, x0 + w, top + 48);
+    g.lineTo(x0 + w, bottom);
+    g.closePath();
+    g.fill();
+    // 窗花石框直欞與橫欞
+    g.fillStyle = '#e5dfd3';
+    g.fillRect(x0 + w / 3 - 2, top + 12, 4, bottom - top - 12);
+    g.fillRect(x0 + (w * 2) / 3 - 2, top + 12, 4, bottom - top - 12);
+    for (const y of [top + 52, top + 106, top + 156]) g.fillRect(x0, y, w, 4);
+  }, [BAY_WIDTH, FLOOR_HEIGHT]);
+}
+
 /** 現代磁磚大樓：三種變化（紅褐方格窗、橘褐直條窗、深褐寬窗＋遮陽板） */
 const TILE_VARIANTS = [
   { base: '#9a4f37', band: '#d9d0c4', win: [16, 22, 96, 76], mullions: 2 },
@@ -260,38 +418,195 @@ export function modernTileFacade(variant = 0) {
 /** 一樓店面：四間店一組（16 公尺），每間招牌顏色不同，有鐵捲門或玻璃 */
 export function shopfrontTexture() {
   return canvasTexture(512, (g, s) => {
-    const r = rng(77);
-    const colors = ['#c0392b', '#2f6db5', '#e8b923', '#2f8f5b', '#8e44ad', '#e8792b', '#1f2328', '#d94f8a'];
-    const words = ['小吃', '咖啡', '書店', '影印', '早餐', '飲料', '文具', '眼鏡', '麵店', '藥局'];
+    const r = rng(91);
+    const stores = [
+      ['滷味', '#b83227'],
+      ['鹽酥雞', '#d97724'],
+      ['服飾', '#2c3e50'],
+      ['手搖飲', '#2f8f5b'],
+    ];
     for (let i = 0; i < 4; i++) {
       const x = i * 128;
-      g.fillStyle = '#5a5f66';
+      const [word, col] = stores[i];
+      g.fillStyle = i % 2 ? '#545960' : '#656058';
       g.fillRect(x, 0, 128, s);
-      // 招牌
-      g.fillStyle = colors[Math.floor(r() * colors.length)];
-      g.fillRect(x + 4, 40, 120, 90);
+      // 招牌燈箱
+      g.fillStyle = col;
+      g.fillRect(x + 4, 34, 120, 88);
+      g.strokeStyle = 'rgba(255,255,255,0.45)';
+      g.lineWidth = 3;
+      g.strokeRect(x + 7, 37, 114, 82);
       g.fillStyle = '#fff';
-      g.font = 'bold 52px "Microsoft JhengHei", sans-serif';
+      g.font = `bold ${word.length > 2 ? 36 : 48}px "Microsoft JhengHei", sans-serif`;
       g.textAlign = 'center';
       g.textBaseline = 'middle';
-      g.fillText(words[Math.floor(r() * words.length)], x + 64, 88);
-      // 店門：玻璃或鐵捲門
-      if (r() > 0.35) {
-        const grad = g.createLinearGradient(x, 150, x, s);
-        grad.addColorStop(0, '#f6e7b8');
-        grad.addColorStop(1, '#a98f5a');
-        g.fillStyle = grad; // 亮燈的店內
-        g.fillRect(x + 10, 150, 108, s - 160);
-        g.fillStyle = 'rgba(40,40,40,0.6)';
-        g.fillRect(x + 62, 150, 4, s - 160);
+      g.fillText(word, x + 64, 78);
+      // 遮雨棚
+      g.fillStyle = i % 3 === 0 ? '#a83228' : i % 3 === 1 ? '#295b8a' : '#326b49';
+      g.fillRect(x + 2, 130, 124, 24);
+      g.fillStyle = 'rgba(255,255,255,0.35)';
+      for (let sx = x + 6; sx < x + 122; sx += 16) g.fillRect(sx, 130, 6, 24);
+      // 店門：亮燈玻璃櫥窗或拉門
+      if (r() > 0.25) {
+        const grad = g.createLinearGradient(x, 162, x, s);
+        grad.addColorStop(0, '#fae8b4');
+        grad.addColorStop(1, '#9c8353');
+        g.fillStyle = grad;
+        g.fillRect(x + 8, 162, 112, s - 172);
+        g.fillStyle = 'rgba(40,40,40,0.65)';
+        g.fillRect(x + 62, 162, 4, s - 172);
       } else {
         g.fillStyle = '#9aa0a6';
-        g.fillRect(x + 10, 150, 108, s - 160);
-        g.fillStyle = 'rgba(0,0,0,0.15)';
-        for (let y = 154; y < s - 10; y += 8) g.fillRect(x + 10, y, 108, 2);
+        g.fillRect(x + 8, 162, 112, s - 172);
+        g.fillStyle = 'rgba(0,0,0,0.16)';
+        for (let y = 166; y < s - 10; y += 8) g.fillRect(x + 8, y, 112, 2);
       }
     }
   }, [16, FLOOR_HEIGHT]);
+}
+
+/**
+ * 師大夜市多組一樓店面貼圖（8 組 × 4 間 = 32 種店景，避免巷弄重複貼圖）：
+ * 0: 燈籠滷味總店／屈臣氏藥妝組  1: 師園鹽酥雞／手搖飲組
+ * 2: 許記生煎包／古著服飾組      3: 麻辣天后／泰式料理組
+ * 4: 師大.COM 現代美妝商場組     5: 教會團契素雅石牆木門組
+ * 6: 好好味菠蘿油／阿諾可麗餅組   7: 牛魔王牛排／日式拉麵組
+ */
+export function nightMarketShopTextures() {
+  const GROUPS = [
+    [['燈籠滷味', '#8b1e16', '#f7d47c'], ['屈臣氏', '#008c8c', '#ffffff'], ['服飾精品', '#343b46', '#f2e8cf'], ['手搖飲', '#2d7a4f', '#ffffff']],
+    [['師園鹽酥雞', '#e0a818', '#a31b14'], ['青蛙撞奶', '#2c6b45', '#fff8e1'], ['韓系飾品', '#5b435c', '#fceef5'], ['生活百貨', '#1f5a8c', '#ffffff']],
+    [['許記生煎包', '#c43e2b', '#fff4dc'], ['古著選物', '#544639', '#efe5d1'], ['文青書屋', '#3b5249', '#f4efe6'], ['冰火菠蘿', '#c77d24', '#fff8e7']],
+    [['麻辣天后', '#9e1919', '#ffd166'], ['泰式料理', '#2a6f68', '#fef3c7'], ['韓式烤肉', '#3c3430', '#f8d49a'], ['手作豆花', '#7c5338', '#fff5e4']],
+    [['師大.COM', '#1e242b', '#9ad4ff'], ['美妝旗艦', '#b5446e', '#ffffff'], ['潮牌服飾', '#262626', '#f5f5f5'], ['咖啡烘焙', '#5c4033', '#f5e6cc']],
+    [['迦南會團契', '#8d8374', '#ffffff'], ['教會書房', '#6b655a', '#f7f3eb'], ['素雅石牆', '#7a756b', '#f2ede4'], ['木門窗景', '#6b5344', '#f4ebd9']],
+    [['阿諾可麗餅', '#b84b39', '#fff4db'], ['好好味菠蘿', '#d48221', '#ffffff'], ['異國餐酒', '#2e3a47', '#f5deb3'], ['日系雜貨', '#4e6353', '#f7f5ee']],
+    [['牛魔王牛排', '#7a1c1c', '#ffe082'], ['日式拉麵', '#3b2d24', '#fcecc9'], ['港式茶餐', '#275c4a', '#fff6dc'], ['義式小館', '#46583a', '#f7f1e3']],
+  ];
+  return GROUPS.map((stores, gi) =>
+    canvasTexture(512, (g, s) => {
+      const r = rng(200 + gi * 37);
+      const isChurch = gi === 5;
+      for (let i = 0; i < 4; i++) {
+        const x = i * 128;
+        const [word, bgCol, fgCol] = stores[i];
+        g.fillStyle = isChurch ? '#cfc8ba' : i % 2 ? '#4d5259' : '#5f5950';
+        g.fillRect(x, 0, 128, s);
+        if (isChurch) {
+          // 教會團契：素雅洗石子牆＋木質十字窗門，不放夜市攤販招牌
+          g.fillStyle = '#b9b1a2';
+          g.fillRect(x + 8, 22, 112, 68);
+          g.fillStyle = '#f5f1e8';
+          g.font = 'bold 20px "Microsoft JhengHei", sans-serif';
+          g.textAlign = 'center';
+          g.textBaseline = 'middle';
+          g.fillText(word, x + 64, 56);
+          g.fillStyle = '#6e4e37';
+          g.fillRect(x + 24, 130, 80, s - 140);
+          g.fillStyle = '#f5e8c8';
+          g.fillRect(x + 34, 146, 60, 110);
+          continue;
+        }
+        // 招牌燈箱
+        g.fillStyle = bgCol;
+        g.fillRect(x + 4, 30, 120, 90);
+        g.strokeStyle = 'rgba(255,255,255,0.5)';
+        g.lineWidth = 3;
+        g.strokeRect(x + 7, 33, 114, 84);
+        g.fillStyle = fgCol;
+        const fs = word.length >= 5 ? 23 : word.length >= 4 ? 27 : word.length === 3 ? 34 : 44;
+        g.font = `bold ${fs}px "Microsoft JhengHei", sans-serif`;
+        g.textAlign = 'center';
+        g.textBaseline = 'middle';
+        g.fillText(word, x + 64, 75);
+        // 遮雨棚
+        g.fillStyle = i % 2 === 0 ? bgCol : '#2c3e50';
+        g.fillRect(x + 2, 128, 124, 24);
+        g.fillStyle = 'rgba(255,255,255,0.28)';
+        for (let sx = x + 6; sx < x + 122; sx += 16) g.fillRect(sx, 128, 6, 24);
+        // 明亮夜市櫥窗／攤台
+        if (r() > 0.14) {
+          const grad = g.createLinearGradient(x, 160, x, s);
+          grad.addColorStop(0, '#ffe9b8');
+          grad.addColorStop(1, '#9c7d48');
+          g.fillStyle = grad;
+          g.fillRect(x + 8, 160, 112, s - 170);
+          g.fillStyle = 'rgba(35,35,35,0.65)';
+          g.fillRect(x + 62, 160, 4, s - 170);
+          // 食物攤台／吧台剪影
+          g.fillStyle = '#4a3a2d';
+          g.fillRect(x + 12, s - 120, 104, 110);
+        } else {
+          g.fillStyle = '#8f969c';
+          g.fillRect(x + 8, 160, 112, s - 170);
+          g.fillStyle = 'rgba(0,0,0,0.18)';
+          for (let y = 164; y < s - 10; y += 8) g.fillRect(x + 8, y, 112, 2);
+        }
+      }
+    }, [16, FLOOR_HEIGHT])
+  );
+}
+
+/**
+ * 師大夜市二樓以上老台北公寓立面（4 種不同風格）：
+ * 0: 乳白馬賽克小磁磚＋綠色鐵窗＋冷氣室外機
+ * 1: 淡粉米色二丁掛＋不鏽鋼鐵窗＋陽台花架
+ * 2: 灰色洗石子＋深灰鋁窗＋橫向雨庇
+ * 3: 現代深灰藍玻璃帷幕＋白鋁框（師大.COM 等較新大樓）
+ */
+export function nightMarketUpperFacades() {
+  return [0, 1, 2, 3].map((idx) =>
+    canvasTexture(128, (g, s) => {
+      const r = rng(400 + idx * 41);
+      if (idx === 0) {
+        g.fillStyle = '#dcd7cc';
+        g.fillRect(0, 0, s, s);
+        for (let y = 0; y < s; y += 6) {
+          for (let x = 0; x < s; x += 6) {
+            const v = 205 + Math.floor(r() * 24);
+            g.fillStyle = `rgb(${v},${v - 4},${v - 11})`;
+            g.fillRect(x, y, 5, 5);
+          }
+        }
+        drawWindow(g, 20, 26, 88, 62, { frame: '#2e5d45', glass: ['#283640', '#4f6573'], mullions: 2 });
+        // 綠色防盜鐵窗橫條
+        g.fillStyle = 'rgba(215,222,218,0.65)';
+        for (let wx = 26; wx < 104; wx += 14) g.fillRect(wx, 26, 2, 62);
+        g.fillStyle = '#d4d0c8';
+        g.fillRect(86, 72, 24, 16); // 冷氣室外機
+      } else if (idx === 1) {
+        g.fillStyle = '#d8bfb2';
+        g.fillRect(0, 0, s, s);
+        for (let y = 0; y < s; y += 8) {
+          for (let x = 0; x < s; x += 16) {
+            const v = 0.92 + r() * 0.14;
+            g.fillStyle = `rgb(${Math.round(216 * v)},${Math.round(190 * v)},${Math.round(176 * v)})`;
+            g.fillRect(x + 1, y + 1, 14, 6);
+          }
+        }
+        drawWindow(g, 18, 22, 92, 64, { frame: '#c8cdd2', glass: ['#32404a', '#5f7685'], mullions: 2 });
+        g.fillStyle = '#b49c8f';
+        g.fillRect(10, 92, 108, 18); // 陽台花台
+      } else if (idx === 2) {
+        g.fillStyle = '#b8b4aa';
+        g.fillRect(0, 0, s, s);
+        for (let i = 0; i < 800; i++) {
+          const v = 160 + r() * 48;
+          g.fillStyle = `rgba(${v},${v - 2},${v - 8},0.4)`;
+          g.fillRect(r() * s, r() * s, 1, 1);
+        }
+        g.fillStyle = '#9b978d';
+        g.fillRect(14, 16, 100, 7); // 窗頂雨庇
+        drawWindow(g, 18, 25, 92, 62, { frame: '#3b4248', glass: ['#2a353e', '#516573'], mullions: 2 });
+      } else {
+        g.fillStyle = '#3b4652';
+        g.fillRect(0, 0, s, s);
+        drawWindow(g, 6, 12, 116, 98, { frame: '#cfd5dc', glass: ['#2e4356', '#567896'], mullions: 3 });
+        g.fillStyle = '#9aa3ad';
+        g.fillRect(0, 114, s, 14);
+      }
+    }, [BAY_WIDTH, FLOOR_HEIGHT])
+  );
 }
 
 /** 白色清水混凝土＋水平帶狀窗（圖書館、綜合型大樓） */
@@ -424,6 +739,130 @@ export function campusRedGridFacade() {
     }
     // 淺灰混凝土樓板橫帶
     g.fillStyle = '#c5c0b6';
+    g.fillRect(0, 118, s, 10);
+  }, [BAY_WIDTH, FLOOR_HEIGHT]);
+}
+
+/**
+ * 誠大樓（H106，依師大路街景）：
+ * 10 層赤陶紅褐面磚＋兩側灰色洗石子角柱＋突出混凝土遮陽眉樑＋三開鋁框推拉窗
+ */
+export function chengBrickFacade() {
+  return canvasTexture(128, (g, s) => {
+    const r = rng(106);
+    g.fillStyle = '#8f4534';
+    g.fillRect(0, 0, s, s);
+    for (let y = 0; y < s; y += 6) {
+      const off = (y / 6) % 2 ? 6 : 0;
+      for (let x = -12 + off; x < s; x += 12) {
+        const v = 0.86 + r() * 0.24;
+        g.fillStyle = `rgb(${Math.round(162 * v)},${Math.round(78 * v)},${Math.round(58 * v)})`;
+        g.fillRect(x + 1, y + 1, 10, 4.5);
+      }
+    }
+    // 兩側灰色洗石子角柱
+    g.fillStyle = '#b8b3a8';
+    g.fillRect(0, 0, 10, s);
+    g.fillRect(s - 10, 0, 10, s);
+    // 窗頂混凝土遮陽眉樑與陰影
+    g.fillStyle = '#c8c3b8';
+    g.fillRect(10, 16, s - 20, 7);
+    g.fillStyle = 'rgba(0,0,0,0.22)';
+    g.fillRect(10, 23, s - 20, 4);
+    drawWindow(g, 14, 27, 100, 62, { frame: '#d0d4d8', glass: ['#2f3d47', '#556a78'], mullions: 2 });
+    // 淺灰洗石子樓板帶
+    g.fillStyle = '#bfbab0';
+    g.fillRect(0, 116, s, 12);
+  }, [BAY_WIDTH, FLOOR_HEIGHT]);
+}
+
+/**
+ * 正大樓（H107，低層教學棟）：
+ * 沉穩深紅褐面磚＋寬幅四連教學窗＋洗石子窗台與加厚樓板腰帶
+ */
+export function zhengBrickFacade() {
+  return canvasTexture(128, (g, s) => {
+    const r = rng(107);
+    g.fillStyle = '#823c2d';
+    g.fillRect(0, 0, s, s);
+    for (let y = 0; y < s; y += 6) {
+      const off = (y / 6) % 2 ? 6 : 0;
+      for (let x = -12 + off; x < s; x += 12) {
+        const v = 0.85 + r() * 0.24;
+        g.fillStyle = `rgb(${Math.round(146 * v)},${Math.round(68 * v)},${Math.round(50 * v)})`;
+        g.fillRect(x + 1, y + 1, 10, 4.5);
+      }
+    }
+    // 寬幅教學窗配上方氣窗橫檔
+    drawWindow(g, 8, 22, 112, 68, { frame: '#c4bfb6', glass: ['#2d3a44', '#566b79'], mullions: 3 });
+    g.fillStyle = '#c4bfb6';
+    g.fillRect(8, 38, 112, 4);
+    // 加厚淺灰洗石子基座／樓板帶
+    g.fillStyle = '#c9c4ba';
+    g.fillRect(0, 112, s, 16);
+    g.fillStyle = '#9e9a90';
+    g.fillRect(0, 112, s, 2);
+  }, [BAY_WIDTH, FLOOR_HEIGHT]);
+}
+
+/**
+ * 勤大樓（H109，9 層教學研究棟）：
+ * 暖紅褐磁磚＋粗壯灰色洗石子垂直肋柱＋深古銅窗框雙開窗
+ */
+export function qinBrickFacade() {
+  return canvasTexture(128, (g, s) => {
+    const r = rng(109);
+    g.fillStyle = '#964c38';
+    g.fillRect(0, 0, s, s);
+    for (let y = 0; y < s; y += 6) {
+      const off = (y / 6) % 2 ? 6 : 0;
+      for (let x = -12 + off; x < s; x += 12) {
+        const v = 0.88 + r() * 0.2;
+        g.fillStyle = `rgb(${Math.round(166 * v)},${Math.round(86 * v)},${Math.round(64 * v)})`;
+        g.fillRect(x + 1, y + 1, 10, 4.5);
+      }
+    }
+    // 三道灰色洗石子垂直肋柱
+    g.fillStyle = '#b9b5ac';
+    g.fillRect(0, 0, 12, s);
+    g.fillRect(58, 0, 12, s);
+    g.fillRect(116, 0, 12, s);
+    g.fillStyle = 'rgba(0,0,0,0.18)';
+    g.fillRect(12, 0, 3, s);
+    g.fillRect(70, 0, 3, s);
+    // 雙組深古銅框直窗
+    drawWindow(g, 16, 20, 38, 72, { frame: '#3d3935', glass: ['#2c3842', '#526776'], mullions: 1 });
+    drawWindow(g, 74, 20, 38, 72, { frame: '#3d3935', glass: ['#2c3842', '#526776'], mullions: 1 });
+    g.fillStyle = '#c4c0b6';
+    g.fillRect(0, 118, s, 10);
+  }, [BAY_WIDTH, FLOOR_HEIGHT]);
+}
+
+/**
+ * 樸大樓（H110，前棟低層走廊校舍）：
+ * 溫潤赭紅磚＋頂部深色挑簷陰影＋連續銀白框走廊長窗＋洗石子窗台
+ */
+export function puBrickFacade() {
+  return canvasTexture(128, (g, s) => {
+    const r = rng(110);
+    g.fillStyle = '#9b4f3a';
+    g.fillRect(0, 0, s, s);
+    for (let y = 0; y < s; y += 6) {
+      const off = (y / 6) % 2 ? 6 : 0;
+      for (let x = -12 + off; x < s; x += 12) {
+        const v = 0.88 + r() * 0.22;
+        g.fillStyle = `rgb(${Math.round(170 * v)},${Math.round(90 * v)},${Math.round(68 * v)})`;
+        g.fillRect(x + 1, y + 1, 10, 4.5);
+      }
+    }
+    // 走廊挑簷深陰影
+    g.fillStyle = 'rgba(0,0,0,0.28)';
+    g.fillRect(0, 0, s, 16);
+    // 連續銀白鋁框橫窗
+    drawWindow(g, 0, 26, s, 56, { frame: '#d8dce0', glass: ['#2e3b45', '#5a6f7e'], mullions: 3 });
+    g.fillStyle = '#cbc6bc';
+    g.fillRect(0, 82, s, 7);
+    g.fillStyle = '#b4afa5';
     g.fillRect(0, 118, s, 10);
   }, [BAY_WIDTH, FLOOR_HEIGHT]);
 }
@@ -743,6 +1182,31 @@ export function dormFacade() {
   }, [BAY_WIDTH, FLOOR_HEIGHT]);
 }
 
+/** 灰黃洗石子＋外廊欄杆＋鋁窗（男一舍 H128，1975 學一舍） */
+export function dormMaleFacade() {
+  return canvasTexture(128, (g, s) => {
+    const r = rng(128);
+    g.fillStyle = '#cfc6b6';
+    g.fillRect(0, 0, s, s);
+    for (let i = 0; i < 900; i++) {
+      const v = 178 + r() * 44;
+      g.fillStyle = `rgba(${v},${v - 5},${v - 14},0.42)`;
+      g.fillRect(r() * s, r() * s, 1, 1);
+    }
+    // 水平走廊欄牆與冷氣格柵
+    g.fillStyle = '#b6ad9d';
+    g.fillRect(0, 92, s, 26);
+    g.fillStyle = '#9c9384';
+    g.fillRect(0, 118, s, 10);
+    drawWindow(g, 16, 20, 96, 60, { frame: '#d4d7da', glass: ['#35424c', '#617482'], mullions: 2 });
+    // 冷氣室外機剪影
+    g.fillStyle = '#e4e0d8';
+    g.fillRect(92, 68, 22, 16);
+    g.fillStyle = '#687078';
+    g.fillRect(95, 71, 11, 10);
+  }, [BAY_WIDTH, FLOOR_HEIGHT]);
+}
+
 /** 灰色混凝土＋高窗（體育館、游泳館） */
 export function hallFacade() {
   return canvasTexture(128, (g, s) => {
@@ -787,20 +1251,35 @@ export function slateRoofTexture() {
 export const WINDOW_RECTS = {
   brick: [256, [58, 62, 140, 120]],
   historicBrick: [256, [78, 30, 100, 152]],
+  adminBrick: [256, [46, 40, 164, 140]],
+  auditoriumBrick: [256, [84, 20, 88, 196]],
   modernTile0: [128, [16, 22, 96, 76]],
   modernTile1: [128, [34, 14, 60, 92]],
   modernTile2: [128, [8, 30, 112, 60]],
   cityTile: [128, [24, 30, 80, 60]],
   cityPlaster: [128, [30, 28, 68, 64]],
   cityGlass: [128, [0, 0, 128, 118]],
+  cityRedBrick: [128, [26, 22, 76, 62]],
+  cityGreenTile: [128, [28, 28, 72, 60]],
+  cityWashStone: [128, [26, 29, 76, 60]],
+  cityModernGrid: [128, [18, 18, 92, 86]],
+  nmUpper0: [128, [20, 26, 88, 62]],
+  nmUpper1: [128, [18, 22, 92, 64]],
+  nmUpper2: [128, [18, 25, 92, 62]],
+  nmUpper3: [128, [6, 12, 116, 98]],
   ribbon: [128, [0, 34, 128, 58]],
   titanium: [128, [88, 40, 10, 60]],
   dorm: [128, [22, 24, 84, 62]],
+  dormMale: [128, [16, 20, 96, 60]],
   hall: [128, [12, 12, 104, 30]],
   cream: [128, [28, 24, 72, 70]],
   techBrick: [128, [26, 36, 92, 48]],
   libraryBrick: [128, [0, 38, 128, 44]],
   campusRedGrid: [128, [18, 20, 102, 70]],
+  chengBrick: [128, [14, 27, 100, 62]],
+  zhengBrick: [128, [8, 22, 112, 68]],
+  qinBrick: [128, [16, 20, 96, 72]],
+  puBrick: [128, [0, 26, 128, 56]],
   verticalBrickPiers: [128, [20, 18, 90, 84]],
   salmonTower: [128, [18, 32, 92, 54]],
   brickGym: [128, [14, 18, 102, 30]],

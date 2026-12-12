@@ -251,6 +251,36 @@ const LAYOUTS = {
     items.push(box('bench', 10, 8.5, 4, 0.6, 0.45));
     return { width, depth, height: 8, floor: 'tile', items, windows: 'high' };
   },
+  parking({ seed = 0.5 } = {}) {
+    const width = 28, depth = 22, items = [];
+    const carColors = [0xd8dde3, 0x2c3440, 0x2f5f9e, 0xa83832, 0x4b5563, 0xc79a2b];
+    // 北排與南排停車格（中間保留雙向車道與出入口動線）
+    for (let i = 0; i < 6; i++) {
+      const x = -10 + i * 4;
+      items.push(deco('parkingSlot', x, -7.2, 2.7, 5.2, 0.08));
+      if ((i + Math.round(seed * 10)) % 3 !== 1) {
+        items.push(box('parkedCar', x, -7.2, 1.9, 4.2, 1.45, { color: carColors[i % carColors.length] }));
+      }
+      // 南側中間留出出入口通道（x = 0 附近不放車格）
+      if (Math.abs(x) > 2.5) {
+        items.push(deco('parkingSlot', x, 7.2, 2.7, 5.2, 0.08, { rot: Math.PI }));
+        if ((i + 1) % 2 === 0) {
+          items.push(box('parkedCar', x, 7.2, 1.9, 4.2, 1.45, { color: carColors[(i + 2) % carColors.length], rot: Math.PI }));
+        }
+      }
+    }
+    // 地下室水泥結構柱（黃黑防撞條紋）
+    for (const px of [-6, 6]) {
+      for (const pz of [-3.4, 3.4]) {
+        items.push(box('pillar', px, pz, 0.85, 0.85, 3.8));
+      }
+    }
+    // 出口繳費機與牆面指示燈箱
+    items.push(box('parkingKiosk', -3.2, depth / 2 - 1.2, 0.9, 0.7, 1.8));
+    items.push(deco('parkingSign', 0, -depth / 2 + 0.08, 5.2, 0.08, 0.8, { y: 2.7, label: 'B1 地下停車場' }));
+    items.push(deco('parkingSign', 0, depth / 2 - 0.08, 4.2, 0.08, 0.7, { y: 2.7, rot: Math.PI, label: 'EXIT 出口 ↑', exit: true }));
+    return { width, depth, height: 3.8, floor: 'concrete', items, windows: 'none' };
+  },
 };
 
 export const INTERIOR_TYPES = Object.keys(LAYOUTS);

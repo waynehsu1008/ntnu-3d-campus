@@ -75,6 +75,40 @@ export function tidyCrossings(crossings, roads, { maxDist = 4, minGap = 9 } = {}
   return out.map(({ road, ...x }) => x);
 }
 
+/**
+ * 繪製斑馬線用：將同一組過馬路但因雙向車道拆成兩段、中間留有 0.5～8 m 空白的斑馬線連成單一連續斑馬線，
+ * 不在中間留下「讓人停在上面」的斷開區。
+ */
+export function crossingsWithBridges(crossings) {
+  const out = [...(crossings ?? [])];
+  for (let i = 0; i < crossings.length; i++) {
+    const a = crossings[i];
+    const n = [-a.dir[1], a.dir[0]];
+    for (let j = i + 1; j < crossings.length; j++) {
+      const b = crossings[j];
+      if (Math.abs(a.dir[0] * b.dir[0] + a.dir[1] * b.dir[1]) < 0.9) continue;
+      const dx = b.p[0] - a.p[0];
+      const dz = b.p[1] - a.p[1];
+      const along = Math.abs(dx * a.dir[0] + dz * a.dir[1]);
+      if (along > 3.5) continue;
+      const across = dx * n[0] + dz * n[1];
+      const gap = Math.abs(across) - (a.width + b.width) / 2;
+      if (gap > 0.2 && gap < 8) {
+        const sign = across >= 0 ? 1 : -1;
+        const edgeA = (a.width / 2) * sign;
+        const edgeB = across - (b.width / 2) * sign;
+        const midN = (edgeA + edgeB) / 2;
+        out.push({
+          p: [a.p[0] + n[0] * midN + a.dir[0] * ((dx * a.dir[0] + dz * a.dir[1]) / 2), a.p[1] + n[1] * midN + a.dir[1] * ((dx * a.dir[0] + dz * a.dir[1]) / 2)],
+          dir: a.dir,
+          width: Math.abs(edgeB - edgeA) + 1.2,
+        });
+      }
+    }
+  }
+  return out;
+}
+
 /** 單向道在 p 附近那一段的行車方向（折線方向） */
 function travelDir(road, p) {
   let best = null;

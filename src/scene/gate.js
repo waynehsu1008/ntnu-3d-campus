@@ -283,6 +283,167 @@ export function addCampusGate(scene, gate, fx, { brickTex }) {
   }
 }
 
+/**
+ * 圖書館校區（和平東路一段 129 號）入口警衛室（w389641570）、現代石材門柱、
+ * 中央分隔島雙向電動柵欄（靠近自動抬起放行）與兩側行人圓柱車阻
+ */
+export function addLibraryGate(scene, libGate, { brickTex, guardHouse } = {}) {
+  const stone = new THREE.MeshLambertMaterial({ map: concreteTexture() });
+  const darkMetal = new THREE.MeshLambertMaterial({ color: 0x2f353b });
+  const steel = new THREE.MeshLambertMaterial({ color: 0xb8c0c8 });
+  const yellowBox = new THREE.MeshLambertMaterial({ color: 0xe29d18 });
+  const redStripe = new THREE.MeshLambertMaterial({ color: 0xc93028 });
+  const whiteStripe = new THREE.MeshLambertMaterial({ color: 0xf4f4f0 });
+  const winMat = new THREE.MeshLambertMaterial({ map: guardWindowTexture() });
+  const yaw = yawOf(libGate.out);
+
+  // 1. 西側警衛室（w389641570）：現代淺灰洗石子牆面、深框環繞觀景窗、平頂挑簷雨庇與「警衛室」標牌
+  if (guardHouse) {
+    const xs = guardHouse.poly.map((p) => p[0]);
+    const zs = guardHouse.poly.map((p) => p[1]);
+    const cx = (Math.min(...xs) + Math.max(...xs)) / 2;
+    const cz = (Math.min(...zs) + Math.max(...zs)) / 2;
+    const proj = (p, d) => (p[0] - cx) * d[0] + (p[1] - cz) * d[1];
+    const halfW = Math.max(...guardHouse.poly.map((p) => Math.abs(proj(p, libGate.along))));
+    const halfD = Math.max(...guardHouse.poly.map((p) => Math.abs(proj(p, libGate.out))));
+    const gh = new THREE.Group();
+    gh.position.set(cx, 0.1, cz);
+    gh.rotation.y = yaw;
+    const H = 3.05;
+    // 主體牆面（淺灰洗石子）與深色踢腳
+    box(halfW * 2, 0.35, halfD * 2, darkMetal, 0, 0.175, 0, gh);
+    box(halfW * 2, H - 0.35, halfD * 2, stone, 0, 0.35 + (H - 0.35) / 2, 0, gh);
+    // 平頂深灰鋁板挑簷雨庇（向外延伸遮陽避雨）
+    box(halfW * 2 + 1.1, 0.24, halfD * 2 + 1.1, darkMetal, 0, H + 0.12, 0, gh);
+    box(halfW * 2 + 0.9, 0.08, halfD * 2 + 0.9, stone, 0, H + 0.28, 0, gh);
+    // 面向和平東路（+z）與面向車道（+x）的觀景窗
+    const frontWin = new THREE.Mesh(new THREE.PlaneGeometry(halfW * 1.45, 1.35), winMat);
+    frontWin.position.set(0, 1.85, halfD + 0.03);
+    gh.add(frontWin);
+    const sideWin = new THREE.Mesh(new THREE.PlaneGeometry(halfD * 1.35, 1.35), winMat);
+    sideWin.position.set(halfW + 0.03, 1.85, 0);
+    sideWin.rotation.y = Math.PI / 2;
+    gh.add(sideWin);
+    // 「警衛室」門牌
+    const gTex = (() => {
+      const c = document.createElement('canvas');
+      c.width = 256; c.height = 80;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#243447';
+      ctx.fillRect(0, 0, 256, 80);
+      ctx.strokeStyle = '#d4b46a';
+      ctx.lineWidth = 4;
+      ctx.strokeRect(4, 4, 248, 72);
+      ctx.fillStyle = '#f8f5ee';
+      ctx.font = 'bold 34px "Microsoft JhengHei", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('警 衛 室', 128, 40);
+      const t = new THREE.CanvasTexture(c);
+      t.colorSpace = THREE.SRGBColorSpace;
+      return t;
+    })();
+    const plaque = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 0.42), new THREE.MeshLambertMaterial({ map: gTex }));
+    plaque.position.set(0, 2.78, halfD + 0.04);
+    gh.add(plaque);
+    scene.add(gh);
+  }
+
+  // 2. 圖書館校區車道入口、現代花崗石門柱、中央分隔島與電動柵欄
+  const g = new THREE.Group();
+  g.position.set(libGate.center[0], 0.1, libGate.center[1]);
+  g.rotation.y = yaw;
+
+  const { laneHalf, medianHalf = 1.6, pedestrianGap } = libGate;
+
+  // 現代矩形石材門柱（淺灰洗石子＋深灰壓頂帽，設於車道外側人行道緣，不擋住車道）
+  const addModernPost = (x, z, w = 0.72, h = 2.35) => {
+    box(w + 0.08, 0.3, w + 0.08, darkMetal, x, 0.15, z, g);
+    box(w, h - 0.45, w, stone, x, 0.3 + (h - 0.45) / 2, z, g);
+    box(w + 0.1, 0.16, w + 0.1, darkMetal, x, h - 0.07, z, g);
+  };
+
+  // 中央安全島（分隔進出雙車道，介於西側與東側車道之間）
+  box(medianHalf * 1.4, 0.16, 4.4, stone, 0, 0.08, 0, g);
+
+  const armPivots = [];
+  for (const side of [-1, 1]) {
+    // 車道外側現代門柱與行人道不鏽鋼圓柱車阻
+    addModernPost(side * laneHalf, 0, 0.72, 2.25);
+    addModernPost(side * (laneHalf + pedestrianGap + 0.4), 0, 0.72, 2.25);
+    for (const bx of [side * (laneHalf + 0.55), side * (laneHalf + pedestrianGap - 0.15)]) {
+      const bollard = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.85, 12), steel);
+      bollard.position.set(bx, 0.425, 0.25);
+      bollard.castShadow = true;
+      g.add(bollard);
+    }
+
+    // 電動柵欄機箱（設於中央安全島兩緣，橫桿向外跨過各自車道）
+    const housingX = side * (medianHalf * 0.55);
+    box(0.32, 0.96, 0.34, yellowBox, housingX, 0.64, 0, g);
+    box(0.34, 0.1, 0.36, darkMetal, housingX, 1.15, 0, g);
+
+    const pivot = new THREE.Group();
+    pivot.position.set(housingX + side * 0.14, 0.98, 0);
+    const armLen = Math.max(2.8, laneHalf - medianHalf * 0.55 - 0.55);
+    const segs = 6;
+    const segW = armLen / segs;
+    for (let k = 0; k < segs; k++) {
+      const seg = new THREE.Mesh(
+        new THREE.BoxGeometry(segW, 0.08, 0.05),
+        k % 2 === 0 ? redStripe : whiteStripe
+      );
+      seg.position.set(side * (segW * (k + 0.5)), 0, 0);
+      seg.castShadow = true;
+      pivot.add(seg);
+    }
+    g.add(pivot);
+    armPivots.push({ side, pivot });
+  }
+
+  // 西側門柱上的「國立臺灣師範大學 圖書館校區」校名牌
+  {
+    const sTex = (() => {
+      const c = document.createElement('canvas');
+      c.width = 256; c.height = 128;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#2d353e';
+      ctx.fillRect(0, 0, 256, 128);
+      ctx.strokeStyle = '#c8a962';
+      ctx.lineWidth = 4;
+      ctx.strokeRect(5, 5, 246, 118);
+      ctx.fillStyle = '#f5f2ea';
+      ctx.font = 'bold 21px "Microsoft JhengHei", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('國立臺灣師範大學', 128, 42);
+      ctx.fillStyle = '#e6c572';
+      ctx.font = 'bold 24px "Microsoft JhengHei", sans-serif';
+      ctx.fillText('圖書館校區', 128, 76);
+      ctx.fillStyle = '#cfd5dc';
+      ctx.font = '15px "Microsoft JhengHei", sans-serif';
+      ctx.fillText('和平東路一段129號', 128, 105);
+      const t = new THREE.CanvasTexture(c);
+      t.colorSpace = THREE.SRGBColorSpace;
+      return t;
+    })();
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(1.15, 0.58), new THREE.MeshLambertMaterial({ map: sTex }));
+    sign.position.set(-(laneHalf + pedestrianGap + 0.4), 1.45, 0.38);
+    g.add(sign);
+  }
+
+  scene.add(g);
+
+  let lift = 0;
+  return {
+    update(dt, playerPos) {
+      const target = playerPos ? (Math.hypot(playerPos[0] - libGate.center[0], playerPos[1] - libGate.center[1]) <= 8.5 ? 1 : 0) : 0;
+      lift += (target - lift) * Math.min(1, dt * 6);
+      const ang = lift * (Math.PI * 0.45);
+      for (const { side, pivot } of armPivots) pivot.rotation.z = side * ang;
+    },
+  };
+}
+
 /** 警衛室顯示的高度（公尺，依 2025/2 Google 街景為 2 層樓紅棕面磚建築） */
 export const GUARD_HEIGHT = 6.0;
 

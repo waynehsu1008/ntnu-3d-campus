@@ -217,3 +217,76 @@ export function shouldHideTreeCanopy([tx, tz], cam, { radius = 1.45, minY = 2.0,
   if (cam.y < minY || cam.y > maxY) return false;
   return Math.hypot(tx - cam.x, tz - cam.z) < radius;
 }
+
+/**
+ * 依道路寬度與街景規則整理樹木位置：
+ * 1. 排除不應種樹的區域（例如宿舍區圍牆內）以及落在斑馬線上的樹
+ * 2. 咬進主要道路（primary/secondary/tertiary）或校內車道／步道邊緣的樹，沿外側法向推回人行道樹穴
+ * 3. 落在車道正中央（距離中心 < 1.2 m）的異常樹剔除，並去掉距離 < 1.2 m 的重複樹
+ */
+export function tidyTrees(trees, roads, { clearance = 0.65, crossings = [], excludePolys = [] } = {}) {
+  const carRoads = (roads ?? []).filter((r) => !r.tunnel && ['primary', 'secondary', 'tertiary', 'service'].includes(r.kind) && r.line.length >= 2);
+  const footRoads = (roads ?? []).filter((r) => !r.tunnel && ['footway', 'steps'].includes(r.kind) && r.line.length >= 2);
+  const onCrosswalk = (x, z) =>
+    (crossings ?? []).some((cw) => {
+      const dx = x - cw.p[0];
+      const dz = z - cw.p[1];
+      const u = dx * cw.dir[0] + dz * cw.dir[1];
+      const v = dx * -cw.dir[1] + dz * cw.dir[0];
+      return Math.abs(u) < (cw.width ?? 3.6) / 2 + 1.0 && Math.abs(v) < (cw.length ?? 8) / 2 + 1.0;
+    });
+  const out = [];
+  for (const [tx, tz] of trees ?? []) {
+    if (excludePolys.some((poly) => poly?.length && pointInPolygon([tx, tz], poly))) continue;
+    let x = tx;
+    let z = tz;
+    let drop = false;
+    for (let pass = 0; pass < 2 && !drop; pass++) {
+      for (const r of carRoads) {
+        const need = r.width / 2 + clearance;
+        for (let i = 0; i < r.line.length - 1; i++) {
+          const [x1, z1] = r.line[i];
+          const [x2, z2] = r.line[i + 1];
+          const dx = x2 - x1;
+          const dz = z2 - z1;
+          const L2 = dx * dx + dz * dz || 1;
+          const t = Math.max(0, Math.min(1, ((x - x1) * dx + (z - z1) * dz) / L2));
+          const px = x1 + t * dx;
+          const pz = z1 + t * dz;
+          const ox = x - px;
+          const oz = z - pz;
+          const d = Math.hypot(ox, oz);
+          if (d < need) {
+            if (d < 1.2) {
+              drop = true;
+              break;
+            }
+            x = px + (ox / d) * need;
+            z = pz + (oz / d) * need;
+          }
+        }
+        if (drop) break;
+      }
+    }
+    if (drop) continue;
+    if (onCrosswalk(x, z)) continue;
+    // 避開人行步道正中央（留至少 0.9 m 通行空間）
+    const onFoot = footRoads.some((r) => {
+      for (let i = 0; i < r.line.length - 1; i++) {
+        const [x1, z1] = r.line[i];
+        const [x2, z2] = r.line[i + 1];
+        const dx = x2 - x1;
+        const dz = z2 - z1;
+        const L2 = dx * dx + dz * dz || 1;
+        const t = Math.max(0, Math.min(1, ((x - x1) * dx + (z - z1) * dz) / L2));
+        if (Math.hypot(x - (x1 + t * dx), z - (z1 + t * dz)) < 0.9) return true;
+      }
+      return false;
+    });
+    if (onFoot) continue;
+    if (excludePolys.some((poly) => poly?.length && pointInPolygon([x, z], poly))) continue;
+    if (out.some(([ox, oz]) => Math.hypot(ox - x, oz - z) < 1.2)) continue;
+    out.push([x, z]);
+  }
+  return out;
+}

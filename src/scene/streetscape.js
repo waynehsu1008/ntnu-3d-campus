@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { pointInPolygon, bbox, distance } from '../logic/geometry.js';
 import { offsetLine } from '../logic/roadlines.js';
 import { shouldHideTreeCanopy } from '../logic/props.js';
+import { crossingsWithBridges } from '../logic/roadmarks.js';
 import { ANIME_PALETTE } from '../logic/animeStyle.js';
 import { attachInstancedOutline } from './animeStyle.js';
 
@@ -140,13 +141,18 @@ function flatMesh(pos, color, y) {
 /** 斑馬線：沿道路方向的白色長條，橫跨整個路面 */
 export function addCrossings(scene, crossings) {
   const pos = [];
-  for (const { p, dir, width } of crossings) {
+  for (const { p, dir, width } of crossingsWithBridges(crossings)) {
     const n = [-dir[1], dir[0]];
     for (let w = -width / 2 + 0.6; w <= width / 2 - 0.6; w += 1.1) {
       quad(pos, [p[0] + n[0] * w, p[1] + n[1] * w], dir, n, 1.8, 0.3, 0);
     }
   }
-  if (pos.length) scene.add(flatMesh(pos, 0xf4f4f0, 0.05));
+  if (pos.length) {
+    const m = flatMesh(pos, 0xf4f4f0, 0.052);
+    m.material.polygonOffset = true;
+    m.material.polygonOffsetFactor = -3;
+    scene.add(m);
+  }
 }
 
 /** 道路標線：主要道路畫黃色雙實線，其他車道畫白色虛線 */
@@ -279,7 +285,22 @@ export function addRooftops(scene, buildings, highQuality, include = (b) => !b.c
     if (size < 6) continue;
     const h = hash(cx, cz);
     tanks.push([cx + (h - 0.5) * size * 0.4, b.height + 0.9, cz + (hash(cz, cx) - 0.5) * size * 0.4]);
-    if (size > 9 && h > 0.55) sheds.push([cx - (h - 0.5) * size * 0.3, b.height, cz, Math.min(size * 0.6, 8), h]);
+    if (size > 9 && h > 0.55) {
+      let bestL = 0;
+      let yaw = 0;
+      for (let i = 0; i < b.poly.length; i++) {
+        const p0 = b.poly[i];
+        const p1 = b.poly[(i + 1) % b.poly.length];
+        const dx = p1[0] - p0[0];
+        const dz = p1[1] - p0[1];
+        const l = Math.hypot(dx, dz);
+        if (l > bestL) {
+          bestL = l;
+          yaw = Math.atan2(dx, dz);
+        }
+      }
+      sheds.push([cx - (h - 0.5) * size * 0.3, b.height, cz, Math.min(size * 0.6, 8), h, yaw]);
+    }
   }
   const tankGeo = new THREE.CylinderGeometry(0.8, 0.8, 1.5, 12);
   const tankMesh = new THREE.InstancedMesh(tankGeo, new THREE.MeshLambertMaterial({ color: 0xdfe3e6 }), tanks.length);
@@ -289,8 +310,11 @@ export function addRooftops(scene, buildings, highQuality, include = (b) => !b.c
   shedGeo.translate(0, 0.5, 0);
   const shedMesh = new THREE.InstancedMesh(shedGeo, new THREE.MeshLambertMaterial({ color: 0xffffff }), sheds.length);
   const color = new THREE.Color();
-  sheds.forEach(([x, y, z, s, h], i) => {
-    m.compose(new THREE.Vector3(x, y, z), new THREE.Quaternion(), new THREE.Vector3(s, 2.6, s * 0.7));
+  const q = new THREE.Quaternion();
+  const up = new THREE.Vector3(0, 1, 0);
+  sheds.forEach(([x, y, z, s, h, yaw], i) => {
+    q.setFromAxisAngle(up, yaw);
+    m.compose(new THREE.Vector3(x, y, z), q, new THREE.Vector3(s, 2.6, s * 0.7));
     shedMesh.setMatrixAt(i, m);
     shedMesh.setColorAt(i, color.setHex([0x8fb3c9, 0xb9b6b0, 0x6f8fa8, 0xc9a98a][Math.floor(h * 4) % 4]));
   });

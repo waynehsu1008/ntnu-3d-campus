@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { entranceWall, colonnadePosts, acUnitSpots, museumPortal, postColliders, ZONGHE_SHOPS, zongheArcadeLayout } from '../src/logic/extras.js';
+import { entranceWall, colonnadePosts, acUnitSpots, museumPortal, postColliders, ZONGHE_SHOPS, zongheArcadeLayout, LEZHI_SHOPS, lezhiArcadeLayout } from '../src/logic/extras.js';
 import { campusColliders, moveCircle, insideSolid, createColliders } from '../src/logic/collision.js';
 import { pointInPolygon } from '../src/logic/geometry.js';
 import { buildPlaces, entranceFor } from '../src/logic/places.js';
@@ -105,4 +105,26 @@ test('綜合大樓 1 樓商店街配置：7 大門面比例合為 1、涵蓋真�
     assert.equal(p.polys.some((poly) => pointInPolygon(u.p, poly)), false, '陽傘不應在建築內');
     assert.ok(Math.hypot(u.p[0] - lobbyFront[0], u.p[1] - lobbyFront[1]) > 3.0, '陽傘不應擋住正門大廳');
   }
+});
+
+test('樂智樓 1 樓生活機能配置：涵蓋全家、郵局與學生餐廳，郵筒位於建築外側', () => {
+  const sum = LEZHI_SHOPS.reduce((s, x) => s + x.span, 0);
+  assert.ok(Math.abs(sum - 1) < 1e-9, `比例總和應為 1（實際 ${sum}）`);
+  const ids = LEZHI_SHOPS.map((x) => x.id);
+  for (const id of ['familymart', 'post', 'canteen']) {
+    assert.ok(ids.includes(id), `缺少店家 ${id}`);
+  }
+  const p = placeOf('H103');
+  const eastWall = entranceWall(p.polys, [35, -5]);
+  assert.ok(eastWall && eastWall.len > 35);
+  const layout = lezhiArcadeLayout(eastWall);
+  assert.equal(layout.shops.length, LEZHI_SHOPS.length);
+  assert.equal(p.polys.some((poly) => pointInPolygon(layout.postBox, poly)), false, '郵筒應在建築外側');
+});
+
+test('誠大樓（H106）貳樓餐廳立面法向朝東面向師大路', () => {
+  const p = placeOf('H106');
+  const eastWall = entranceWall(p.polys, [50, 65]);
+  assert.ok(eastWall, '應找到誠大樓東側外牆');
+  assert.ok(eastWall.out[0] > 0.9, `誠大樓外牆應朝東（+x）面向師大路，目前 out=${eastWall.out}`);
 });

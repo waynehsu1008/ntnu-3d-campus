@@ -70,6 +70,7 @@
     <button id="btn-view" class="btn btn--tool" title="切換視角 (V)">俯瞰</button>
     <button id="btn-quality" class="btn btn--tool" title="切換畫質">高畫質</button>
     <button id="btn-time" class="btn btn--tool" title="切換時間（T）">現在</button>
+    <button id="btn-bgm" class="btn btn--tool" title="背景音樂 (B)">音樂：開</button>
     <button id="btn-help" class="btn btn--tool" title="操作說明 (H)">說明</button>
     <button id="btn-reset" class="btn btn--tool" title="清除進度">重新開始</button>
   </div>
@@ -77,7 +78,7 @@
   <div id="toast" class="toast" role="status" hidden></div>
 
   <canvas id="minimap" class="minimap" aria-label="小地圖"></canvas>
-  <div class="hud-clock"><span id="hud-time">--:--</span><span class="hud-clock__place">和平校區</span></div>
+  <div class="hud-clock"><span id="hud-time">--:--</span><span class="hud-clock__place">和平校區</span><span id="hud-score" class="hud-clock__score" title="遵守交通規則的安全分數">安全 100</span></div>
   <button id="prompt" class="prompt" hidden></button>
   <div id="subtitle" class="subtitle" hidden></div>
   <div id="room-banner" class="room-banner" hidden>
@@ -143,11 +144,12 @@
   <div id="help" class="modal" hidden>
     <div class="modal__card" role="dialog" aria-labelledby="help-title">
       <h2 id="help-title">歡迎來到師大和平校區</h2>
-      <p>你站在和平東路上。南邊是校本部，北邊是圖書館和美術館。完成右邊的新生任務，先把校園走熟。</p>
+      <p>你站在和平東路校門口的人行道上。南邊是校本部，北邊是圖書館和美術館。完成右邊的新生任務，先把校園走熟。</p>
       <table class="keys">
         <tr><th>移動</th><td>W A S D 或方向鍵（手機：左下搖桿）</td></tr>
         <tr><th>跑步</th><td>連按兩下方向鍵，或按住 Shift</td></tr>
         <tr><th>進入建築</th><td>走進門口的黃色光圈，按 E</td></tr>
+        <tr><th>場景互動</th><td>靠近長椅按 E 坐下／起身；靠近校外 YouBike 站按 E 借車／還車（隨時按 E 下車）</td></tr>
         <tr><th>地下道</th><td>和平東路、師大路的地下道入口（藍色「地下道」牌子）按 E，從對面出來</td></tr>
         <tr><th>找課表教室</th><td>上方搜尋輸入課表的教室，例如「誠306」或「一 1-2 本部 誠1-01」，按「帶我去」</td></tr>
         <tr><th>樓層與教室</th><td>教學大樓裡用右邊的樓層按鈕（或 Q／R）換樓層，走到教室門口按 E</td></tr>
@@ -156,6 +158,7 @@
         <tr><th>看建築介紹</th><td>點擊紅磚建築，或用上方搜尋</td></tr>
         <tr><th>轉動視角</th><td>拖曳畫面；滾輪縮放</td></tr>
         <tr><th>切換時間</th><td>T 鍵或右下角「現在／白天／黃昏／夜晚」</td></tr>
+        <tr><th>背景音樂</th><td>B 鍵或右下角「音樂：開／關」（預留《Be The Star》）</td></tr>
         <tr><th>切換俯瞰</th><td>V 鍵或右下角「俯瞰」；俯瞰時拖曳移動地圖、滾輪縮放、右鍵旋轉，點建築看平面圖</td></tr>
       </table>
       <p class="modal__note">建築位置來自 OpenStreetMap，介紹文字仍在確認中，實際以學校公告為準。進度只存在這台裝置的瀏覽器。</p>

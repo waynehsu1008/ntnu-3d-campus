@@ -59,6 +59,11 @@ test('紅燈時停在停止線前，綠燈才通過', () => {
   assert.equal(v.t, 47); // 繼續等
   stepVehicle(g, v, 1, { canEnter: () => true, rnd: () => 0.01 });
   assert.notEqual(v.edge, 0);
+
+  // 已越過停止線進入路口中央時轉紅燈，應繼續通過清空路口而不是停在中央
+  const v2 = createVehicle(g, 0, { t: 44, speed: 8 });
+  stepVehicle(g, v2, 1, { canEnter: () => false, stopGap: 10 });
+  assert.notEqual(v2.edge, 0, '已過停止線之車輛應繼續通過路口，不可卡在路口中央');
 });
 
 test('號誌週期：南北綠燈時東西紅燈，黃燈之後換邊', () => {
@@ -115,4 +120,29 @@ test('穿越道燈桿：靠右行駛，n 側的燈面向 -dir 的來車；行人
   assert.deepEqual(a.face, [-1, -0]);
   assert.deepEqual(a.across.map((v) => v + 0), [0, -1]);
   assert.equal(a.axis, 'ew');
+});
+
+test('單行道規則：車輛不逆向生成、不逆向轉入、盡頭改派發且不逆向掉頭', () => {
+  const onewayRoads = [
+    { width: 10, oneway: true, line: [[0, 0], [50, 0]] },
+    { width: 10, oneway: true, line: [[50, -30], [50, 0]] },
+  ];
+  const g = buildRoadGraph(onewayRoads);
+  const v = createVehicle(g, 0, { forward: false, t: 45, speed: 8 });
+  assert.equal(v.from, g.edges[0].a, '單行道強制由起點順向行駛');
+  assert.equal(nextEdge(g, 0, g.edges[0].b), null, '單行道盡頭不可逆向掉頭或逆向轉入');
+  stepVehicle(g, v, 1, { rnd: () => 0.1 });
+  assert.equal(v.from, g.edges[v.edge].a, '重新派發後仍為單行道順向');
+});
+
+test('汽車靠右行駛：轉入雙向道時強制維持右側車道（laneRatio >= 0）', () => {
+  const mixed = [
+    { width: 10, oneway: true, line: [[0, 0], [50, 0]] },
+    { width: 10, oneway: false, line: [[50, 0], [50, 40]] },
+  ];
+  const g = buildRoadGraph(mixed);
+  const v = createVehicle(g, 0, { t: 48, speed: 8, laneRatio: -0.18 });
+  stepVehicle(g, v, 1, { rnd: () => 0.1 });
+  assert.equal(v.edge, 1);
+  assert.ok(v.laneRatio >= 0, '進入雙向道後必須靠右行駛');
 });

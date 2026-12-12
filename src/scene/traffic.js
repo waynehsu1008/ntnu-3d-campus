@@ -6,6 +6,7 @@ import { createNpc } from './character.js';
 import { genderOf } from '../logic/people.js';
 import { mergeStatic } from './merge.js';
 import { buildRoadGraph, createVehicle, stepVehicle, vehiclePose, signalState, axisOf, signalPlan, signalPoles, redLeft } from '../logic/roadnet.js';
+import { buildCrosswalkZones, stopLineSpots, shouldStopAtLine } from '../logic/trafficRule.js';
 import { canParkScooterAt, placeCurbsideStation } from '../logic/roadmarks.js';
 
 const CAR_KINDS = new Set(['primary', 'secondary', 'tertiary', 'unclassified', 'residential']);
@@ -53,22 +54,130 @@ function part(geo, material, x, y, z, parent) {
   return m;
 }
 
-const wheelGeo = new THREE.CylinderGeometry(0.33, 0.33, 0.22, 12);
+const wheelGeo = new THREE.CylinderGeometry(0.32, 0.32, 0.23, 20);
 wheelGeo.rotateZ(Math.PI / 2);
-const tire = lam(0x1b1d21);
-const glass = lam(0x2b3a46, { emissive: 0x0a141c });
+const rimGeo = new THREE.CylinderGeometry(0.20, 0.20, 0.24, 16);
+rimGeo.rotateZ(Math.PI / 2);
+const hubGeo = new THREE.CylinderGeometry(0.08, 0.08, 0.25, 12);
+hubGeo.rotateZ(Math.PI / 2);
+const tire = lam(0x181a1e);
+const glass = lam(0x23313d, { emissive: 0x081118 });
+const chrome = lam(0xd8dde3);
 
-/** 小客車（含計程車），車頭朝 +z */
+/** 建立含輪拱切口的流線車身下盤與內縮座艙幾何（車頭朝 +z） */
+function buildToyotaBody(suv = false) {
+  const hl = suv ? 2.18 : 2.26;
+  const belt = suv ? 0.94 : 0.84;
+  const roofY = suv ? 1.58 : 1.39;
+  const fAxle = 1.35;
+  const rAxle = -1.35;
+  const archR = 0.39;
+
+  // 下半部車身（含前後輪拱切口、流線引擎蓋與車尾）
+  const lower = new THREE.Shape();
+  lower.moveTo(-hl + 0.08, 0.24);
+  lower.lineTo(rAxle - archR, 0.24);
+  lower.absarc(rAxle, 0.24, archR, Math.PI, 0, true);
+  lower.lineTo(fAxle - archR, 0.24);
+  lower.absarc(fAxle, 0.24, archR, Math.PI, 0, true);
+  lower.lineTo(hl - 0.06, 0.24);
+  lower.quadraticCurveTo(hl + 0.04, 0.38, hl - 0.02, 0.62);
+  lower.quadraticCurveTo(hl - 0.16, belt - 0.04, 0.92, belt);
+  lower.lineTo(-0.98, belt - 0.02);
+  lower.quadraticCurveTo(-hl + 0.14, belt - 0.02, -hl, 0.72);
+  lower.quadraticCurveTo(-hl - 0.03, 0.44, -hl + 0.08, 0.24);
+  const lowerGeo = new THREE.ExtrudeGeometry(lower, {
+    depth: 1.72,
+    bevelEnabled: true,
+    bevelThickness: 0.05,
+    bevelSize: 0.04,
+    bevelSegments: 3,
+  });
+  lowerGeo.translate(0, 0, -0.86);
+  lowerGeo.rotateY(Math.PI / 2);
+
+  // 上半部內縮流線座艙（A/C 柱斜背比例）
+  const cabin = new THREE.Shape();
+  cabin.moveTo(-1.12, belt - 0.04);
+  cabin.lineTo(1.02, belt - 0.04);
+  cabin.quadraticCurveTo(0.68, roofY - 0.02, 0.34, roofY);
+  cabin.lineTo(suv ? -0.78 : -0.46, roofY);
+  cabin.quadraticCurveTo(-0.96, roofY - 0.04, -1.12, belt - 0.04);
+  const cabinW = 1.40;
+  const cabinGeo = new THREE.ExtrudeGeometry(cabin, {
+    depth: cabinW,
+    bevelEnabled: true,
+    bevelThickness: 0.04,
+    bevelSize: 0.03,
+    bevelSegments: 2,
+  });
+  cabinGeo.translate(0, 0, -cabinW / 2);
+  cabinGeo.rotateY(Math.PI / 2);
+
+  return { lowerGeo, cabinGeo, hl, belt, roofY, fAxle, rAxle };
+}
+const SEDAN_GEO = buildToyotaBody(false);
+const SUV_GEO = buildToyotaBody(true);
+
+/** 台灣街景常見 Toyota Altis / RAV4 風格房車與休旅車（車頭朝 +z） */
 function makeCar(color, taxi) {
   const g = new THREE.Group();
+  const isSuv = !taxi && ((color & 3) === 1);
+  const spec = isSuv ? SUV_GEO : SEDAN_GEO;
   const body = lam(color);
-  part(new THREE.BoxGeometry(1.8, 0.7, 4.3), body, 0, 0.6, 0, g);
-  part(new THREE.BoxGeometry(1.6, 0.6, 2.2), glass, 0, 1.2, -0.2, g);
-  part(new THREE.BoxGeometry(1.62, 0.08, 2.0), body, 0, 1.52, -0.2, g);
-  for (const [x, z] of [[-0.85, 1.35], [0.85, 1.35], [-0.85, -1.35], [0.85, -1.35]]) part(wheelGeo, tire, x, 0.33, z, g);
-  part(new THREE.BoxGeometry(1.5, 0.15, 0.05), headLamp, 0, 0.7, 2.16, g); // 車頭燈（晚上變亮）
-  part(new THREE.BoxGeometry(1.5, 0.15, 0.05), tailLamp, 0, 0.75, -2.16, g); // 車尾燈
-  if (taxi) part(new THREE.BoxGeometry(0.5, 0.2, 0.25), lam(0xffffff, { emissive: 0x555555 }), 0, 1.66, -0.2, g);
+  const rim = lam(0xc9cfd6);
+  const dark = lam(0x1b1f24);
+
+  const lowerMesh = new THREE.Mesh(spec.lowerGeo, body);
+  lowerMesh.castShadow = lowerMesh.receiveShadow = true;
+  const cabinMesh = new THREE.Mesh(spec.cabinGeo, body);
+  cabinMesh.castShadow = cabinMesh.receiveShadow = true;
+  g.add(lowerMesh, cabinMesh);
+
+  // 內縮貼合的深色前後擋風玻璃與側窗（不突兀凸出）
+  const wf = part(new THREE.BoxGeometry(1.32, 0.44, 0.04), glass, 0, spec.belt + 0.24, 0.69, g);
+  wf.rotation.x = -0.86;
+  const wr = part(new THREE.BoxGeometry(1.28, 0.44, 0.04), glass, 0, spec.belt + 0.24, isSuv ? -0.94 : -0.78, g);
+  wr.rotation.x = isSuv ? 0.56 : 0.84;
+  part(new THREE.BoxGeometry(1.48, 0.34, isSuv ? 1.48 : 1.24), glass, 0, spec.belt + 0.21, isSuv ? -0.14 : -0.05, g);
+
+  // Toyota 風格梯形前氣壩、鍍鉻橫飾條與廠徽
+  const fz = spec.hl + 0.02;
+  const rz = -spec.hl - 0.02;
+  part(new THREE.BoxGeometry(1.06, 0.22, 0.05), dark, 0, 0.39, fz, g);
+  part(new THREE.BoxGeometry(1.16, 0.05, 0.05), chrome, 0, 0.57, fz, g);
+  part(new THREE.CylinderGeometry(0.065, 0.065, 0.04, 12), chrome, 0, 0.62, fz + 0.01, g).rotation.x = Math.PI / 2;
+  // 前後下護板／側裙
+  part(new THREE.BoxGeometry(1.66, 0.10, 0.12), dark, 0, 0.25, spec.hl - 0.04, g);
+  part(new THREE.BoxGeometry(1.66, 0.10, 0.12), dark, 0, 0.25, -spec.hl + 0.04, g);
+  for (const sx of [-0.87, 0.87]) part(new THREE.BoxGeometry(0.06, 0.08, 2.1), dark, sx, 0.26, 0, g);
+
+  // 流線後照鏡與門把
+  for (const sx of [-1, 1]) {
+    part(new THREE.BoxGeometry(0.18, 0.10, 0.12), body, sx * 0.86, spec.belt + 0.06, 0.56, g);
+    for (const dz of [0.22, -0.45]) part(new THREE.BoxGeometry(0.03, 0.035, 0.15), chrome, sx * 0.90, spec.belt - 0.11, dz, g);
+  }
+
+  // 輪胎＋鋁合金輪圈＋輪軸蓋
+  for (const [x, z] of [[-0.82, spec.fAxle], [0.82, spec.fAxle], [-0.82, spec.rAxle], [0.82, spec.rAxle]]) {
+    part(wheelGeo, tire, x, 0.32, z, g);
+    part(rimGeo, rim, x, 0.32, z, g);
+    part(hubGeo, dark, x, 0.32, z, g);
+  }
+
+  // 銳利 LED 頭燈（帶斜角日行燈）與 LED 尾燈組＋車牌
+  for (const sx of [-1, 1]) {
+    const hl = part(new THREE.BoxGeometry(0.40, 0.11, 0.06), headLamp, sx * 0.60, spec.belt - 0.16, fz - 0.02, g);
+    hl.rotation.y = sx * -0.18;
+    const tl = part(new THREE.BoxGeometry(0.44, 0.12, 0.06), tailLamp, sx * 0.58, spec.belt - 0.12, rz + 0.02, g);
+    tl.rotation.y = sx * 0.14;
+  }
+  part(new THREE.BoxGeometry(0.92, 0.03, 0.04), chrome, 0, spec.belt - 0.12, rz + 0.02, g);
+  part(new THREE.BoxGeometry(0.36, 0.16, 0.03), lam(0xf2f2ee), 0, 0.45, rz + 0.01, g);
+
+  if (taxi) {
+    part(new THREE.BoxGeometry(0.48, 0.17, 0.22), lam(0xfff6d8, { emissive: 0xffe484, emissiveIntensity: 0.45 }), 0, spec.roofY + 0.11, 0.04, g);
+  }
   return g;
 }
 
@@ -93,30 +202,38 @@ function makeScooter(color, helmet, withRider = true, seed = 0) {
   const paint = lam(color);
   const dark = lam(0x1d1f24);
   const grey = lam(0x6b7078);
-  // 車身：踏板、前擋板、車頭、後車殼（膠囊）、座墊
-  part(new THREE.BoxGeometry(0.4, 0.08, 0.62), dark, 0, 0.3, 0.08, lean); // 腳踏板
-  const apron = part(new THREE.BoxGeometry(0.46, 0.72, 0.1), paint, 0, 0.66, 0.46, lean); // 前擋板
-  apron.rotation.x = -0.22;
-  part(new THREE.BoxGeometry(0.36, 0.22, 0.28), paint, 0, 1.04, 0.56, lean); // 車頭
-  part(new THREE.BoxGeometry(0.2, 0.1, 0.04), headLamp, 0, 1.05, 0.71, lean); // 頭燈
-  const rear = part(new THREE.CapsuleGeometry(0.21, 0.5, 4, 10), paint, 0, 0.6, -0.36, lean);
+  // 車身：流線前斜板、透明小風鏡、圓潤車頭、座墊與排氣管
+  part(new THREE.BoxGeometry(0.42, 0.08, 0.62), dark, 0, 0.28, 0.08, lean);
+  const apron = part(new THREE.CapsuleGeometry(0.22, 0.56, 4, 10), paint, 0, 0.68, 0.45, lean);
+  apron.rotation.x = -0.24;
+  apron.scale.set(1.05, 1, 0.52);
+  part(new THREE.CapsuleGeometry(0.14, 0.18, 4, 8), paint, 0, 1.06, 0.54, lean).rotation.z = Math.PI / 2;
+  const shield = part(new THREE.BoxGeometry(0.32, 0.24, 0.03), glass, 0, 1.22, 0.58, lean);
+  shield.rotation.x = -0.36;
+  part(new THREE.BoxGeometry(0.2, 0.1, 0.04), headLamp, 0, 1.05, 0.68, lean);
+  const rear = part(new THREE.CapsuleGeometry(0.22, 0.52, 4, 10), paint, 0, 0.62, -0.36, lean);
   rear.rotation.x = Math.PI / 2;
-  rear.scale.set(1.05, 1, 0.9);
-  part(new THREE.BoxGeometry(0.34, 0.1, 0.66), dark, 0, 0.86, -0.3, lean); // 座墊
-  part(new THREE.BoxGeometry(0.22, 0.07, 0.04), tailLamp, 0, 0.74, -0.74, lean); // 尾燈
-  part(new THREE.BoxGeometry(0.2, 0.12, 0.02), lam(0xf4f4f0), 0, 0.56, -0.74, lean); // 車牌
-  part(new THREE.BoxGeometry(0.06, 0.5, 0.06), grey, 0, 0.62, 0.62, lean).rotation.x = -0.3; // 前叉
-  part(new THREE.BoxGeometry(0.72, 0.04, 0.04), grey, 0, 1.17, 0.5, lean); // 把手
+  rear.scale.set(1.08, 1, 0.92);
+  part(new THREE.CapsuleGeometry(0.17, 0.54, 4, 8), dark, 0, 0.87, -0.3, lean).rotation.x = Math.PI / 2;
+  const pipe = part(new THREE.CylinderGeometry(0.05, 0.06, 0.55, 8), grey, 0.24, 0.26, -0.45, lean);
+  pipe.rotation.x = Math.PI / 2 - 0.15;
+  part(new THREE.BoxGeometry(0.22, 0.07, 0.04), tailLamp, 0, 0.74, -0.74, lean);
+  part(new THREE.BoxGeometry(0.2, 0.12, 0.02), lam(0xf4f4f0), 0, 0.56, -0.74, lean);
+  part(new THREE.BoxGeometry(0.06, 0.5, 0.06), grey, 0, 0.62, 0.62, lean).rotation.x = -0.3;
+  part(new THREE.BoxGeometry(0.72, 0.04, 0.04), grey, 0, 1.17, 0.5, lean);
   for (const x of [-0.36, 0.36]) part(new THREE.CylinderGeometry(0.025, 0.025, 0.12, 6), dark, x, 1.17, 0.5, lean).rotation.z = Math.PI / 2;
-  // 照後鏡
   for (const x of [-0.29, 0.29]) {
     part(new THREE.CylinderGeometry(0.012, 0.012, 0.2, 4), grey, x, 1.27, 0.5, lean);
     part(new THREE.BoxGeometry(0.11, 0.07, 0.02), dark, x, 1.39, 0.5, lean);
   }
-  const w = new THREE.CylinderGeometry(0.22, 0.22, 0.11, 12);
+  const w = new THREE.CylinderGeometry(0.22, 0.22, 0.11, 14);
   w.rotateZ(Math.PI / 2);
-  part(w, tire, 0, 0.22, 0.62, lean);
-  part(w, tire, 0, 0.22, -0.56, lean);
+  const wRim = new THREE.CylinderGeometry(0.12, 0.12, 0.12, 10);
+  wRim.rotateZ(Math.PI / 2);
+  for (const wz of [0.62, -0.56]) {
+    part(w, tire, 0, 0.22, wz, lean);
+    part(wRim, lam(0xc8cdd4), 0, 0.22, wz, lean);
+  }
   if (withRider) {
     const shirts = [0x2f3540, 0x6d8798, 0xc0392b, 0xe9e2d6, 0x3d6b4a, 0x8a6d4e];
     const shirt = lam(shirts[Math.floor(seed * shirts.length) % shirts.length]);
@@ -311,7 +428,13 @@ export function createStreetLife(scene, campus, { center = [0, 0], radius = 320,
       const taxi = r() < 0.2;
       const obj = makeCar(taxi ? 0xf2c230 : carColors[Math.floor(r() * carColors.length)], taxi);
       const id = pickEdge();
-      const v = createVehicle(graph, id, { forward: r() < 0.5, t: r() * graph.edges[id].len, speed: 7 + r() * 4, laneRatio: 0.22 });
+      const edge = graph.edges[id];
+      const v = createVehicle(graph, id, {
+        forward: edge.oneway ? true : r() < 0.5,
+        t: r() * edge.len,
+        speed: 7 + r() * 4,
+        laneRatio: 0.22,
+      });
       vehicles.push({ obj, v, base: v.speed, len: 4.6 });
       scene.add(obj);
     }
@@ -319,7 +442,13 @@ export function createStreetLife(scene, campus, { center = [0, 0], radius = 320,
     for (let i = 0; i < 40; i++) {
       const obj = makeScooter([0xf4f4f2, 0x1f2328, 0xc0392b, 0x2f6db5, 0x9aa0a6, 0xe8b923][Math.floor(r() * 6)], [0xffffff, 0xe8b923, 0x2f6db5, 0x1f2328, 0xd94f8a][Math.floor(r() * 5)], true, r());
       const id = pickEdge();
-      const v = createVehicle(graph, id, { forward: r() < 0.5, t: r() * graph.edges[id].len, speed: 6 + r() * 4, laneRatio: 0.4 });
+      const edge = graph.edges[id];
+      const v = createVehicle(graph, id, {
+        forward: edge.oneway ? true : r() < 0.5,
+        t: r() * edge.len,
+        speed: 6 + r() * 4,
+        laneRatio: edge.oneway ? 0.35 : 0.4,
+      });
       vehicles.push({ obj, v, base: v.speed, len: 1.8 });
       scene.add(obj);
     }
@@ -458,10 +587,13 @@ export function createStreetLife(scene, campus, { center = [0, 0], radius = 320,
   }
 
   // 過馬路的人：有號誌的斑馬線（路段中間的穿越道、路口 25 公尺內的斑馬線）各一位，照行人號誌來回走
-  const signalCrossings = [
+  const signalCrossingsAll = [
     ...plan.midblock,
     ...(campus.crossings ?? []).filter((c) => [...plan.intersections].some((n) => Math.hypot(graph.nodes[n].p[0] - c.p[0], graph.nodes[n].p[1] - c.p[1]) < 25)),
-  ].filter((c, i, all) => all.findIndex((o) => o.p === c.p) === i && Math.hypot(c.p[0] - center[0], c.p[1] - center[1]) < radius * 0.7);
+  ].filter((c, i, all) => all.findIndex((o) => o.p === c.p) === i);
+  const crosswalkZones = buildCrosswalkZones(signalCrossingsAll);
+  const signalStopSpots = stopLineSpots(campus.crossings ?? [], campus.roads, campus.signals ?? []);
+  const signalCrossings = signalCrossingsAll.filter((c) => Math.hypot(c.p[0] - center[0], c.p[1] - center[1]) < radius * 0.7);
   const crossers = [];
   signalCrossings.slice(0, 10).forEach((cw, k) => {
     const [a, b] = crosswalkEnds(cw);
@@ -536,6 +668,17 @@ export function createStreetLife(scene, campus, { center = [0, 0], radius = 320,
 
   return {
     staticColliders,
+    trafficClock: () => clockT,
+    signalZones: () => crosswalkZones,
+    movingVehicles: () => vehicles.map((x) => ({
+      pos: [x.obj.position.x, x.obj.position.z],
+      heading: x.obj.rotation.y,
+      len: x.len,
+      width: x.len > 3 ? 1.8 : 0.6,
+      speed: x.v.speed,
+      active: (x.activeUntil ?? 0) > clockT,
+      kind: x.len > 3 ? 'car' : 'scooter',
+    })),
     /** 玩家附近會動的障礙：車子、路人（每格重新算） */
     dynamicColliders([px, pz], radius = 8) {
       const out = [];
@@ -591,11 +734,15 @@ export function createStreetLife(scene, campus, { center = [0, 0], radius = 320,
       const poses = vehicles.map((x) => vehiclePose(graph, x.v));
       vehicles.forEach((x, i) => {
         const pose = poses[i];
-        // 禮讓行人、跟車：前方有玩家或同車道的車就先停
-        let blocked = blockedBy(pose.pos, pose.forward, playerPos, 7, 1.6);
+        // 禮讓行人、停止線紅燈與跟車：前方有玩家、紅燈停止線或同車道的車就先停
+        const hitPlayer = blockedBy(pose.pos, pose.forward, playerPos, 3.8, 1.1);
+        let blocked = hitPlayer;
+        if (!blocked && signalState(clockT, axisOf(pose.forward)) !== 'green') {
+          blocked = shouldStopAtLine(pose.pos, pose.forward, x.len, signalStopSpots);
+        }
         for (const w of crossers) {
           if (blocked || w.crosser.state !== 'cross') continue;
-          blocked = blockedBy(pose.pos, pose.forward, crosserPose(w.crosser).pos, 7, 1.6);
+          blocked = blockedBy(pose.pos, pose.forward, crosserPose(w.crosser).pos, 6.5, 1.4);
         }
         for (let j = 0; j < vehicles.length && !blocked; j++) {
           if (j === i) continue;
@@ -603,8 +750,17 @@ export function createStreetLife(scene, campus, { center = [0, 0], radius = 320,
           if (o.forward[0] * pose.forward[0] + o.forward[1] * pose.forward[1] < 0.7) continue;
           blocked = blockedBy(pose.pos, pose.forward, o.pos, x.len / 2 + vehicles[j].len / 2 + 1.5, 1.0);
         }
+        if (x.v.speed > 0.25 || hitPlayer) x.activeUntil = clockT + 1.2;
         x.v.speed = blocked ? 0 : x.base;
-        stepVehicle(graph, x.v, dt, { canEnter, rnd: r });
+        stepVehicle(graph, x.v, dt, { canEnter, rnd: r, stopGap: 10.5 });
+        if (x.v.ended && nearEdges.length) {
+          const nid = pickEdge();
+          const ne = graph.edges[nid];
+          x.v.edge = nid;
+          x.v.from = ne.oneway ? ne.a : (r() < 0.5 ? ne.a : ne.b);
+          x.v.t = 0;
+          x.v.ended = false;
+        }
         const p = vehiclePose(graph, x.v);
         x.obj.position.set(p.pos[0], 0.038, p.pos[1]);
         // 轉彎時平滑轉向；機車往彎的內側傾斜

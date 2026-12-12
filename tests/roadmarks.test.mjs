@@ -270,3 +270,13 @@ test('placeCurbsideStation：所有 YouBike 站移出汽車柏油車道且平行
     }
   }
 });
+
+test('crossingsWithBridges：將同組過馬路兩段斑馬線中間的空白連成連續單段斑馬線', async () => {
+  const { crossingsWithBridges } = await import('../src/logic/roadmarks.js');
+  const bridged = crossingsWithBridges([
+    { p: [0, -8.5], dir: [1, 0], width: 14 },
+    { p: [0, 8.5], dir: [1, 0], width: 14 },
+  ]);
+  assert.equal(bridged.length, 3, '應補上一小段連接橋接斑馬線');
+  assert.ok(Math.abs(bridged[2].p[1]) < 0.1 && bridged[2].width >= 3, '連接段應位在正中央覆蓋原本空白處');
+});

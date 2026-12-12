@@ -1,5 +1,423 @@
 # VERIFY
 
+## v0.87 對齊師大圖書館屋頂天窗與 NTNU 字牌、及綜合大樓等屋頂結構角度（2026-12-13）
+
+### 改動
+- `src/scene/extras.js`：`addLibraryDetails()` 改依圖書館南側長邊計算建物實際旋轉角 `libYaw`，讓屋頂中央採光天窗與 `NTNU` 字牌平行建物牆面（不再維持 0° 正交歪斜）
+- `src/scene/streetscape.js`：`addRooftops()` 為屋頂樓梯間／機房（含綜合大樓等平頂建物）依建物最長邊旋轉對齊，不再在俯視時呈現歪斜方塊
+
+### 驗證
+- `node --check src/scene/extras.js` 與 `node --check src/scene/streetscape.js`：語法檢查通過
+- `node --test tests/*.test.mjs`：297 項全部通過
+
+### 尚未驗證
+- 尚未於瀏覽器俯視實機確認圖書館天窗與綜合大樓屋頂結構對齊狀況
+
+## v0.86 修正圖書館校區大門與中央安全島歪斜角度，對齊雙車道方向（2026-12-13）
+
+### 改動
+- `src/logic/gate.js`：`libraryGateSpec()` 朝向向量 `out` 由誤植的 `[+0.15, +0.99]` 改為對齊圖書館校區雙車道（`w206087119` / `w592105245`）的 `[-0.15, +0.99]`，使中央安全島與兩側門柱完全平行車道與和平東路
+
+### 驗證
+- `node --check src/logic/gate.js`：語法檢查通過
+- `node --test tests/*.test.mjs`：297 項全部通過
+
+### 尚未驗證
+- 尚未於瀏覽器實機重新整理確認圖書館校區安全島與電動柵欄擺正外觀
+
+## v0.85 強制汽車全程靠右行駛（含單行道轉雙向道防呆）（2026-12-13）
+
+### 改動
+- `src/scene/traffic.js`：汽車生成時統一使用靠右車道比例 `laneRatio: 0.22`，不再於單行道生成左側 `-0.18` 車道車輛
+- `src/logic/roadnet.js`：`createVehicle()` 與 `stepVehicle()` 於雙向道路強制取 `Math.abs(laneRatio)`，確保車輛從單行道轉入雙向道後不會逆向行駛在對向車道
+- `tests/roadnet.test.mjs`：新增汽車由單行道轉入雙向道維持靠右車道單元測試
+
+### 驗證
+- `node --check src/logic/roadnet.js` 與 `node --check src/scene/traffic.js`：語法檢查通過
+- `node --test tests/*.test.mjs`：297 項全部通過
+
+### 尚未驗證
+- 尚未於瀏覽器實機觀察和平東路與師大路車流靠右行駛狀況
+
+## v0.84 對齊圖書館校區雙車道邊緣門柱、修正 YouBike 懸空車籃（2026-12-13）
+
+### 改動
+- `src/logic/gate.js`、`src/scene/gate.js`：修正 `libraryGateSpec()` `laneHalf` 由 `4.3` 改為 `6.9`（並加設 `medianHalf: 1.6`），使現代石材門柱對齊西側與東側車道外側人行道邊緣、不再站在雙車道中央；中央安全島電動柵欄由中間島兩緣向外橫跨兩車道
+- `src/scene/character.js`：`createYouBikeMesh()` 將前車籃往車手把收近（`z = 0.58`）並補上黑色車籃支架，修正懸空問題
+
+### 驗證
+- `node --check` 檢查 `src/logic/gate.js`、`src/scene/gate.js`、`src/scene/character.js` 皆通過
+- `node --test tests/*.test.mjs`：296 項全部通過
+
+### 尚未驗證
+- 尚未於瀏覽器實機重新整理（建議 `Ctrl+Shift+R` 強制重整）檢視圖書館校區入口門柱、警衛室與 YouBike 車籃外觀
+
+## v0.83 升級汽車為 Toyota Altis / RAV4 風格雙層流線房車與休旅車模型（2026-12-13）
+
+### 改動
+- `src/scene/traffic.js`：`buildToyotaBody()` 與 `makeCar()` 改為含前後輪拱切口（`absarc`）、內縮斜背座艙（房車與休旅車兩種車身比例）、梯形進氣壩、鍍鉻飾條與廠徽、斜角 LED 頭尾燈、車牌、側裙、門把與鋁合金輪圈（外胎＋輪圈＋輪軸蓋）
+
+### 驗證
+- `node --check src/scene/traffic.js`：語法檢查通過
+- `node --test tests/*.test.mjs`：296 項全部通過
+
+### 尚未驗證
+- 尚未於瀏覽器實機檢視路上行駛中的 Toyota 風格房車與休旅車外觀
+
+## v0.82 騎乘 YouBike 移動時隱藏「E 停放下車」提示，停下時才顯示（2026-12-13）
+
+### 改動
+- `src/logic/interact.js`：`promptForOutdoor()` 新增 `moving` 參數，騎車移動中（`riding && moving`）回傳 `null` 不顯示「停放下車」，停下時才出現 `[E] 停放下車`
+- `src/main.js`：於動畫迴圈記錄 `state.moving` 並傳入互動提示與 `E` 鍵觸發邏輯
+- `tests/interact.test.mjs`：新增騎車移動中不顯示下車提示之單元測試
+
+### 驗證
+- `node --check src/logic/interact.js` 與 `node --check src/main.js`：語法檢查通過
+- `node --test tests/*.test.mjs`：296 項全部通過
+
+### 尚未驗證
+- 尚未於瀏覽器實機騎乘 YouBike 移動與煞停確認提示出現時機
+
+## v0.81 修復路緣石（curb）覆蓋斑馬線中央造成截斷的顯示問題（2026-12-13）
+
+### 改動
+- `src/logic/roadlines.js`：`roadLines()` 的路緣石（`curb`）改為同步在斑馬線範圍（`crossingHalf + 1.2`）斷開，不再橫跨過斑馬線中央
+- `src/scene/streetscape.js`：`addCrossings()` 提高斑馬線繪製高度與 `polygonOffsetFactor: -3`，確保白色斑馬線始終完整連貫顯示於路面與路緣石之上
+- `tests/roadlines.test.mjs`：新增路緣石於斑馬線處斷開之單元測試
+
+### 驗證
+- `node --check src/logic/roadlines.js` 與 `node --check src/scene/streetscape.js`：語法檢查通過
+- `node --test tests/*.test.mjs`：296 項全部通過
+
+### 尚未驗證
+- 尚未於瀏覽器實機重新整理確認和平東路斑馬線中央已無淺灰路緣帶遮擋
+
+## v0.80 依街景重建圖書館校區警衛室、現代石材門柱與中央分隔島電動柵欄（2026-12-13）
+
+### 改動
+- `src/scene/gate.js`、`src/main.js`：
+  - 將圖書館校區西側警衛室（`w389641570`）從 `campusMisc` 抽離獨立建立：淺灰洗石子主體、深灰鋁板挑簷雨庇、面向和平東路與車道側的環繞觀景窗與「警衛室」門牌
+  - 移除原本誤用的校本部古蹟城垛門柱、黑鐵尖矛門片與亮綠地面條紋，改為現代淺灰洗石子＋深灰壓頂石材門柱、兩側灰色不鏽鋼圓柱車阻，以及西側門柱「國立臺灣師範大學 圖書館校區（和平東路一段129號）」校名牌
+  - 於雙車道中央建立安全島與黃色電動柵欄機箱＋紅白相間橫桿，並於主迴圈呼叫 `libraryGate.update(dt, playerPos())` 讓玩家靠近 `8.5 m` 內自動升起放行
+
+### 驗證
+- `node --check src/scene/gate.js` 與 `node --check src/main.js`：語法檢查通過
+- `node --test tests/*.test.mjs`：295 項全部通過
+
+### 尚未驗證
+- 尚未於瀏覽器實機走到圖書館校區和平東路入口（`[85.1, -86.5]`）檢視警衛室與電動柵欄升起效果
+
+## v0.79 依師大夜市街景實作龍泉街與師大路 39/49/59 巷分棟店面與立體招牌（2026-12-13）
+
+### 改動
+- `src/logic/nightmarket.js`、`tests/nightmarket.test.mjs`：
+  - 新增 `SHIDA_NIGHT_MARKET_BOUNDS`、`isNightMarketBuilding()` 與 `nightMarketBuildingSpec()` 純函式，依 OSM 建物位置與名稱為師大夜市核心街區（師大路、龍泉街、師大路 39/49/59 巷）各棟分配不同店面組別、公寓上層立面與立體招牌旗標
+  - 標定重點地標：`w592159266`（燈籠滷味）、`w592159262`（師園鹽酥雞）、`w592159243`（許記生煎包）、`w592159235`（麻辣天后）、`w1047380684`（師大.COM）、`w592159163`（基督教迦南會大專團契）
+- `src/scene/textures.js`：
+  - 新增 `nightMarketShopTextures()`（8 組 × 4 間 = 32 種不同店面櫥窗與招牌，不再整區重複同一張貼圖）
+  - 新增 `nightMarketUpperFacades()`（4 種老台北公寓 2F 以上立面：乳白馬賽克＋綠色鐵窗＋冷氣室外機、淡粉二丁掛＋陽台花架、灰洗石子＋雨庇、現代深藍玻璃帷幕）與對應 `WINDOW_RECTS`
+- `src/scene/extras.js`、`src/main.js`：新增 `addNightMarketDetails()`，於面向巷弄道路的外牆建立燈籠滷味紅燈籠、師園鹽酥雞直立招牌、許記生煎包街角遮雨棚與夜間發光直立燈箱招牌
+
+### 驗證
+- `node --check` 檢查 `nightmarket.js`、`textures.js`、`extras.js`、`main.js` 皆通過
+- `node --test tests/*.test.mjs`：295 項全部通過
+
+### 尚未驗證
+- 尚未於瀏覽器實機走進龍泉街與師大路 39/49/59 巷檢視各棟店面、紅燈籠與直立燈箱招牌外觀
+
+## v0.78 依街景與校園建築特色為各棟核心大樓製作專屬獨立立面貼圖（2026-12-13）
+
+### 改動
+- `src/scene/textures.js`：新增 7 種獨立建築立面貼圖函式與對應 `WINDOW_RECTS` 夜間點燈區域，取代原本多棟共用 `campusRedGrid`、`historicBrick`、`dorm` 的重複貼圖：
+  - `adminBrickFacade()`（行政大樓 `H101`）：1928 年「小總督府」深紅磚、灰色洗石子仿石隅石與腰帶、雙聯尖拱窗
+  - `auditoriumBrickFacade()`（禮堂 `H113`）：1929 年原高等學校講堂高聳紅磚扶壁柱、哥德式細長尖拱窗花格與洗石子滴水線
+  - `chengBrickFacade()`（誠大樓 `H106`）：10 層赤陶紅褐面磚、洗石子角柱、混凝土遮陽眉樑與三開鋁框推拉窗
+  - `zhengBrickFacade()`（正大樓 `H107`）：低層沉穩紅褐面磚、四連教學寬窗配氣窗橫檔與加厚洗石子樓板帶
+  - `qinBrickFacade()`（勤大樓 `H109`）：9 層暖紅褐面磚、三道灰色洗石子垂直肋柱與深古銅雙開窗
+  - `puBrickFacade()`（樸大樓 `H110`）：低層赭紅磚走廊校舍、頂部挑簷陰影與連續銀白鋁框長窗
+  - `dormMaleFacade()`（男一舍 `H128`）：1975 年學一舍灰黃洗石子外牆、外廊欄牆、三開鋁窗與冷氣室外機剪影
+- `src/main.js`：於 `facadeTex` 註冊上述 7 種立面材質
+- `src/data/styles.json`：將 `H101`、`H113`、`H106`、`H107`、`H109`、`H110`、`H128` 切換至各自專屬 `facade` 與街景說明
+
+### 驗證
+- `node --check src/scene/textures.js` 與 `node --check src/main.js`：語法檢查通過
+- `node --test tests/*.test.mjs`：292 項全部通過
+
+### 尚未驗證
+- 尚未於瀏覽器實機巡覽和平校區各棟建築確認立面細節與夜間點燈效果
+
+## v0.77 修正誠大樓貳樓餐廳招牌朝東面向師大路二樓立面（2026-12-13）
+
+### 改動
+- `src/main.js`：`chengArcade` 改以 `[50, 65]` 鎖定誠大樓（`H106`）東側外牆（法向朝東 `+x` 面向師大路，修正原本誤選北側牆面的問題）
+- `src/scene/extras.js`：`addChengArcade()` 將「貳樓餐廳 Second Floor」招牌燈箱移至二樓高度（`y = 4.65 m`）面向師大路
+- `tests/extras.test.mjs`：新增誠大樓貳樓餐廳立面法向朝東面向師大路驗證測試
+
+### 驗證
+- `node --test tests/extras.test.mjs`：8 項全部通過
+- `node --test tests/*.test.mjs`：292 項全部通過
+
+### 尚未驗證
+- 尚未於瀏覽器實機沿師大路檢視誠大樓東側 2 樓「貳樓餐廳」招牌外觀
+
+## v0.76 升級汽車與機車流線模型、移除樂智樓虛構咖啡店、擴展探索範圍至師大夜市（2026-12-13）
+
+### 改動
+- `src/scene/traffic.js`：
+  - `makeCar()` 改用 `ExtrudeGeometry` 側面流線轎車輪廓（斜傾前後擋風玻璃、引擎蓋、行李廂、前後保險桿、前進氣格柵、後照鏡與輪胎＋鋁合金輪圈）取代原本方塊疊積木
+  - `makeScooter()` 升級圓潤斜板車頭、透明小風鏡、流線座墊、側邊排氣管與鋁框輪圈
+- `src/logic/extras.js`：移除樂智樓不存在的「樂智輕食咖啡」，調整為真實的全家便利商店、臺北師大郵局與師大學生餐廳
+- `src/scene/textures.js`：`shopfrontTexture()` 改為師大夜市特色店面（滷味、鹽酥雞、服飾、手搖飲＋遮雨棚＋亮燈櫥窗），移除虛構咖啡店招牌
+- `src/logic/bounds.js`、`src/main.js`：`PLAY_BOUNDS` 擴展至 `{ minX: -245, maxX: 295, minZ: -245, maxZ: 278 }` 納入師大夜市核心街區（師大路 39/49/59 巷、龍泉街、雲和街），街頭生活半徑擴大至 `380 m`
+
+### 驗證
+- `node --test tests/*.test.mjs`：291 項全部通過
+
+### 尚未驗證
+- 尚未於瀏覽器實機檢視流線汽車／機車模型與師大夜市周邊街景外觀
+
+## v0.75 將過馬路兩段式空白斷開處連成單一連續斑馬線（2026-12-13）
+
+### 改動
+- `src/logic/roadmarks.js`：新增 `crossingsWithBridges()` 純函式，偵測同一組過馬路且中間留有 `0.2～8 m` 空白斷開處的兩段斑馬線，補上中央連接斑馬線段，不在馬路中間留下可停等的空白區
+- `src/scene/streetscape.js`：`addCrossings()` 改以 `crossingsWithBridges(crossings)` 繪製連續不斷開的單段白色斑馬線
+- `tests/roadmarks.test.mjs`：新增 `crossingsWithBridges` 單元測試
+
+### 驗證
+- `node --test tests/roadmarks.test.mjs`：16 項全部通過
+- `node --test tests/*.test.mjs`：291 項全部通過
+
+### 尚未驗證
+- 尚未於瀏覽器實機檢視和平東路斑馬線連成單一段的地面外觀
+
+## v0.74 宿舍區開門洞、清除斑馬線／宿舍內樹木、補齊誠大樓周邊街景細節（2026-12-13）
+
+### 改動
+- `src/data/campus.json`、`src/main.js`：於男一舍／女一舍宿舍區西側圍牆（`[55.7, 9.0]`～`[56.3, 3.0]`）開出 `6 m` 入口缺口並加設紅磚門柱，讓玩家可自由走進宿舍區參觀
+- `src/logic/props.js`、`src/main.js`：擴充 `tidyTrees()` 排除宿舍區圍牆（`campusRings[2]`）內所有樹木、清除落在斑馬線矩形區域與人行步道上的樹木
+- `src/scene/extras.js`、`src/data/styles.json`、`src/main.js`：於誠大樓（`H106`）靠日光大道／師大路側新增 `addChengArcade()`（1 樓紅磚騎樓柱列、落地玻璃、「貳樓餐廳」招牌燈箱與「誠正勤樸」校訓石碑）
+- `tests/props.test.mjs`：新增宿舍區內無樹、斑馬線上無樹與所有道路外推驗證測試
+
+### 驗證
+- `node --test tests/props.test.mjs tests/data.test.mjs`：21 項全部通過
+- `node --test tests/*.test.mjs`：290 項全部通過
+
+### 尚未驗證
+- 尚未於瀏覽器實機走進宿舍區、檢視誠大樓騎樓與「誠正勤樸」石碑及各斑馬線周邊樹木位置
+
+## v0.73 改為圖書館校區雙開黑鐵柵欄門並移除電動欄杆（2026-12-13）
+
+### 改動
+- `src/scene/gate.js`、`src/main.js`：
+  - 移除校本部正門與圖書館校區的黃色電動欄杆機箱與紅白條紋桿，恢復校本部正門原本的雙開黑鐵尖矛門與門柱
+  - 圖書館校區和平東路入口（`[85.1, -86.5]`）改建為雙開黑鐵柵欄門（敞開停在門柱內側）、紅磚門柱與兩側綠色行人專用小入口＋不鏽鋼車阻柱
+
+### 驗證
+- `node --test tests/*.test.mjs`：290 項全部通過
+
+### 尚未驗證
+- 尚未於瀏覽器實機查看校本部與圖書館校區門口柵欄門外觀
+
+## v0.72 比對街景修正道路與人行道樹木位置（2026-12-13）
+
+### 改動
+- `src/logic/props.js`：新增 `tidyTrees()` 純函式，對照道路寬度將咬進和平東路一段等柏油車道邊緣的行道樹沿外側法向推回人行道樹穴，並剔除誤長在車道正中央（`d < 1.2 m`）的異常樹與座標重疊之重複樹
+- `src/main.js`：於建立樹木、樹穴與碰撞前套用 `tidyTrees()`
+- `tests/props.test.mjs`：新增測試驗證整理後所有樹木皆位於汽車道半寬 `+ 0.35 m` 以外的人行道／綠地上
+
+### 驗證
+- `node --test tests/props.test.mjs`：10 項全部通過
+- `node --test tests/*.test.mjs`：290 項全部通過
+
+### 尚未驗證
+- 尚未於瀏覽器實機沿和平東路與校內車道巡檢修正後的樹木與樹穴位置
+
+## v0.71 新增圖書館校區和平東路入口電動柵欄與行人小入口（2026-12-13）
+
+### 改動
+- `src/logic/gate.js`：新增 `libraryGateSpec()` 定義圖書館校區雙車道出入口（`[85.1, -86.5]`，面向和平東路）的柵欄跨距與兩側行人小入口寬度
+- `src/scene/gate.js`：新增 `addLibraryGate()` 建立黃色電動柵欄機箱、雙向紅白相間柵欄桿（靠近 `7.5 m` 內自動抬起放行）、兩側門柱、綠色行人通道標示與不鏽鋼車阻柱
+- `src/main.js`：於動畫迴圈呼叫 `libraryGate.update(dt, playerPos())`
+- `tests/gate.test.mjs`：新增圖書館校區電動柵欄觸發與行人小入口寬度測試
+
+### 驗證
+- `node --test tests/gate.test.mjs`：3 項全部通過
+- `node --test tests/*.test.mjs`：289 項全部通過
+
+### 尚未驗證
+- 尚未於瀏覽器實機走到圖書館校區和平東路入口檢視電動柵欄與行人小入口外觀
+
+## v0.70 修復單行道（含和平東路雙側分隔車道）車輛逆向行駛問題（2026-12-13）
+
+### 改動
+- `src/logic/roadnet.js`：
+  - `buildRoadGraph()` 記錄每條路段的 `oneway` 旗標
+  - `createVehicle()` 在 `oneway` 路段強制順向（`from = e.a`）
+  - `nextEdge()` 嚴禁逆向進入 `oneway` 邊（`!e.oneway || e.a === atNode`），單行道盡頭不再逆向掉頭而是回傳 `null` 標記 `v.ended = true`
+- `src/scene/traffic.js`：汽車與機車於單行道生成時強制順向並正確分配車道偏移；開到單行道地圖邊界盡頭時重新派發至其他路段起點
+- `tests/roadnet.test.mjs`：新增單行道順向行駛與不逆向掉頭測試
+
+### 驗證
+- `node --test tests/roadnet.test.mjs`：11 項全部通過
+- `node --test tests/*.test.mjs`：288 項全部通過
+
+### 尚未驗證
+- 尚未於瀏覽器實機觀察和平東路雙側分隔車道及單行道巷弄車流方向
+
+## v0.69 讓車輛依實際停止線停在斑馬線前等紅燈（2026-12-13）
+
+### 改動
+- `src/logic/trafficRule.js`：新增 `stopLineSpots()` 與 `shouldStopAtLine()` 純函式，由 `stopMarks()` 算出有號誌斑馬線前的真實停止線中心點，偵測車頭距離停止線 `0.1～2.1 m` 內且非綠燈時停下
+- `src/scene/traffic.js`：車輛於紅／黃燈時依 `shouldStopAtLine()` 準確停在各路段（含校門口和平東路中段斑馬線）停止線後方，不壓斑馬線；綠燈亮起即刻起步通過
+- `tests/trafficRule.test.mjs`：新增 `stopLineSpots` 與 `shouldStopAtLine` 單元測試
+
+### 驗證
+- `node --test tests/trafficRule.test.mjs`：5 項全部通過
+- `node --test tests/*.test.mjs`：287 項全部通過
+
+### 尚未驗證
+- 尚未於瀏覽器實機觀察校門口與各路口紅燈時車輛停在白色停止線後方之畫面
+
+## v0.68 修復車輛停在路口中央／斑馬線與被車撞觸發條件（2026-12-13）
+
+### 改動
+- `src/logic/roadnet.js`：`stepVehicle()` 僅於 `v.t <= stopAt + 0.5` 時在紅燈停止線前停等；已越過停止線進入路口中央的車輛繼續通過清空路口，不再卡死在路中央
+- `src/scene/traffic.js`：
+  - 將 `stepVehicle` 的 `stopGap` 調整為 `10.5 m`，讓車輛確實停在斑馬線停止線後方而非斑馬線上
+  - 縮小 `blockedBy` 禮讓玩家範圍（`3.8 m`、半寬 `1.1 m`）並追蹤 `activeUntil`（行駛中或剛因玩家衝出而緊急煞停 `1.2 s` 內皆標記為 `active`）
+- `src/logic/trafficRule.js`：`hitMovingVehicle()` 同步判定行駛中或剛緊急煞停之活躍車輛（`v.speed > 0.25 || v.active`），確保衝進車道撞車或逼停車輛時能穩定觸發被罵對話
+- `tests/roadnet.test.mjs`、`tests/trafficRule.test.mjs`：補齊已過停止線清空路口與活躍急煞車輛碰撞測試
+
+### 驗證
+- `node --test tests/roadnet.test.mjs tests/trafficRule.test.mjs`：14 項全部通過
+- `node --test tests/*.test.mjs`：286 項全部通過
+
+### 尚未驗證
+- 尚未於瀏覽器實機觀察十字路口車流停止線站位與衝向行駛中車輛觸發被罵對話
+
+## v0.67 調整預設出生點至校門口人行道（2026-12-13）
+
+### 改動
+- `src/data/campus.json`：將 `meta.spawn` 從和平東路車道中線 `[-39.7, -66]` 移至和平東路校門口外側人行道 `[-43.4, -52.2]`
+- `index.html`：更新歡迎對話框文字為「你站在和平東路校門口的人行道上…」
+
+### 驗證
+- `node --test tests/*.test.mjs`：286 項全部通過（含起點可站立、起點無碰撞、起點走得到全部任務目標、從和平東路走得進校門）
+
+### 尚未驗證
+- 尚未於瀏覽器清除舊存檔（或點擊「重新開始」）後實機檢視首次進場站位
+
+## v0.66 新增校門口電動車道柵欄與兩側行人小入口（2026-12-13）
+
+### 改動
+- `src/logic/gate.js`：於 `gateFixtures()` 計算 `pedestrianGap`（兩側行人小入口寬度）與 `laneHalf`（中央車道電動柵欄跨距），並新增 `barrierLiftTarget()` 純函式判斷靠近校門時自動升起放行
+- `src/scene/gate.js`：於和平東路校門中央車道建立黃色電動柵欄機箱、紅白相間柵欄桿（含紅綠狀態指示燈，靠近自動抬起 `75°` 放行），並在兩側保留行人專用小入口（綠色人行鋪面＋不鏽鋼車阻柱）
+- `src/main.js`：於動畫迴圈呼叫 `campusGate?.update(dt, playerPos())` 驅動柵欄升降
+- `tests/gate.test.mjs`：新增 2 項測試驗證行人小入口寬度、中央車道柵欄跨距與靠近自動升起邏輯
+
+### 驗證
+- `node --test tests/gate.test.mjs tests/collision.test.mjs`：全部通過（包含「從和平東路走得進校門」）
+- `node --test tests/*.test.mjs`：286 項全部通過
+
+### 尚未驗證
+- 尚未於瀏覽器實機靠近和平東路校門檢視電動柵欄自動升起放行與兩側行人小入口外觀
+
+## v0.65 新增樂智樓 1 樓生活機能店面與重做校門口「水平方」噴水池（2026-12-13）
+
+### 改動
+- `src/logic/extras.js`、`src/data/styles.json`：新增 `LEZHI_SHOPS` 與 `lezhiArcadeLayout()`（於樂智樓 `H103` 東側依序配置全家便利商店、中華郵政臺北師大郵局、師大學生餐廳與樂智輕食咖啡，並算出郵筒碰撞座標）
+- `src/scene/extras.js`：
+  - 新增 `addLezhiArcade()`：製作全家／郵局／學餐／咖啡吧發光燈箱招牌、玻璃櫥窗、騎樓柱列與郵局門口經典綠＋紅雙筒郵筒
+  - 新增 `addCampusPond()`：重做校門口「水平方」水池，包含花崗岩矮牆池壁＋石材壓頂、深青藍池底、半透明流動水波紋水面、中央雙層圓形噴水石盤＋主副動態水柱與擴散漣漪環、景觀石與夜間水底燈點
+- `src/main.js`：串接樂智樓 1 樓店面與 `addCampusPond()` 水波／噴泉動畫更新
+- `tests/extras.test.mjs`：新增樂智樓 1 樓生活機能配置與郵筒不落入建築內部測試
+
+### 驗證
+- `node --test tests/extras.test.mjs`：8 項全部通過
+- `node --test tests/*.test.mjs`：284 項全部通過
+
+### 尚未驗證
+- 尚未於瀏覽器實機查看樂智樓東側全家／郵局／學餐招牌與校門口噴水池流水動畫效果
+
+## v0.64 改造校園地下停車場出入口並新增 B1 地下停車場室內場景（2026-12-13）
+
+### 改動
+- `src/logic/interior.js`：新增 `parking` 地下停車場室內佈局（雙向車道、兩排白色停車格與輪擋、停放多色汽車、4 根黃黑防撞水泥結構柱、自動繳費機與 B1／EXIT 指示燈箱）
+- `src/scene/interiors.js`：新增 `concrete` 水泥地板貼圖與 `parkingSlot`、`parkedCar`、`pillar`、`parkingKiosk`、`parkingSign` 五種地下停車場 3D 物件
+- `src/main.js`：將校園西側兩處停車場出入口改建為**三面實體外牆包住＋雙層挑簷小涼亭屋頂＋正面玻璃感應門與「P 地下停車場」燈箱**（門內可見往下延伸的階梯），走到入口黃色光圈按 `E` 即可下去參觀地下停車場，走回綠色出口地墊按 `E` 回到地面
+
+### 驗證
+- `node --test tests/interior.test.mjs`：包含新增 `parking` 佈局的出生點、出口可達性與碰撞路徑測試全部通過
+- `node --test tests/*.test.mjs`：283 項全部通過
+
+### 尚未驗證
+- 尚未於瀏覽器實機走到操場西側停車場出入口檢視外觀與進入地下停車場互動
+
+## v0.63 新增周邊街區多樣化建築貼圖與未解鎖區域邊界限制（2026-12-13）
+
+### 改動
+- `src/logic/bounds.js`：新增活動範圍純函式（`PLAY_BOUNDS = { minX: -245, maxX: 265, minZ: -245, maxZ: 260 }`、`inPlayArea`、`buildingInPlayArea`、`clampToPlayArea`）
+- `src/scene/textures.js`：`cityFacades()` 由原本 3 種擴充至 7 種台北師大周邊街區立面（淺灰二丁掛、老公寓粉刷＋鐵窗、玻璃帷幕、老紅磚公寓＋陽台欄杆、墨綠馬賽克磁磚、暖杏洗石子＋雨遮、現代白灰格柵商住樓），並補齊 `WINDOW_RECTS` 夜間亮燈遮罩
+- `src/main.js`：已解鎖核心區內校外建築套用 7 種街區立面與店面貼圖，範圍外建築維持素色遠景剪影；地面畫出虛線邊界框；嘗試跨出邊界時限制位移並提示「這邊是未解鎖區域」
+- `tests/bounds.test.mjs`：新增 2 項測試驗證邊界夾限與所有校內建築及出生點皆位於 `PLAY_BOUNDS` 內
+
+### 驗證
+- `node --test tests/bounds.test.mjs`：2 項全部通過
+- `node --test tests/*.test.mjs`：282 項全部通過
+
+### 尚未驗證
+- 尚未於瀏覽器實機查看 7 種街區立面日夜顯示效果與走到紅線邊界時的阻擋提示
+
+## v0.62 新增闖紅燈退回扣分與被車撞觸發對話（2026-12-13）
+
+### 改動
+- `src/logic/trafficRule.js`：新增純函式模組：
+  - `buildCrosswalkZones()`：將跨分隔島的同向有號誌斑馬線合併為單一完整穿越區（本校斑馬線非兩段式，不設中央停等）
+  - `checkRedLightViolation()`：僅於紅燈剛從外側踏入斑馬線時觸發違規，並依踏入側退回至整條斑馬線外側人行道（絕不退至馬路中央）
+  - `hitMovingVehicle()`、`pickTrafficScold()`：偵測行駛中汽車／機車碰撞，往車側彈開並依車種與騎乘狀態挑選駕駛／騎士被罵台詞
+- `src/scene/traffic.js`：匯出 `trafficClock()`、`signalZones()`、`movingVehicles()`
+- `index.html`、`src/style.css`、`src/main.js`：右上角新增「安全 100」分數顯示，實作闖紅燈退回＋警告＋扣 10 分，以及被行駛中車輛撞到時彈開並觸發被罵對話
+- `tests/trafficRule.test.mjs`：新增 4 項單元測試覆蓋非兩段式斑馬線合併、紅綠燈判定與退回方向、行駛中車輛碰撞與被罵台詞
+
+### 驗證
+- `node --test tests/trafficRule.test.mjs`：4 項全部通過
+- `node --test tests/*.test.mjs`：280 項全部通過
+
+### 尚未驗證
+- 尚未於瀏覽器實際在紅燈時踏入和平東路斑馬線或衝向行駛中車輛測試實際視覺與退回手感
+
+## v0.61 新增場景互動：長椅坐下與 YouBike 騎乘（2026-12-13）
+
+### 改動
+- `src/logic/interact.js`：新增場景互動純函式（`nearestBench`、`nearestBikeStation`、`parkedBikeSpot`、`nearestParkedBike`、`promptForOutdoor`）
+- `src/logic/pose.js`：新增 2-Bone 平面逆向運動學純函式 `solveLegIK()` 並整合進 `computeAnimePose()`，依模型實際髖高與大腿／小腿骨長精確算出 `hipX`、`kneeX` 與水平補償 `footX`，讓雙腳在任何相位下皆緊貼曲柄踏板
+- `src/scene/character.js`：載入模型時量測實際骨長 `legMetrics`，踏板維持水平旋轉（`pedal.rotation.x = -phase`），匯出 `createYouBikeMesh()`
+- `src/main.js`、`index.html`：串接長椅坐下／起身、YouBike 借車／還車，以及路邊「`E` 停放下車」時將單車整齊停放於旁（可隨時再按 `E` 騎乘，不再憑空消失）
+- `tests/interact.test.mjs`、`tests/pose.test.mjs`：新增 `solveLegIK` 正向運動學誤差 < 1 mm 驗算、路邊停車與重騎測試
+
+### 驗證
+- `node --test tests/*.test.mjs`：276 項全部通過
+
+### 尚未驗證
+- 尚未於瀏覽器實際操控驗證 2-Bone IK 腳貼踏板與路邊停放單車視覺效果
+
+## v0.60 新增遊戲內 BGM 播放器與開關（師大營歌《Be The Star》）（2026-12-13）
+
+### 改動
+- `assets/audio/be-the-star.mp3`：匯入使用者提供的師大伯樂大學堂營歌《Be The Star》音檔（9,593,208 bytes）
+- `scripts/serve.mjs`：補上 `.mp3: 'audio/mpeg'` MIME type
+- `src/logic/bgm.js`：新增 BGM 純函式邏輯（`BGM_TRACK` 指向 `./assets/audio/be-the-star.mp3`、`parseBgmMuted` / `serializeBgmMuted`、`clampVolume`、`shouldAutoStartBgm`、`bgmButtonState`）
+- `tests/bgm.test.mjs`：新增 5 項單元測試覆蓋路徑設定、偏好讀寫、音量夾限、首次互動自動啟動判定與按鈕文案狀態
+- `index.html`、`src/main.js`：工具列新增「音樂」切換鈕與 `B` 鍵快捷鍵、`#help` 說明表補上音樂控制說明、實作 `setupBgm()`（首次互動自動循環播放、靜音記憶於 `localStorage`、音檔未放置時靜默提示不報錯）
+- `assets/audio/README.md`：補充音檔命名與放置說明
+
+### 驗證
+- `node --test tests/bgm.test.mjs`：5 項全部通過
+- `node --test tests/*.test.mjs`：269 項全部通過
+
+### 尚未驗證
+- 尚未於瀏覽器實機點擊確認《Be The Star》實際出聲播放與靜音切換互動
+
 ## v0.59 修正角色靠近樹木時樹木消失的問題（2026-12-12）
 
 ### 改動

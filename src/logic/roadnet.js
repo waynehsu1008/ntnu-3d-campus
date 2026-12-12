@@ -28,7 +28,7 @@ export function buildRoadGraph(roads, bounds = null) {
       if (a === b) continue;
       const len = Math.hypot(nodes[b].p[0] - nodes[a].p[0], nodes[b].p[1] - nodes[a].p[1]);
       const id = edges.length;
-      edges.push({ a, b, len, width: r.width });
+      edges.push({ a, b, len, width: r.width, oneway: !!r.oneway });
       nodes[a].edges.push(id);
       nodes[b].edges.push(id);
     }
@@ -36,22 +36,28 @@ export function buildRoadGraph(roads, bounds = null) {
   return { nodes, edges };
 }
 
-/** 車輛：在 edge 上從 from 節點往另一端走了 t 公尺 */
+/** 車輛：在 edge 上從 from 節點往另一端走了 t 公尺（單行道強制順向） */
 export function createVehicle(graph, edgeId, { forward = true, t = 0, speed = 8, laneRatio = 0.22 } = {}) {
   const e = graph.edges[edgeId];
-  return { edge: edgeId, from: forward ? e.a : e.b, t: Math.min(t, e.len), speed, laneRatio, waiting: false };
+  const fwd = e.oneway ? true : forward;
+  const ratio = e.oneway ? laneRatio : Math.abs(laneRatio);
+  return { edge: edgeId, from: fwd ? e.a : e.b, t: Math.min(t, e.len), speed, laneRatio: ratio, waiting: false, ended: false };
 }
 
 const other = (e, n) => (e.a === n ? e.b : e.a);
 
-/** 抵達節點時挑下一條邊：優先不回頭、偏好直行；死路才掉頭 */
+/** 抵達節點時挑下一條邊：嚴禁逆向進入單行道；優先不回頭、偏好直行；無路可走時雙向道才掉頭 */
 export function nextEdge(graph, edgeId, atNode, rnd = Math.random) {
   const cur = graph.edges[edgeId];
   const back = graph.nodes[cur.a === atNode ? cur.b : cur.a].p;
   const here = graph.nodes[atNode].p;
   const inDir = [here[0] - back[0], here[1] - back[1]];
-  const choices = graph.nodes[atNode].edges.filter((id) => id !== edgeId);
-  if (!choices.length) return edgeId; // 死路：掉頭
+  const canTake = (id) => {
+    const e = graph.edges[id];
+    return !e.oneway || e.a === atNode;
+  };
+  const choices = graph.nodes[atNode].edges.filter((id) => id !== edgeId && canTake(id));
+  if (!choices.length) return cur.oneway ? null : edgeId; // 單行道盡頭不可逆向掉頭
   // 直行的權重高，轉彎的權重低，避免車子一直繞圈
   const weights = choices.map((id) => {
     const e = graph.edges[id];
@@ -94,12 +100,14 @@ export function stepVehicle(graph, v, dt, { canEnter = () => true, rnd = Math.ra
     const toNode = other(e, v.from);
     const remaining = e.len - v.t;
     const pose = vehiclePose(graph, v);
-    // 接近有號誌的路口：紅燈就停在停止線前
+    // 接近有號誌的路口：紅燈時停在停止線前；若已越過停止線進入路口中央則繼續通過清空路口
     if (!canEnter(toNode, pose.forward)) {
       const stopAt = Math.max(0, e.len - stopGap);
-      if (v.t < stopAt) v.t = Math.min(stopAt, v.t + move);
-      v.waiting = v.t >= stopAt - 1e-6;
-      return v;
+      if (v.t <= stopAt + 0.5) {
+        if (v.t < stopAt) v.t = Math.min(stopAt, v.t + move);
+        v.waiting = v.t >= stopAt - 1e-6;
+        return v;
+      }
     }
     if (move < remaining) {
       v.t += move;
@@ -107,8 +115,19 @@ export function stepVehicle(graph, v, dt, { canEnter = () => true, rnd = Math.ra
     }
     move -= remaining;
     const next = nextEdge(graph, v.edge, toNode, rnd);
+    if (next == null) {
+      // 單行道開到地圖邊界盡頭：不可逆向掉頭，改派發至另一條合法道路起點繼續順向行駛
+      const nid = Math.floor(rnd() * graph.edges.length) % graph.edges.length;
+      const ne = graph.edges[nid];
+      v.edge = nid;
+      v.from = ne.oneway ? ne.a : (rnd() < 0.5 ? ne.a : ne.b);
+      if (!ne.oneway) v.laneRatio = Math.abs(v.laneRatio);
+      v.t = 0;
+      return v;
+    }
     v.edge = next;
     v.from = toNode;
+    if (!graph.edges[next].oneway) v.laneRatio = Math.abs(v.laneRatio);
     v.t = 0;
   }
   return v;
