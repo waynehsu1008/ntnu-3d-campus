@@ -1,5 +1,25 @@
 # VERIFY
 
+## v0.54 角色服裝升級為臺師大經典帽 T（NTNU Hoodie）（2026-12-12）
+
+### 改動
+- 參考臺師大出版中心經典帽 T 款式與配色，於 `src/logic/people.js` 新增：
+  - `NTNU_HOODIES`（4 款經典配色：師大經典酒紅 `ntnu-crimson`、丈青藍 `ntnu-navy`、質感麻灰 `ntnu-heather`、燕麥米白 `ntnu-cream`）
+  - `isHoodieTopMaterial(name)` 與 `hoodieStyleFor(person)` 純函式
+  - 主角 `PLAYER_PERSON` 預設穿著最具辨識度的經典師大酒紅帽 T（`ntnu-crimson`）；校園中穿帽 T 的路人則依種子自動輪換 4 款師大帽 T 配色
+- 新增 `src/scene/hoodie.js`（`ntnuHoodieTexture()`）：
+  - 以 VRoid 帽 T 原始白色布料褶皺貼圖為底，透過 Canvas `multiply` 疊色保留原本手繪日漫褶皺陰影與立體層次（不額外增加 GLB 檔容量）
+  - 保留兩側米白棉繩＋淡金色繩頭細節
+  - 前胸正中央印上拱形美式學院風 `NTNU`、飾線、`TAIWAN NORMAL` 與 `EST. 1922`；後背垂帽下方正中央（對齊 UV 中線接縫）印上拱形 `NTNU`、簡約師大古蹟三拱門意象徽記、`NATIONAL TAIWAN NORMAL` 與 `EST. 1922`；左袖上臂加印金色 `1922` 小標
+- 更新 `src/scene/character.js`、`tests/people.test.mjs` 與 `HANDOFF.md`
+
+### 驗證
+- `node --test tests/*.test.mjs`：257 項全部通過（含新增師大帽 T 款式設定與上衣材質判定測試）
+- 瀏覽器正背面特寫實測（`http://127.0.0.1:4173/?hour=10`）：於校門噴水池廣場拍攝主角背面與正面特寫，確認師大酒紅布料褶皺、米白抽繩與金色繩頭、胸前與後背 `NTNU`／三拱門意象／`EST. 1922` 皆清晰置中、無左右鏡像反字亦無後背中線錯位，主控台 0 錯誤
+
+### 尚未驗證
+- 尚未逐一追蹤全校 8 位以上穿不同配色師大帽 T 路人的特寫畫面（4 款共用同一套 UV 與合成程式，已由單元測試驗證全部款式皆有效）
+
 ## v0.53 全場景升級為日系漫畫／動畫賽璐珞畫風與漫畫墨線輪廓（2026-12-12）
 
 ### 改動
