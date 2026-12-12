@@ -10,6 +10,12 @@
     "cream",
     "techBrick",
     "libraryBrick",
+    "campusRedGrid",
+    "verticalBrickPiers",
+    "salmonTower",
+    "brickGym",
+    "clinicBrick",
+    "lezhiGray",
     "slateCorten",
     "graniteBay"
   ],
@@ -86,7 +92,8 @@
       }
     },
     "H103": {
-      "facade": "modernTile",
+      "facade": "lezhiGray",
+      "facadeNote": "依 2025/2 師大路街景：淺灰洗石子外牆、銀鋁框連續水平帶窗",
       "icons": [
         "food",
         "atm",
@@ -100,7 +107,8 @@
       }
     },
     "H104": {
-      "facade": "cream",
+      "facade": "clinicBrick",
+      "facadeNote": "依 2025/2 師大路街景：橘紅面磚配鮮明淺灰水平混凝土帶、銀框寬幅雙開鋁窗",
       "interior": {
         "type": "clinic"
       },
@@ -109,7 +117,9 @@
       ]
     },
     "H106": {
-      "facade": "modernTile",
+      "facade": "campusRedGrid",
+      "roof": "hipSlate",
+      "facadeNote": "依 2025/2 師大路街景：紅褐色面磚配灰色斜屋頂",
       "icons": [
         "food"
       ],
@@ -120,41 +130,48 @@
       }
     },
     "H107": {
-      "facade": "modernTile",
+      "facade": "campusRedGrid",
+      "roof": "hipSlate",
+      "facadeNote": "依 2025/2 師大路街景：紅褐色面磚與深色微斜屋頂簷蓋",
       "interior": {
         "type": "classroom",
         "variant": "groups"
       }
     },
     "H108": {
-      "facade": "modernTile",
+      "facade": "campusRedGrid",
+      "facadeNote": "依 2025/2 師大路街景：紅褐色面磚、規律深凹垂直方窗格柵與淺灰收邊",
       "interior": {
         "type": "classroom",
         "variant": "rows"
       }
     },
     "H109": {
-      "facade": "modernTile",
+      "facade": "campusRedGrid",
+      "facadeNote": "校訓大樓同系紅褐色面磚立面",
       "interior": {
         "type": "classroom",
         "variant": "tiered"
       }
     },
     "H110": {
-      "facade": "modernTile",
+      "facade": "campusRedGrid",
+      "facadeNote": "校訓大樓同系紅褐色面磚立面",
       "interior": {
         "type": "classroom",
         "variant": "ushape"
       }
     },
     "H111": {
-      "facade": "hall",
+      "facade": "brickGym",
+      "facadeNote": "依 2011/3 操場街景：與體育館同系紅褐磚面配淺灰屋頂線腳",
       "interior": {
         "type": "pool"
       }
     },
     "H112": {
-      "facade": "hall",
+      "facade": "brickGym",
+      "facadeNote": "依 2011/3 校內操場街景：紅褐色面磚主體、粗壯磚柱與頂層規律高側方窗、淺灰混凝土屋頂冠層",
       "interior": {
         "type": "gym"
       },
@@ -163,7 +180,8 @@
       ]
     },
     "H114": {
-      "facade": "cream",
+      "facade": "verticalBrickPiers",
+      "facadeNote": "依和平東路一段街景：紅褐色面磚垂直凸窗柱列",
       "interior": {
         "type": "music"
       }
@@ -229,14 +247,16 @@
       }
     },
     "H204": {
-      "facade": "ribbon",
+      "facade": "salmonTower",
+      "facadeNote": "依 2025/3 街景：淺鮭紅／粉橘米杏暖色面磚與深色水平方窗、淺灰外凸窗台",
       "interior": {
         "type": "classroom",
         "variant": "groups"
       }
     },
     "H205": {
-      "facade": "modernTile",
+      "facade": "campusRedGrid",
+      "facadeNote": "依羅馬廣場北望街景：紅褐色面磚、規則方格窗陣列與淺灰樓板橫帶",
       "interior": {
         "type": "classroom",
         "variant": "ushape"
@@ -284,7 +304,8 @@
       ]
     },
     "H209": {
-      "facade": "ribbon",
+      "facade": "verticalBrickPiers",
+      "facadeNote": "依 2021/2 和平東路一段街景：橘紅面磚垂直密排柱列與窄長深凹窗格柵",
       "interior": {
         "type": "classroom",
         "variant": "computer"

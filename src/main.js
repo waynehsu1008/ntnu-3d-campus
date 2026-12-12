@@ -11,7 +11,7 @@ import { buildPois, searchPois, findPathToPoi, POI_KINDS } from './logic/poi.js'
 import { isQuestComplete, questProgress, visitPlace, nextQuest } from './logic/quests.js';
 import { loadSave, writeSave, clearSave } from './logic/save.js';
 import { MassBuilder, addBuilding } from './scene/buildings.js';
-import { historicBrickFacade, modernTileFacade, ribbonFacade, titaniumFacade, dormFacade, hallFacade, creamFacade, techBrickFacade, libraryBrickFacade, slateCortenFacade, slateRoofTexture, graniteBayFacade } from './scene/textures.js';
+import { historicBrickFacade, modernTileFacade, ribbonFacade, titaniumFacade, dormFacade, hallFacade, creamFacade, techBrickFacade, libraryBrickFacade, campusRedGridFacade, verticalBrickPiersFacade, salmonTowerFacade, brickGymFacade, clinicBrickFacade, lezhiGrayFacade, slateCortenFacade, slateRoofTexture, graniteBayFacade } from './scene/textures.js';
 import { buildEntrance, buildTower } from './scene/landmarks.js';
 import { windowMask } from './scene/textures.js';
 import { sunState, mixColor, TIME_MODES, nextTimeMode } from './logic/daytime.js';
@@ -249,7 +249,10 @@ async function main() {
   // 依參考照片的校內立面樣式
   const facadeTex = {
     historicBrick: historicBrickFacade(), modernTile: modernTileFacade(), ribbon: ribbonFacade(), titanium: titaniumFacade(),
-    dorm: dormFacade(), hall: hallFacade(), cream: creamFacade(), techBrick: techBrickFacade(), libraryBrick: libraryBrickFacade(), slateCorten: slateCortenFacade(), graniteBay: graniteBayFacade(),
+    dorm: dormFacade(), hall: hallFacade(), cream: creamFacade(), techBrick: techBrickFacade(), libraryBrick: libraryBrickFacade(),
+    campusRedGrid: campusRedGridFacade(), verticalBrickPiers: verticalBrickPiersFacade(), salmonTower: salmonTowerFacade(),
+    brickGym: brickGymFacade(), clinicBrick: clinicBrickFacade(), lezhiGray: lezhiGrayFacade(),
+    slateCorten: slateCortenFacade(), graniteBay: graniteBayFacade(),
   };
   const historicTrim = new THREE.MeshLambertMaterial({ color: 0xefe8dc, side: THREE.DoubleSide, vertexColors: true });
   const darkTrim = new THREE.MeshLambertMaterial({ color: 0x34373a, side: THREE.DoubleSide, vertexColors: true });
