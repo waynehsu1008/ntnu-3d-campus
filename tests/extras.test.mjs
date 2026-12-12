@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { entranceWall, colonnadePosts, acUnitSpots, museumPortal, postColliders } from '../src/logic/extras.js';
+import { entranceWall, colonnadePosts, acUnitSpots, museumPortal, postColliders, ZONGHE_SHOPS, zongheArcadeLayout } from '../src/logic/extras.js';
 import { campusColliders, moveCircle, insideSolid, createColliders } from '../src/logic/collision.js';
 import { pointInPolygon } from '../src/logic/geometry.js';
 import { buildPlaces, entranceFor } from '../src/logic/places.js';
@@ -83,4 +83,26 @@ test('美術館門廊：兩側牆擋得住，中間開口走得進去', () => {
   const lateral = (q[0] - w.point[0]) * w.along[0] + (q[1] - w.point[1]) * w.along[1];
   assert.ok(lateral > portal.opening / 2, `穿過門廊側牆，到了 ${lateral.toFixed(2)}`);
   assert.equal(insideSolid(world, q), false);
+});
+
+test('綜合大樓 1 樓商店街配置：7 大門面比例合為 1、涵蓋真實店家且戶外擺設不擋正門入口', () => {
+  const sum = ZONGHE_SHOPS.reduce((s, x) => s + x.span, 0);
+  assert.ok(Math.abs(sum - 1) < 1e-9, `比例總和應為 1（實際 ${sum}）`);
+  const ids = ZONGHE_SHOPS.map((x) => x.id);
+  for (const id of ['saizeriya', 'tsudin', 'starbucks', 'lobby', '7eleven', 'donburi', 'sanshang']) {
+    assert.ok(ids.includes(id), `缺少店家 ${id}`);
+  }
+  const p = placeOf('H201');
+  const southWall = entranceWall(p.polys, [127.3, -85]);
+  assert.ok(southWall && southWall.len > 50);
+  const layout = zongheArcadeLayout(southWall);
+  assert.equal(layout.shops.length, ZONGHE_SHOPS.length);
+  assert.equal(layout.pylons.length, 2);
+  assert.ok(layout.umbrellas.length >= 3);
+  // 戶外陽傘、導覽柱與電話亭都不應落在建築內部，也不擋在正門大廳正前方
+  const lobbyFront = [layout.lobby.center[0] - southWall.along[0] * 1.5, layout.lobby.center[1] - southWall.along[1] * 1.5];
+  for (const u of layout.umbrellas) {
+    assert.equal(p.polys.some((poly) => pointInPolygon(u.p, poly)), false, '陽傘不應在建築內');
+    assert.ok(Math.hypot(u.p[0] - lobbyFront[0], u.p[1] - lobbyFront[1]) > 3.0, '陽傘不應擋住正門大廳');
+  }
 });

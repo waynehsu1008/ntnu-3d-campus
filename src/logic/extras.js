@@ -87,3 +87,69 @@ export function museumPortal(wall, { width = 5.2, depth = 2.4, opening = 3.0 } =
 
 /** 柱子的碰撞（方柱寬 0.9 公尺，用半徑 0.5 的圓近似） */
 export const postColliders = (posts, r = 0.5) => posts.map((p) => post(p, r));
+
+/**
+ * 師大綜合大樓（H201，和平東路一段 129 號）1 樓南立面商店街配置（依 2025/1 Google 街景由西到東排列）。
+ * 所有區塊 span 加總為 1.0，覆蓋整條 53.9 公尺南側門面。
+ */
+export const ZONGHE_SHOPS = [
+  { id: 'saizeriya', name: '薩莉亞', sub: 'Saizeriya', span: 0.16, kind: 'saizeriya', bg: '#f4f7f2', fg: '#1d7a3e', accent: '#c92a2a' },
+  { id: 'tsudin', name: '紀咖啡 TSUDIN', sub: 'COFFEE & CAFE', span: 0.16, kind: 'tsudin', bg: '#201e1c', fg: '#f6f3ec', accent: '#c9a66b' },
+  { id: 'starbucks', name: 'STARBUCKS', sub: 'COFFEE', span: 0.11, kind: 'starbucks', bg: '#1b1d1b', fg: '#f4f6f4', accent: '#00704a' },
+  { id: 'lobby', name: '國立臺灣師範大學綜合大樓', sub: '水粵香', span: 0.21, kind: 'lobby', bg: '#f5f0e8', fg: '#3b2c26', accent: '#a82328' },
+  { id: '7eleven', name: '7-ELEVEN', sub: 'CITY CAFE', span: 0.17, kind: 'seven', bg: '#f8faf8', fg: '#007a4d', accent: '#f37021' },
+  { id: 'donburi', name: '街口炙燒', sub: '— 炙燒專賣 —', span: 0.09, kind: 'donburi', bg: '#5e2324', fg: '#f8f2e6', accent: '#d9a452' },
+  { id: 'sanshang', name: '三商巧福', sub: '原汁牛肉麵', span: 0.10, kind: 'sanshang', bg: '#dc4a24', fg: '#ffffff', accent: '#ffd36b' },
+];
+
+/**
+ * 依綜合大樓南牆幾何算出 1 樓商店街、柱列、戶外陽傘桌椅、兩端 FORTUNE PLAZA 導覽柱與電話亭位置（純函式）。
+ * 所有前突擺設皆避開正門中央入口（開間 5），不阻擋進出動線。
+ */
+export function zongheArcadeLayout(wall) {
+  const { a, along, out, len } = wall;
+  const pt = (s, d = 0) => [a[0] + along[0] * s + out[0] * d, a[1] + along[1] * s + out[1] * d];
+
+  const shops = [];
+  let acc = 0;
+  for (const shop of ZONGHE_SHOPS) {
+    const start = acc * len;
+    const width = shop.span * len;
+    const centerS = start + width / 2;
+    shops.push({ ...shop, start, width, centerS, center: pt(centerS, 0.18) });
+    acc += shop.span;
+  }
+
+  // 結構柱列（沿牆 11 等分，避開正門開口正中央）
+  const pillars = [];
+  const lobby = shops.find((s) => s.id === 'lobby');
+  for (let i = 0; i <= 11; i++) {
+    const s = (len * i) / 11;
+    if (lobby && Math.abs(s - (lobby.start + lobby.width * 0.36)) < 2.1) continue;
+    pillars.push({ s, p: pt(s, 0.38) });
+  }
+
+  // 戶外陽傘桌椅（星巴克 1 把深綠傘、7-ELEVEN 2 把米白 CITY CAFE 傘，位在店門外 2.3m 寬闊廣場）
+  const sb = shops.find((s) => s.id === 'starbucks');
+  const sv = shops.find((s) => s.id === '7eleven');
+  const umbrellas = [
+    ...(sb ? [{ p: pt(sb.centerS, 2.2), color: '#1b6b42', trim: '#144f30', brand: 'starbucks' }] : []),
+    ...(sv ? [
+      { p: pt(sv.start + sv.width * 0.25, 2.2), color: '#f3efe6', trim: '#c7bfb0', brand: 'citycafe' },
+      { p: pt(sv.start + sv.width * 0.72, 2.2), color: '#f3efe6', trim: '#c7bfb0', brand: 'citycafe' },
+    ] : []),
+  ];
+
+  // 東西兩端直立式 FORTUNE PLAZA 店家導覽燈箱柱（貼兩端退縮空地，不擋主要步道）
+  const pylons = [pt(0.9, 1.5), pt(len - 0.9, 1.5)];
+  // 東側人行道邊經典公共電話亭（約在 7-ELEVEN 與街口炙燒之間前側）
+  const phoneBooth = sv ? pt(sv.start + sv.width * 0.92, 3.1) : pt(len * 0.78, 3.1);
+
+  const colliders = [
+    ...umbrellas.map((u) => post(u.p, 0.55)),
+    ...pylons.map((p) => post(p, 0.45)),
+    post(phoneBooth, 0.55),
+  ];
+
+  return { shops, pillars, umbrellas, pylons, phoneBooth, lobby, colliders };
+}

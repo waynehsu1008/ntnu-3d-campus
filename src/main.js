@@ -11,7 +11,7 @@ import { buildPois, searchPois, findPathToPoi, POI_KINDS } from './logic/poi.js'
 import { isQuestComplete, questProgress, visitPlace, nextQuest } from './logic/quests.js';
 import { loadSave, writeSave, clearSave } from './logic/save.js';
 import { MassBuilder, addBuilding } from './scene/buildings.js';
-import { historicBrickFacade, modernTileFacade, ribbonFacade, titaniumFacade, dormFacade, hallFacade, creamFacade, techBrickFacade, libraryBrickFacade, campusRedGridFacade, verticalBrickPiersFacade, salmonTowerFacade, brickGymFacade, clinicBrickFacade, lezhiGrayFacade, slateCortenFacade, slateRoofTexture, graniteBayFacade } from './scene/textures.js';
+import { historicBrickFacade, modernTileFacade, ribbonFacade, titaniumFacade, dormFacade, hallFacade, creamFacade, techBrickFacade, libraryBrickFacade, campusRedGridFacade, verticalBrickPiersFacade, salmonTowerFacade, brickGymFacade, clinicBrickFacade, lezhiGrayFacade, zongheTowerFacade, slateCortenFacade, slateRoofTexture, graniteBayFacade } from './scene/textures.js';
 import { buildEntrance, buildTower } from './scene/landmarks.js';
 import { windowMask } from './scene/textures.js';
 import { sunState, mixColor, TIME_MODES, nextTimeMode } from './logic/daytime.js';
@@ -43,8 +43,8 @@ import { buildPlanFloor, planObstacles, planRects, roomAt } from './logic/planfl
 import { buildPlanScene } from './scene/planfloor.js';
 import { addCampusGate, addBrickWalls, plainBrickTexture, GUARD_HEIGHT } from './scene/gate.js';
 import { addRoadDetails } from './scene/roaddetails.js';
-import { entranceWall, colonnadePosts, acUnitSpots, museumPortal, postColliders } from './logic/extras.js';
-import { addColonnade, addAcUnits, addMuseumPortal, addLibraryDetails } from './scene/extras.js';
+import { entranceWall, colonnadePosts, acUnitSpots, museumPortal, postColliders, zongheArcadeLayout } from './logic/extras.js';
+import { addColonnade, addAcUnits, addMuseumPortal, addLibraryDetails, addZongheArcade } from './scene/extras.js';
 import { createHeightField, firstBlock } from './logic/heightfield.js';
 import { createRunDetector, stickVector } from './logic/input.js';
 import { buildInterior, interiorTypeFor, interiorObstacles, interiorBounds } from './logic/interior.js';
@@ -257,7 +257,7 @@ async function main() {
     historicBrick: historicBrickFacade(), modernTile: modernTileFacade(), ribbon: ribbonFacade(), titanium: titaniumFacade(),
     dorm: dormFacade(), hall: hallFacade(), cream: creamFacade(), techBrick: techBrickFacade(), libraryBrick: libraryBrickFacade(),
     campusRedGrid: campusRedGridFacade(), verticalBrickPiers: verticalBrickPiersFacade(), salmonTower: salmonTowerFacade(),
-    brickGym: brickGymFacade(), clinicBrick: clinicBrickFacade(), lezhiGray: lezhiGrayFacade(),
+    brickGym: brickGymFacade(), clinicBrick: clinicBrickFacade(), lezhiGray: lezhiGrayFacade(), zongheTower: zongheTowerFacade(),
     slateCorten: slateCortenFacade(), graniteBay: graniteBayFacade(),
   };
   const historicTrim = new THREE.MeshLambertMaterial({ color: 0xefe8dc, side: THREE.DoubleSide, vertexColors: true });
@@ -408,6 +408,15 @@ async function main() {
     if (st.extras === 'libraryDetails') {
       addLibraryDetails(scene, buildingByRef.get(place.id), wall);
     }
+    if (st.extras === 'zongheArcade') {
+      // 鎖定綜合大樓面向和平東路之南側長牆（[127.3, -85] 附近）繪製 1 樓商店街與 2～3 樓彩繪裙樓
+      const southWall = entranceWall(place.polys, [127.3, -85]);
+      if (southWall) {
+        const arc = zongheArcadeLayout(southWall);
+        addZongheArcade(scene, southWall, arc);
+        extrasColliders.push(...arc.colliders);
+      }
+    }
     if (st.extras === 'colonnade' || st.extras === 'acUnits') {
       for (const poly of place.polys) acSpots.push(...acUnitSpots(poly, Math.min(place.height, 21.6), seedOf(place.id)));
     }
@@ -507,8 +516,9 @@ async function main() {
       g.position.set(e.pos[0], 0, e.pos[1]);
       scene.add(g);
       doorMarkers.push(g);
-      // 入口門廊／雨遮與招牌（側門的招牌寫門的名字）；美術館的入口換成依街景做的黑色方框門廊（scene/extras.js）
-      if (place.style.extras !== 'museumPortal' || i > 0) scene.add(buildEntrance({ ...place, entrance: e, name: i === 0 ? place.name : e.name }, place.style, lm));
+      // 入口門廊／雨遮與招牌（側門的招牌寫門的名字）；美術館與綜合大樓南側商店街改用專屬街景立面（scene/extras.js）
+      const customFront = (place.style.extras === 'museumPortal' && i === 0) || (place.style.extras === 'zongheArcade' && e.pos[1] > -95);
+      if (!customFront) scene.add(buildEntrance({ ...place, entrance: e, name: i === 0 ? place.name : e.name }, place.style, lm));
     });
     if (place.style.tower) scene.add(buildTower(place, place.style, lm));
   }

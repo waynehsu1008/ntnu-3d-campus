@@ -1,5 +1,25 @@
 # VERIFY
 
+## v0.58 比照 2025 Google 街景精細重建綜合大樓（H201）1 樓商店街與 2～3 樓彩繪立面（2026-12-12）
+
+### 改動
+- 依 2025/1–2025/2 Google 街景（和平東路一段 129 號「國立臺灣師範大學綜合大樓」）完整重建綜合大樓南立面與主體外觀：
+  - `src/logic/extras.js`：新增 `ZONGHE_SHOPS`（由西到東 7 大門面：薩莉亞 Saizeriya、紀咖啡 TSUDIN、STARBUCKS、綜合大樓正門與水粵香、7-ELEVEN、街口炙燒、三商巧福）與 `zongheArcadeLayout(wall)` 純函式（計算店面開間、11 處騎樓柱列、戶外陽傘桌椅、東西兩端 FORTUNE PLAZA 導覽柱與東側公共電話亭座標及碰撞，避開正門出入口）
+  - `src/scene/extras.js`：新增 `addZongheArcade(scene, wall, layout)`，含高解析發光燈箱招牌與落地玻璃櫥窗、騎樓凹槽柱列與柱牌、2～3 樓潔白垂直凹凸折板裙樓＋正中央「大師師大」幾何彩繪壁面、星巴克深綠傘、7-ELEVEN 米白 CITY CAFE 傘、水粵香紅底直立關東旗、兩端 FORTUNE PLAZA 多格彩色導覽燈箱柱與復古紅框玻璃公共電話亭
+  - `src/scene/textures.js`：新增 `zongheTowerFacade()`（暖赤陶粉紅褐小方磚＋淺米白垂直壁柱＋雙扇銀框橫窗）並加入 `WINDOW_RECTS.zongheTower` 夜間亮燈遮罩
+  - `src/data/styles.json`、`src/main.js`：更新 `H201` 設定為 `facade: 'zongheTower'`、`extras: 'zongheArcade'`，南門改用專屬正門大廳（不重疊通用小雨遮），並自動納入全場景日漫賽璐珞與漫畫墨線
+- 更新 `tests/extras.test.mjs` 與 `HANDOFF.md`
+
+### 驗證
+- `node --test tests/*.test.mjs`：263 項全部通過（新增綜合大樓 1 樓 7 大門面配置、比例總和、戶外擺設不擋正門入口測試）
+- 瀏覽器日夜三視角實測（`http://127.0.0.1:4173/?hour=14` 與 `?hour=21`）：
+  - 白天全景與 1 樓商店街近景：由西到東薩莉亞、紀咖啡 TSUDIN、STARBUCKS（深綠傘）、綜合大樓正門＋水粵香、7-ELEVEN（米白傘）、街口炙燒、三商巧福、FORTUNE PLAZA 導覽柱、紅框電話亭、2～3 樓白折板與「大師師大」幾何彩繪壁面、4～10 樓赤陶紅磚塔樓皆清晰無破面，正門入口黃圈對齊無重疊
+  - 夜晚（`?hour=21`）：1 樓商店街招牌櫥窗與 4～10 樓窗戶皆柔和亮燈
+  - 全程主控台 0 錯誤
+
+### 尚未驗證
+- 綜合大樓東西側山牆頂端延伸彩繪與地下停車場 129 號紅磚車道入口尚未獨立建模
+
 ## v0.57 修正 YouBike 站與公車候車亭偏移進馬路並對齊人行道方向（2026-12-12）
 
 ### 改動

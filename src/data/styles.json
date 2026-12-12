@@ -16,6 +16,7 @@
     "brickGym",
     "clinicBrick",
     "lezhiGray",
+    "zongheTower",
     "slateCorten",
     "graniteBay"
   ],
@@ -219,9 +220,9 @@
       }
     },
     "H201": {
-      "facade": "graniteBay",
-      "extras": "acUnits",
-      "facadeNote": "依 Google 街景：米灰洗石子、壁柱分格凹窗、窗下冷氣",
+      "facade": "zongheTower",
+      "extras": "zongheArcade",
+      "facadeNote": "依 2025/1–2025/2 Google 街景（和平東路一段 129 號）：1 樓由西到東為薩莉亞、紀咖啡 TSUDIN、STARBUCKS、綜合大樓正門與水粵香櫥窗、7-ELEVEN、街口炙燒、三商巧福＋戶外陽傘與 FORTUNE PLAZA 導覽柱；2～3 樓為白色垂直折板配中央「大師師大」幾何彩繪壁面；4～10 樓為暖赤陶粉紅褐磚面配淺米白壁柱與雙扇橫窗",
       "interior": {
         "type": "classroom",
         "variant": "tiered"

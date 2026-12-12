@@ -611,6 +611,37 @@ export function techBrickFacade() {
 }
 
 /**
+ * 師大綜合大樓主體立面（依 2025/2 Google 街景和平東路一段 129 號）：
+ * 暖赤陶粉紅褐小方磚牆面，配貫穿多層的淺米白垂直突出壁柱，每層設規律雙扇銀框橫式鋁窗。
+ */
+export function zongheTowerFacade() {
+  return canvasTexture(128, (g, s) => {
+    const r = rng(2019);
+    g.fillStyle = '#c47f6e';
+    g.fillRect(0, 0, s, s);
+    for (let y = 0; y < s; y += 8) {
+      for (let x = 0; x < s; x += 8) {
+        const v = 0.92 + r() * 0.14;
+        g.fillStyle = `rgb(${Math.round(196 * v)},${Math.round(126 * v)},${Math.round(109 * v)})`;
+        g.fillRect(x + 1, y + 1, 6, 6);
+      }
+    }
+    // 左側貫穿多層的淺米白微粉垂直壁柱（pilaster）
+    g.fillStyle = '#dfd3cc';
+    g.fillRect(0, 0, 18, s);
+    g.fillStyle = 'rgba(72,38,32,0.2)';
+    g.fillRect(18, 0, 3, s);
+    // 每層雙扇銀框橫式鋁窗
+    drawWindow(g, 30, 32, 82, 52, { frame: '#dfe2e5', glass: ['#39464f', '#6b808d'], mullions: 2 });
+    // 窗下淡淡水泥陰影線
+    g.fillStyle = 'rgba(72,38,32,0.16)';
+    g.fillRect(28, 84, 86, 4);
+    g.fillStyle = '#b67160';
+    g.fillRect(21, 120, s - 21, 8);
+  }, [BAY_WIDTH, FLOOR_HEIGHT]);
+}
+
+/**
  * 綜合大樓（依 Google 街景）：米灰色洗石子外牆，粗的直向壁柱把窗分成一格一格凹進去，
  * 每層窗下有橫向窗台；淺綠玻璃、白色鋁窗框（冷氣機另外用立體物件掛在窗下）
  */
@@ -775,6 +806,7 @@ export const WINDOW_RECTS = {
   brickGym: [128, [14, 18, 102, 30]],
   clinicBrick: [128, [14, 24, 100, 68]],
   lezhiGray: [128, [0, 30, 128, 58]],
+  zongheTower: [128, [30, 32, 82, 52]],
   slateCorten: [128, [70, 20, 12, 84]],
 };
 const maskCache = new Map();
