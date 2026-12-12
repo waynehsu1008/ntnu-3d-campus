@@ -53,8 +53,7 @@ import { entranceFor } from './logic/places.js';
 import { buildInteriorScene } from './scene/interiors.js';
 import { createMinimap, CATEGORY_COLORS } from './scene/minimap.js';
 import { createStreetLife, setTrafficNight } from './scene/traffic.js';
-import { underpassStairs, underpassExit, exitPose, isTunnel } from './logic/underpass.js';
-import { addUnderpassStairs } from './scene/underpass.js';
+import { underpassStairs, isTunnel } from './logic/underpass.js';
 import { addShowcaseCars } from './scene/showcase.js';
 import { animeAtmosphere } from './logic/animeStyle.js';
 import { stylizeAnimeScene } from './scene/animeStyle.js';
@@ -65,6 +64,7 @@ const { walk: WALK_SPEED, run: RUN_SPEED, indoor: INDOOR_SLOW } = PLAYER_SPEED;
 const PLAYER_RADIUS = 0.35; // 角色碰撞半徑（公尺）
 const INDOOR_RADIUS = 0.3;
 const ENTER_DISTANCE = 3.5; // 離門口多近會出現「按 E 進入」
+const OUTDOOR_Y = 0.05; // 室外地面基準高度（與柏油／斑馬線對齊，角色鞋底完整露出不沉沒）
 const LABEL_RANGE = 140; // 超過這個距離的建築標籤隱藏
 
 const COLORS = {
@@ -97,12 +97,12 @@ async function main() {
       }),
     ),
   );
-  // 斑馬線：只留在汽車道上的，貼齊道路、長度等於路寬、去掉重複（停止線、車道線也用整理後的）
-  campus.crossings = tidyCrossings(campus.crossings ?? [], campus.roads);
-  // 地下道在地面下：不畫成人行道，只畫樓梯入口；按 E 從另一頭出來
-  const stairs = underpassStairs(campus.roads);
-  campus.tunnels = campus.roads.filter(isTunnel);
-  campus.roads = campus.roads.filter((r) => !isTunnel(r));
+  // 斑馬線：合併 OSM 與 styles.extraCrossings（例如師大路口西側新增行人穿越道），貼齊道路、去掉重複
+  campus.crossings = tidyCrossings([...(campus.crossings ?? []), ...(styles.extraCrossings ?? [])], campus.roads);
+  // 和平東路與師大路人行地下道已填平取消：過濾舊 OSM tunnel 與對應地下道樓梯，人行道回復平整
+  const removedStairIds = new Set(underpassStairs(campus.roads).map((st) => st.id));
+  campus.tunnels = [];
+  campus.roads = campus.roads.filter((r) => !isTunnel(r) && !removedStairIds.has(r.id));
   // 使用者指定拿掉的樹（科工 TD 區入口前，styles.json 的 showcase）
   campus.trees = clearTrees(campus.trees ?? [], styles.showcase?.clearTrees);
   // 一樓挑空的穿廊：從底下走得過去，只有柱子擋（styles.json 的 passages）
@@ -221,10 +221,10 @@ async function main() {
     plaza: paving,
     water: new THREE.MeshLambertMaterial({ color: 0x6fa8c8 }),
   };
-  for (const ring of campus.meta.campusRings) addFlat(scene, ring, paving, 0.02);
-  // 羅馬廣場等 plaza 在 0.04，公園與草坪花圃在 0.07，讓廣場內的幾何草坪自然浮現不重疊閃爍
+  for (const ring of campus.meta.campusRings) addFlat(scene, ring, paving, 0.006);
+  // 壓薄各層地表高度（0.006～0.030）防止 Z-fighting 同時不吃掉角色鞋底；羅馬廣場 0.012，草坪 0.018 自然浮現
   for (const area of campus.areas) {
-    const y = area.kind === 'track' ? 0.09 : area.kind === 'pitch' ? 0.15 : area.kind === 'plaza' ? 0.04 : 0.07;
+    const y = area.kind === 'track' ? 0.024 : area.kind === 'pitch' ? 0.03 : area.kind === 'plaza' ? 0.012 : 0.018;
     addFlat(scene, area.poly, areaMat[area.kind] ?? paving, y);
   }
   addTrackDetails(scene, campus); // 操場：分道線、足球場標線、割草條紋、球門
@@ -232,8 +232,8 @@ async function main() {
   // 道路標線：同一條路接成連續的線，路口、斑馬線與公車停靠區前正確斷開（src/logic/roadlines.js）
   const bays = busBays(campus.busStops ?? [], campus.roads);
   const lines = roadLines(campus.roads, campus.crossings, campus.signals ?? [], { busBays: bays });
-  addRoadLines(scene, lines.filter((l) => l.color === 'curb'), 0.17); // 路緣石在標線下面
-  addRoadLines(scene, lines.filter((l) => l.color !== 'curb'), 0.19);
+  addRoadLines(scene, lines.filter((l) => l.color === 'curb'), 0.042); // 路緣石在標線下面
+  addRoadLines(scene, lines.filter((l) => l.color !== 'curb'), 0.046);
   addCrossings(scene, campus.crossings ?? []);
 
   // 建築材質：校內紅磚，校外三種立面
@@ -431,8 +431,7 @@ async function main() {
   addLawnCurbs(scene, lawnCurbs(lawns, campus.roads)); // 草地邊緣的矮路緣石，步道穿過處斷開
   const hedgeFree = offRoad(0.8);
   propColliders.push(...addHedges(scene, hedgeSpots(places.flatMap((pl) => pl.polys), lawns, doorSpots, { blockers: campus.buildings.filter((b) => !b.open).map((b) => b.poly) }).filter((h) => hedgeFree(h.p))));
-  // 臺師大和平校區校內不設腳踏車架、亦不騎乘腳踏車（僅保留校外馬路旁真實 YouBike 站點）
-  propColliders.push(...addUnderpassStairs(scene, stairs));
+  // 臺師大和平校區校內不設腳踏車架、亦不騎乘腳踏車（僅保留校外馬路旁真實 YouBike 站點）；地下道已填平取消
   propColliders.push(...addShowcaseCars(scene, styles.showcase?.cars)); // 機械大樓旁的展示車
   const colliders = campusColliders(campus, { trees: treePoints, lamps: [...(campus.lamps ?? []), ...extraLamps], signals: [], capsules: [...life.staticColliders, ...gateColliders, ...extrasColliders, ...propColliders] });
 
@@ -475,7 +474,7 @@ async function main() {
   const player = character.object;
   player.scale.setScalar(1);
   const start = save.player && isWalkable(grid, save.player) && !blocked(colliders, save.player, PLAYER_RADIUS) ? save.player : campus.meta.spawn;
-  player.position.set(start[0], 0, start[1]);
+  player.position.set(start[0], OUTDOOR_Y, start[1]);
   scene.add(player);
 
   // 路線與目的地標記
@@ -503,7 +502,7 @@ async function main() {
       const g = new THREE.Group();
       const ring = new THREE.Mesh(ringGeo, ringMat);
       ring.rotation.x = -Math.PI / 2;
-      ring.position.y = 0.25;
+      ring.position.y = 0.06;
       g.add(ring, new THREE.Mesh(beamGeo, beamMat));
       g.position.set(e.pos[0], 0, e.pos[1]);
       scene.add(g);
@@ -530,7 +529,6 @@ async function main() {
   let activeScene = scene;
   let lastHeading = 0;
   let nearDoor = null;
-  let nearStair = -1; // 靠近哪個地下道入口
 
   // 小地圖
   const minimap = createMinimap({
@@ -694,7 +692,7 @@ async function main() {
     if (indoor) exitIndoor(true);
     clearSave(safeStorage());
     state.visited.clear();
-    player.position.set(campus.meta.spawn[0], 0, campus.meta.spawn[1]);
+    player.position.set(campus.meta.spawn[0], OUTDOOR_Y, campus.meta.spawn[1]);
     clearRoute();
     closeInfo();
     renderQuests();
@@ -1086,7 +1084,6 @@ async function main() {
       return;
     }
     if (nearDoor) return enterPlace(nearDoor.place, { via: nearDoor.entrance });
-    if (nearStair >= 0) return walkUnderpass(nearStair);
     const w = life.nearestWalker(playerPos());
     if (w) {
       const nq = nextQuest(quests, state.visited);
@@ -1144,42 +1141,16 @@ async function main() {
         }
       }
     }
-    nearStair = nearDoor ? -1 : stairs.findIndex((st) => {
-      const front = [st.top[0] - st.dir[0] * 0.8, st.top[1] - st.dir[1] * 0.8];
-      return underpassExit(stairs, stairs.indexOf(st)) >= 0 && Math.hypot(front[0] - pos[0], front[1] - pos[1]) < 2.4;
-    });
     if (nearDoor) {
       el.hidden = false;
       el.innerHTML = '<kbd>E</kbd> 進入 <b></b>';
       el.querySelector('b').textContent = nearDoor.entrance.name ?? nearDoor.place.name;
-    } else if (nearStair >= 0) {
-      el.hidden = false;
-      el.innerHTML = '<kbd>E</kbd> 走地下道到對面';
     } else if (life.nearestWalker(pos)) {
       el.hidden = false;
       el.innerHTML = '<kbd>E</kbd> 聊天';
     } else {
       el.hidden = true;
     }
-  }
-
-  // 地下道：淡出、從另一頭的樓梯口出來，鏡頭跟著搬過去
-  function walkUnderpass(i) {
-    const j = underpassExit(stairs, i);
-    if (j < 0) return;
-    const { pos, heading } = exitPose(stairs[j]);
-    fade(() => {
-      const dx = pos[0] - player.position.x;
-      const dz = pos[1] - player.position.z;
-      player.position.set(pos[0], 0, pos[1]);
-      player.rotation.y = heading;
-      camera.position.x += dx;
-      camera.position.z += dz;
-      controls.target.x += dx;
-      controls.target.z += dz;
-      state.autoWalk = false;
-      toast('穿過地下道到對面了');
-    });
   }
 
   async function fade(fn) {
@@ -1363,7 +1334,7 @@ async function main() {
       player.scale.setScalar(1);
       const door = indoor.via ?? place.entrance; // 從哪個門進來就從哪個門出去
       const [x, z] = door.pos;
-      player.position.set(x, 0, z);
+      player.position.set(x, OUTDOOR_Y, z);
       player.rotation.y = door.facing + Math.PI; // 背對建築
       indoor.scene.traverse((o) => {
         o.geometry?.dispose?.();
@@ -1850,11 +1821,11 @@ function addRoads(scene, roads, campusRings = []) {
     m.receiveShadow = true;
     scene.add(m);
   };
-  // 路面高度層級：人行道 (0.10) < 校內車道 (0.11) < 一般汽車柏油路 (0.13) < 標線 (0.17~0.20)
+  // 路面高度層級（壓薄避免吃掉角色鞋底）：人行道 (0.026) < 校內車道 (0.030) < 一般汽車柏油路 (0.036) < 標線 (0.042~0.052)
   // 確保橫跨路口的人行道／校內通道不會蓋過柏油馬路，過馬路處以白色斑馬線呈現
-  make(foot, pavingTexture(), 0.10);
-  make(drive, campusDriveTexture(), 0.11);
-  make(car, asphaltTexture(), 0.13);
+  make(foot, pavingTexture(), 0.026);
+  make(drive, campusDriveTexture(), 0.03);
+  make(car, asphaltTexture(), 0.036);
 }
 
 // 折線 → 平放的帶狀網格（轉角斜接，彎道外側不會缺角）

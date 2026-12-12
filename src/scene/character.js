@@ -239,7 +239,7 @@ function footRing() {
     new THREE.MeshBasicMaterial({ color: 0x2f6db5, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false }),
   );
   ring.rotation.x = -Math.PI / 2;
-  ring.position.y = 0.22;
+  ring.position.y = 0.015;
   return ring;
 }
 

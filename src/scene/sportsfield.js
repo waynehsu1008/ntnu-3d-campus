@@ -33,12 +33,12 @@ export function addTrackDetails(scene, campus) {
   if (!infield) return;
   const white = new THREE.MeshBasicMaterial({ color: 0xf4f4f0, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 });
   const lanes = laneLines(infield.poly);
-  scene.add(new THREE.Mesh(ribbons(lanes, 0.06, 0.12), white));
+  scene.add(new THREE.Mesh(ribbons(lanes, 0.06, 0.027), white));
   const fr = principalFrame(infield.poly);
   // 起跑線：長軸一端的直道上，橫跨所有分道
   const at = (a, b) => [fr.c[0] + fr.u[0] * a + fr.v[0] * b, fr.c[1] + fr.u[1] * a + fr.v[1] * b];
   const startA = fr.hu * 0.35;
-  scene.add(new THREE.Mesh(ribbons([[at(startA, fr.hv + 0.2), at(startA, fr.hv + 0.3 + 6 * 1.22)]], 0.1, 0.125), white));
+  scene.add(new THREE.Mesh(ribbons([[at(startA, fr.hv + 0.2), at(startA, fr.hv + 0.3 + 6 * 1.22)]], 0.1, 0.029), white));
 
   // 割草條紋：沿長軸每 5 公尺深淺交替（只畫在內場裡）
   const { lines, L, W, P } = pitchLines(fr);
@@ -49,9 +49,9 @@ export function addTrackDetails(scene, campus) {
     stripes.push([P((a + a1) / 2, -W / 2), P((a + a1) / 2, W / 2)]);
   }
   const stripeMat = new THREE.MeshBasicMaterial({ color: 0x2f5d26, transparent: true, opacity: 0.16, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 });
-  scene.add(new THREE.Mesh(ribbons(stripes, 5, 0.17), stripeMat));
+  scene.add(new THREE.Mesh(ribbons(stripes, 5, 0.033), stripeMat));
   // 足球場標線
-  scene.add(new THREE.Mesh(ribbons(lines, 0.12, 0.18), white));
+  scene.add(new THREE.Mesh(ribbons(lines, 0.12, 0.036), white));
   // 球門：白色門柱與橫樑、灰色球網
   const post = new THREE.MeshLambertMaterial({ color: 0xffffff });
   const net = new THREE.MeshLambertMaterial({ color: 0xdddddd, transparent: true, opacity: 0.35, side: THREE.DoubleSide });

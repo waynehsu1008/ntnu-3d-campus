@@ -81,10 +81,7 @@ function renderBase(campus, places) {
       g.restore();
     }
   }
-  // 地下道：虛線（在地面下，不擋路面）
-  g.setLineDash([3, 3]);
-  for (const r of campus.tunnels ?? []) strokeRoad(r, 'rgba(214,222,230,0.85)', -0.8);
-  g.setLineDash([]);
+  // 和平東路與師大路人行地下道已填平取消，不再於小地圖繪製地下道虛線
   // 校內建築依類別上色（大地圖右下有圖例）
   const catOf = new Map(places.flatMap((p) => p.buildingIds.map((id) => [id, p.category])));
   for (const bd of campus.buildings) {
