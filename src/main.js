@@ -11,7 +11,7 @@ import { buildPois, searchPois, findPathToPoi, POI_KINDS } from './logic/poi.js'
 import { isQuestComplete, questProgress, visitPlace, nextQuest } from './logic/quests.js';
 import { loadSave, writeSave, clearSave } from './logic/save.js';
 import { MassBuilder, addBuilding } from './scene/buildings.js';
-import { historicBrickFacade, modernTileFacade, ribbonFacade, titaniumFacade, dormFacade, hallFacade, creamFacade, techBrickFacade, slateCortenFacade, slateRoofTexture, graniteBayFacade } from './scene/textures.js';
+import { historicBrickFacade, modernTileFacade, ribbonFacade, titaniumFacade, dormFacade, hallFacade, creamFacade, techBrickFacade, libraryBrickFacade, slateCortenFacade, slateRoofTexture, graniteBayFacade } from './scene/textures.js';
 import { buildEntrance, buildTower } from './scene/landmarks.js';
 import { windowMask } from './scene/textures.js';
 import { sunState, mixColor, TIME_MODES, nextTimeMode } from './logic/daytime.js';
@@ -27,7 +27,7 @@ import { addCampusProps, addBikeRacks, addHedges, addLawnCurbs } from './scene/p
 import { clampTarget } from './logic/mapview.js';
 import { planPhoto } from './logic/floors.js';
 import { styleFor, seedOf } from './logic/styles.js';
-import { brickFacade, cityFacades, roofTexture, asphaltTexture, pavingTexture, grassTexture, trackTexture } from './scene/textures.js';
+import { brickFacade, cityFacades, roofTexture, asphaltTexture, campusDriveTexture, pavingTexture, grassTexture, trackTexture } from './scene/textures.js';
 import { scatterTrees, addTrees, addCrossings, addRoadLines, addLamps, addBarriers, addRooftops, addVerticalSigns, addTreePits } from './scene/streetscape.js';
 import { shopfrontTexture } from './scene/textures.js';
 import { createCharacter, preloadCharacterModel } from './scene/character.js';
@@ -44,7 +44,7 @@ import { buildPlanScene } from './scene/planfloor.js';
 import { addCampusGate, addBrickWalls, plainBrickTexture, GUARD_HEIGHT } from './scene/gate.js';
 import { addRoadDetails } from './scene/roaddetails.js';
 import { entranceWall, colonnadePosts, acUnitSpots, museumPortal, postColliders } from './logic/extras.js';
-import { addColonnade, addAcUnits, addMuseumPortal } from './scene/extras.js';
+import { addColonnade, addAcUnits, addMuseumPortal, addLibraryDetails } from './scene/extras.js';
 import { createHeightField, firstBlock } from './logic/heightfield.js';
 import { createRunDetector, stickVector } from './logic/input.js';
 import { buildInterior, interiorTypeFor, interiorObstacles, interiorBounds } from './logic/interior.js';
@@ -217,9 +217,13 @@ async function main() {
     water: new THREE.MeshLambertMaterial({ color: 0x6fa8c8 }),
   };
   for (const ring of campus.meta.campusRings) addFlat(scene, ring, paving, 0.02);
-  for (const area of campus.areas) addFlat(scene, area.poly, areaMat[area.kind] ?? paving, area.kind === 'track' ? 0.08 : area.kind === 'pitch' ? 0.15 : 0.05); // 球場畫在跑道上面（內場草地不被跑道蓋住）
+  // 羅馬廣場等 plaza 在 0.04，公園與草坪花圃在 0.07，讓廣場內的幾何草坪自然浮現不重疊閃爍
+  for (const area of campus.areas) {
+    const y = area.kind === 'track' ? 0.09 : area.kind === 'pitch' ? 0.15 : area.kind === 'plaza' ? 0.04 : 0.07;
+    addFlat(scene, area.poly, areaMat[area.kind] ?? paving, y);
+  }
   addTrackDetails(scene, campus); // 操場：分道線、足球場標線、割草條紋、球門
-  addRoads(scene, campus.roads);
+  addRoads(scene, campus.roads, campus.meta.campusRings);
   // 道路標線：同一條路接成連續的線，路口與斑馬線前停止（src/logic/roadlines.js）
   const lines = roadLines(campus.roads, campus.crossings, campus.signals ?? []);
   addRoadLines(scene, lines.filter((l) => l.color === 'curb'), 0.17); // 路緣石在標線下面
@@ -245,7 +249,7 @@ async function main() {
   // 依參考照片的校內立面樣式
   const facadeTex = {
     historicBrick: historicBrickFacade(), modernTile: modernTileFacade(), ribbon: ribbonFacade(), titanium: titaniumFacade(),
-    dorm: dormFacade(), hall: hallFacade(), cream: creamFacade(), techBrick: techBrickFacade(), slateCorten: slateCortenFacade(), graniteBay: graniteBayFacade(),
+    dorm: dormFacade(), hall: hallFacade(), cream: creamFacade(), techBrick: techBrickFacade(), libraryBrick: libraryBrickFacade(), slateCorten: slateCortenFacade(), graniteBay: graniteBayFacade(),
   };
   const historicTrim = new THREE.MeshLambertMaterial({ color: 0xefe8dc, side: THREE.DoubleSide, vertexColors: true });
   const darkTrim = new THREE.MeshLambertMaterial({ color: 0x34373a, side: THREE.DoubleSide, vertexColors: true });
@@ -391,6 +395,9 @@ async function main() {
       const b = buildingByRef.get(place.id);
       const top = Math.max(...(b.parts ?? [b]).map((x) => x.height));
       addMuseumPortal(scene, wall, portal, (b.parts ?? [{ poly: b.poly, height: b.height }]).filter((x) => x.height >= top - 0.01).map((x) => ({ poly: x.poly, y: x.height })));
+    }
+    if (st.extras === 'libraryDetails') {
+      addLibraryDetails(scene, buildingByRef.get(place.id), wall);
     }
     if (st.extras === 'colonnade' || st.extras === 'acUnits') {
       for (const poly of place.polys) acSpots.push(...acUnitSpots(poly, Math.min(place.height, 21.6), seedOf(place.id)));
@@ -1786,16 +1793,25 @@ function addFlat(scene, poly, material, y) {
   scene.add(mesh);
 }
 
-function addRoads(scene, roads) {
+function addRoads(scene, roads, campusRings = []) {
   const car = [];
+  const drive = []; // 校內通道（service）：溫潤淺灰鋪面，與校外黑柏油區隔
   const foot = [];
   const isFoot = (r) => ['footway', 'path', 'steps', 'pedestrian', 'cycleway'].includes(r.kind);
+  const inCampus = (p) => campusRings.some((ring) => pointInPolygon(p, ring));
+  const isCampusDrive = (r) => r.kind === 'service' && r.line.some(inCampus);
   for (const r of roads) {
     const g = ribbonGeometry(r.line, r.width, 0);
-    (isFoot(r) ? foot : car).push(g);
+    if (isFoot(r)) foot.push(g);
+    else if (isCampusDrive(r)) drive.push(g);
+    else car.push(g);
   }
   // 路口：兩條以上的路交會的點補一塊圓形路面，轉角不會缺一塊三角形
-  for (const [list, geos] of [[roads.filter((r) => !isFoot(r)), car], [roads.filter(isFoot), foot]]) {
+  for (const [list, geos] of [
+    [roads.filter((r) => !isFoot(r) && !isCampusDrive(r)), car],
+    [roads.filter(isCampusDrive), drive],
+    [roads.filter(isFoot), foot],
+  ]) {
     const nodes = new Map();
     for (const r of list) {
       r.line.forEach((p, i) => {
@@ -1817,6 +1833,7 @@ function addRoads(scene, roads) {
     scene.add(m);
   };
   make(car, asphaltTexture(), 0.12);
+  make(drive, campusDriveTexture(), 0.13);
   make(foot, pavingTexture(), 0.14);
 }
 

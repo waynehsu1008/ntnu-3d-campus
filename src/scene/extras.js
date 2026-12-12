@@ -129,3 +129,84 @@ export function addMuseumPortal(scene, wall, portal, roofEdges) {
     scene.add(im);
   }
 }
+
+/**
+ * 師大總圖書館（H202，依 2025/2 與 2011/3 Google 街景）：
+ * 1. 南側（面向和平東路）西側塔樓頂白色立體「NTNU」字牌
+ * 2. 屋頂中央大型透光採光天窗（1～8 樓中空採光）
+ * 3. 北側圓弧正門上方橫式由右至左金色「館書圖」門楣牌
+ */
+export function addLibraryDetails(scene, building, wall) {
+  if (!building) return;
+  const poly = building.poly;
+  const minX = Math.min(...poly.map((p) => p[0]));
+  const maxX = Math.max(...poly.map((p) => p[0]));
+  const minZ = Math.min(...poly.map((p) => p[1]));
+  const maxZ = Math.max(...poly.map((p) => p[1]));
+  const cx = (minX + maxX) / 2;
+  const cz = (minZ + maxZ) / 2;
+  const topY = Math.max(...(building.parts ?? [building]).map((p) => p.height));
+
+  // 1. 南立面西塔樓頂白色「NTNU」字牌（面向和平東路 +z）
+  const ntnuCanvas = document.createElement('canvas');
+  ntnuCanvas.width = 256;
+  ntnuCanvas.height = 96;
+  const ng = ntnuCanvas.getContext('2d');
+  ng.clearRect(0, 0, 256, 96);
+  ng.fillStyle = 'rgba(0,0,0,0.32)';
+  ng.font = 'bold 64px "Arial Black", "Noto Sans TC", sans-serif';
+  ng.textAlign = 'center';
+  ng.textBaseline = 'middle';
+  ng.fillText('NTNU', 130, 52);
+  ng.fillStyle = '#f5f5f2';
+  ng.fillText('NTNU', 128, 48);
+  const ntnuTex = new THREE.CanvasTexture(ntnuCanvas);
+  ntnuTex.colorSpace = THREE.SRGBColorSpace;
+  const ntnuSign = new THREE.Mesh(
+    new THREE.PlaneGeometry(7.2, 2.7),
+    new THREE.MeshBasicMaterial({ map: ntnuTex, transparent: true }),
+  );
+  ntnuSign.position.set(minX + (maxX - minX) * 0.22, topY - 2.4, maxZ + 0.14);
+  scene.add(ntnuSign);
+
+  // 2. 屋頂中央大型透光採光天窗
+  const skyW = Math.min(18, (maxX - minX) * 0.36);
+  const skyD = Math.min(14, (maxZ - minZ) * 0.34);
+  const frameMat = new THREE.MeshLambertMaterial({ color: 0x52575c });
+  const glassMat = new THREE.MeshLambertMaterial({ color: 0x8fb5c9, emissive: 0x1a3040, emissiveIntensity: 0.25 });
+  const skylight = new THREE.Group();
+  skylight.position.set(cx, topY + 0.35, cz);
+  box(skyW, 0.7, skyD, frameMat, 0, 0, 0, skylight);
+  box(skyW - 0.8, 0.25, skyD - 0.8, glassMat, 0, 0.42, 0, skylight);
+  for (let i = -2; i <= 2; i++) box(0.22, 0.32, skyD - 0.6, frameMat, (skyW / 6) * i, 0.45, 0, skylight);
+  scene.add(skylight);
+
+  // 3. 北側圓弧正門上方橫式由右至左金色「館書圖」門楣
+  if (wall) {
+    const titleCanvas = document.createElement('canvas');
+    titleCanvas.width = 384;
+    titleCanvas.height = 96;
+    const tg = titleCanvas.getContext('2d');
+    tg.fillStyle = '#8b523f';
+    tg.fillRect(0, 0, 384, 96);
+    tg.font = 'bold 58px "DFKai-SB", "Noto Serif TC", serif';
+    tg.textAlign = 'center';
+    tg.textBaseline = 'middle';
+    ['館', '書', '圖'].forEach((ch, i) => {
+      const x = 96 + i * 96;
+      tg.fillStyle = 'rgba(40,25,12,0.55)';
+      tg.fillText(ch, x + 2, 52);
+      tg.fillStyle = '#e2c268';
+      tg.fillText(ch, x, 48);
+    });
+    const titleTex = new THREE.CanvasTexture(titleCanvas);
+    titleTex.colorSpace = THREE.SRGBColorSpace;
+    const plaque = new THREE.Mesh(
+      new THREE.PlaneGeometry(4.2, 1.05),
+      new THREE.MeshLambertMaterial({ map: titleTex }),
+    );
+    plaque.position.set(wall.point[0] + wall.out[0] * 0.14, 4.7, wall.point[1] + wall.out[1] * 0.14);
+    plaque.rotation.y = yawOf(wall.out);
+    scene.add(plaque);
+  }
+}

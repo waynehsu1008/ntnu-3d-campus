@@ -37,9 +37,14 @@ function renderBase(campus, places) {
   g.fillStyle = COLORS.bg;
   g.fillRect(0, 0, W, H);
   for (const ring of campus.meta.campusRings) poly(ring, COLORS.campusGround);
-  for (const a of campus.areas) poly(a.poly, COLORS[a.kind] ?? COLORS.plaza);
+  // 先畫廣場底面（如羅馬廣場），再畫草地花圃、跑道與球場，讓廣場內的幾何花圃清楚浮現
+  const areaOrder = { plaza: 0, park: 1, forest: 2, track: 3, pitch: 4, water: 5 };
+  for (const a of [...campus.areas].sort((x, y) => (areaOrder[x.kind] ?? 1) - (areaOrder[y.kind] ?? 1))) {
+    poly(a.poly, COLORS[a.kind] ?? COLORS.plaza);
+  }
   g.lineCap = g.lineJoin = 'round';
   const isFoot = (r) => ['footway', 'path', 'steps', 'pedestrian', 'cycleway'].includes(r.kind);
+  const isService = (r) => r.kind === 'service';
   const strokeRoad = (r, color, extra) => {
     g.strokeStyle = color;
     g.lineWidth = Math.max(1.5, r.width * PX * 0.9 + extra);
@@ -48,9 +53,10 @@ function renderBase(campus, places) {
     g.stroke();
   };
   for (const r of campus.roads) if (isFoot(r)) strokeRoad(r, COLORS.foot, 0);
-  // 汽車道：先畫深色外框（路緣），再畫路面，路口自然接在一起
-  for (const r of campus.roads) if (!isFoot(r)) strokeRoad(r, COLORS.roadEdge, 2.2);
-  for (const r of campus.roads) if (!isFoot(r)) strokeRoad(r, COLORS.road, 0);
+  for (const r of campus.roads) if (isService(r)) strokeRoad(r, '#677480', 0);
+  // 校外一般汽車道：先畫深色外框（路緣），再畫路面，路口自然接在一起
+  for (const r of campus.roads) if (!isFoot(r) && !isService(r)) strokeRoad(r, COLORS.roadEdge, 2.2);
+  for (const r of campus.roads) if (!isFoot(r) && !isService(r)) strokeRoad(r, COLORS.road, 0);
   // 標線（雙黃線、車道線），跟 3D 場景同一套（src/logic/roadlines.js）
   for (const l of roadLines(campus.roads, campus.crossings ?? [], campus.signals ?? [])) {
     if (l.color === 'curb' || l.color === 'red') continue;

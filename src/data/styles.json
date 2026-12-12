@@ -9,6 +9,7 @@
     "hall",
     "cream",
     "techBrick",
+    "libraryBrick",
     "slateCorten",
     "graniteBay"
   ],
@@ -32,9 +33,14 @@
     }
   },
   "passages": {
-    "_note": "一樓挑空、可以從底下走過去的穿廊（使用者現場確認：科技大樓與機械大樓之間的連接走廊，機械大樓這頭是樓梯口）。clear：一樓淨高（公尺，約略）",
+    "_note": "一樓挑空、可以從底下走過去的穿廊與涼亭柱廊：w602157709/w602157712 為科技與機械大樓穿廊；w592227609/625/626/627/628 為羅馬廣場東西兩側古典柱廊構造（不再畫成封閉紅磚小屋）。clear：一樓淨高（公尺，約略）",
     "w602157709": { "clear": 3.4 },
-    "w602157712": { "clear": 3.4 }
+    "w602157712": { "clear": 3.4 },
+    "w592227609": { "clear": 3.2 },
+    "w592227625": { "clear": 3.6 },
+    "w592227626": { "clear": 3.2 },
+    "w592227627": { "clear": 3.6 },
+    "w592227628": { "clear": 3.2 }
   },
   "buildings": {
     "H101": {
@@ -204,7 +210,9 @@
       }
     },
     "H202": {
-      "facade": "ribbon",
+      "facade": "libraryBrick",
+      "extras": "libraryDetails",
+      "facadeNote": "依 2025/2 南立面與 2011/3 北側圓弧 Google 街景：暖紅褐丁掛面磚、深色水平帶窗、南面西塔樓白色 NTNU 字樣、屋頂採光天窗、北側門楣金色「館書圖」",
       "interior": {
         "type": "library"
       },
@@ -213,7 +221,8 @@
       ]
     },
     "H203": {
-      "facade": "modernTile",
+      "facade": "libraryBrick",
+      "facadeNote": "依 2011/3 圖書館校區 Google 街景：紅褐色面磚搭配灰色混凝土門廊柱列",
       "interior": {
         "type": "classroom",
         "variant": "computer"
