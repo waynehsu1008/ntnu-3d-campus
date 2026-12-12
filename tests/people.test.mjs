@@ -1,26 +1,40 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { PEOPLE, PLAYER_MODEL, PLAYER_PERSON, NPC_ORDER, personFor, materialRole } from '../src/logic/people.js';
+import { PEOPLE, PLAYER_MODEL, PLAYER_PERSON, NPC_ORDER, personFor, materialRole, outlineWidthFor } from '../src/logic/people.js';
 
 const ids = new Set(PEOPLE.map((p) => p.id));
 // 與 traffic.js 相同：第 i 位路人，種子 i * 17 + 3
 const npcs = () => Array.from({ length: 34 }, (_, i) => personFor(i, i * 17 + 3));
 
-test('每個人物模型檔都存在，且只留下走、跑、待機、揮手動作', () => {
+const REQUIRED_BONES = [
+  'J_Bip_C_Hips', 'J_Bip_C_Spine', 'J_Bip_C_Chest', 'J_Bip_C_Neck', 'J_Bip_C_Head',
+  'J_Bip_L_UpperArm', 'J_Bip_R_UpperArm', 'J_Bip_L_LowerArm', 'J_Bip_R_LowerArm',
+  'J_Bip_L_UpperLeg', 'J_Bip_R_UpperLeg', 'J_Bip_L_LowerLeg', 'J_Bip_R_LowerLeg',
+  'J_Bip_L_Foot', 'J_Bip_R_Foot',
+];
+
+test('每個人物模型檔都存在、含標準骨架與眨眼目標、檔案輕量且已合併網格', () => {
   for (const { id } of PEOPLE) {
     const buf = fs.readFileSync(new URL(`../assets/people/${id}.glb`, import.meta.url));
+    assert.equal(buf.readUInt32LE(0), 0x46546c67, `${id} 不是 GLB`);
     const len = buf.readUInt32LE(12);
     const json = JSON.parse(buf.subarray(20, 20 + len).toString());
-    const names = json.animations.map((a) => a.name).sort();
-    assert.deepEqual(names, ['Idle', 'Run', 'Walk', 'Wave'], id);
-    assert.ok(buf.length < 1_200_000, `${id} 太大：${buf.length}`);
+    const nodeNames = new Set((json.nodes ?? []).map((n) => n.name));
+    for (const bone of REQUIRED_BONES) assert.ok(nodeNames.has(bone), `${id} 缺少骨頭 ${bone}`);
+    const hasBlink = (json.meshes ?? []).some((m) => m.extras?.targetNames?.includes('blink'));
+    assert.ok(hasBlink, `${id} 缺少 blink 眨眼變形目標`);
+    const prims = (json.meshes ?? []).reduce((s, m) => s + m.primitives.length, 0);
+    assert.ok(prims <= 24, `${id} primitive 過多（${prims}），應先合併`);
+    assert.ok(buf.length < 3_000_000, `${id} 太大：${buf.length}`);
   }
 });
 
-test('玩家模型在清單裡', () => {
+test('玩家模型在清單裡且保留原色貼圖', () => {
   assert.ok(ids.has(PLAYER_MODEL));
   assert.equal(PLAYER_PERSON.model, PLAYER_MODEL);
+  assert.equal(PLAYER_PERSON.hair, 0xffffff);
+  assert.equal(PLAYER_PERSON.clothTint, 0xffffff);
 });
 
 test('同一個種子外觀固定', () => {
@@ -36,43 +50,46 @@ test('34 位路人至少用到 7 種模型，男女都有', () => {
   assert.deepEqual([...genders].sort(), ['f', 'm']);
 });
 
-test('模型輪替：相鄰兩位不同，每種模型最多出現 6 次', () => {
+test('模型輪替：相鄰兩位不同，7 種模型全部出現', () => {
   for (const id of NPC_ORDER) assert.ok(ids.has(id), id);
   for (let i = 0; i < NPC_ORDER.length; i++) {
     assert.notEqual(NPC_ORDER[i], NPC_ORDER[(i + 1) % NPC_ORDER.length], `第 ${i} 位`);
   }
   const count = {};
   for (const p of npcs()) count[p.model] = (count[p.model] ?? 0) + 1;
-  for (const [id, n] of Object.entries(count)) assert.ok(n <= 6, `${id} 出現 ${n} 次`);
   assert.equal(Object.keys(count).length, PEOPLE.length, '每種模型都要出現');
 });
 
-test('同模型的路人衣服顏色大多不同', () => {
+test('同模型的路人外觀變化足夠多', () => {
   const people = npcs();
-  const combos = new Set(people.map((p) => `${p.model}:${p.clothHue.toFixed(2)}`));
+  const combos = new Set(people.map((p) => `${p.model}:${p.hair.toString(16)}:${p.clothTint.toString(16)}:${p.clothHue.toFixed(2)}`));
   assert.ok(combos.size >= 30, `34 位路人只有 ${combos.size} 種外觀`);
 });
 
-test('色相偏移在 0～1 之間，髮色偏深', () => {
+test('路人乘色保持明亮，不會把貼圖壓成全黑', () => {
   for (let i = 0; i < 200; i++) {
     const p = personFor(i, i * 7);
     assert.ok(p.clothHue > 0 && p.clothHue < 1);
-    const lum = ((p.hair >> 16) & 255) + ((p.hair >> 8) & 255) + (p.hair & 255);
-    assert.ok(lum < 3 * 110, `髮色太淺：${p.hair.toString(16)}`);
+    const hlum = ((p.hair >> 16) & 255) + ((p.hair >> 8) & 255) + (p.hair & 255);
+    const clum = ((p.clothTint >> 16) & 255) + ((p.clothTint >> 8) & 255) + (p.clothTint & 255);
+    assert.ok(hlum >= 3 * 160, `髮色乘色太暗：${p.hair.toString(16)}`);
+    assert.ok(clum >= 3 * 200, `衣服乘色太暗：${p.clothTint.toString(16)}`);
   }
 });
 
-test('材質分類：皮膚、五官、頭髮、衣服', () => {
-  assert.equal(materialRole('Skin'), 'skin');
-  assert.equal(materialRole('Skin_Darker'), 'skin');
-  assert.equal(materialRole('Eye'), 'face');
-  assert.equal(materialRole('Eyebrows'), 'face');
-  assert.equal(materialRole('Earrings'), 'face');
-  assert.equal(materialRole('Hair'), 'hair');
-  assert.equal(materialRole('Hair_Blond'), 'hair');
-  assert.equal(materialRole('Suit'), 'cloth');
-  assert.equal(materialRole('Purple'), 'cloth');
+test('材質分類與漫畫墨線描邊規則', () => {
+  assert.equal(materialRole('M00_000_00_Face_00_SKIN'), 'skin');
+  assert.equal(materialRole('M00_001_01_Body_00_SKIN'), 'skin');
+  assert.equal(materialRole('M00_000_00_EyeIris_00_EYE'), 'face');
+  assert.equal(materialRole('F00_000_00_FaceEyelash_00_FACE'), 'face');
+  assert.equal(materialRole('F00_000_Hair_00_HAIR_01'), 'hair');
+  assert.equal(materialRole('M00_006_01_Tops_01_CLOTH'), 'cloth');
   assert.equal(materialRole(undefined), 'cloth');
-  assert.equal(materialRole('Red', 'woman-dress'), 'hair'); // 洋裝女生的紅髮
-  assert.equal(materialRole('Red', 'man-punk'), 'cloth');
+
+  // 眼睛與五官透明層不加描邊，實心臉、身體、頭髮、衣服加墨線
+  assert.equal(outlineWidthFor('M00_000_00_EyeIris_00_EYE'), 0);
+  assert.equal(outlineWidthFor('F00_000_00_FaceEyelash_00_FACE'), 0);
+  assert.ok(outlineWidthFor('M00_000_00_Face_00_SKIN') > 0);
+  assert.ok(outlineWidthFor('M00_000_00_Face_00_SKIN') < outlineWidthFor('F00_000_Hair_00_HAIR_01'));
+  assert.ok(outlineWidthFor('M00_006_01_Tops_01_CLOTH') > 0);
 });

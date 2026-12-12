@@ -51,7 +51,7 @@ test('路人的性別跟模型一致（女生模型 → f）', async () => {
   const { genderOf, personFor } = await import('../src/logic/people.js');
   for (let i = 0; i < 34; i++) {
     const model = personFor(i, i * 17 + 3).model;
-    assert.equal(genderOf(i, i * 17 + 3), model.startsWith('woman') ? 'f' : 'm', model);
+    assert.equal(genderOf(i, i * 17 + 3), /woman|girl/.test(model) ? 'f' : 'm', model);
   }
 });
 

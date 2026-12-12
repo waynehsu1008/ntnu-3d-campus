@@ -1,17 +1,16 @@
-Ultimate Modular Men / Ultimate Modular Women
-作者：Quaternius（https://quaternius.com）
-取得來源：Poly Pizza（https://poly.pizza/u/Quaternius）
-授權：Creative Commons Zero（CC0 1.0），http://creativecommons.org/publicdomain/zero/1.0/
+VRoid Studio Official Sample Models (Beta CC0 Collection)
+作者：pixiv Inc.（https://vroid.com）
+取得來源：https://github.com/madjin/vrm-samples （vroid/beta/）
+授權：Creative Commons Zero（CC0 1.0），https://creativecommons.org/publicdomain/zero/1.0/
+官方授權說明：https://vroid.pixiv.help/hc/en-us/articles/4402614652569-Do-VRoid-Studio-s-sample-models-come-with-conditions-of-use-
 
-本專案用 scripts/slim-glb.mjs 只保留 Idle / Walk / Run / Wave 四段動作以縮小檔案，模型本身未修改。
+本專案使用 scripts/slim-vrm.py 精簡貼圖、合併同材質網格並只保留眨眼 (blink) 變形目標，轉為標準 GLB 以利靜態網頁快速載入。
 
-檔名對照（Poly Pizza 編號）：
-man-casual    Casual Character   kZ3DmIoGip
-man-hoodie    Hoodie Character   gKLBoRsyKe
-man-suit      Business Man       JFrLIKqvCH
-man-beach     Beach Character    DojKLcO34E
-man-punk      Punk               BTALZymknF
-woman-dress   Animated Woman     nIItLV9nxS
-woman-casual  Animated Woman     qJ2gsTUBHL
-woman-suit    Suit               sOUciDsoVV
-woman-punk    Punk               djXoqejw6w
+檔名對照（每個來源檔案內部 VRM meta.licenseName 皆標示為 CC0）：
+anime-boy-hoodie.glb     HairSample_Male.vrm
+anime-boy-shirt.glb      Sakurada_Fumiriya.vrm
+anime-girl-long.glb      Sendagaya_Shino.vrm
+anime-girl-bob.glb       Sendagaya_Shibu.vrm
+anime-girl-casual.glb    Vivi.vrm
+anime-girl-ponytail.glb  Victoria_Rubin.vrm
+anime-girl-punk.glb      Darkness_Shibu.vrm
