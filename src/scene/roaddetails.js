@@ -63,20 +63,48 @@ function scooterDecalTexture() {
   });
 }
 
-/** 直行箭頭（往貼圖 +x 指），透明背景 */
-function arrowTexture() {
+/**
+ * 車道方向箭頭貼圖（+x 指向行車前方；因 CanvasTexture flipY=true，Canvas 頂部 y=0 對應駕駛右手邊＝右轉，底部 y=H 對應左手邊＝左轉）
+ */
+function arrowTexture(kind = 'through') {
   const c = document.createElement('canvas');
   c.width = 256;
-  c.height = 64;
+  c.height = 128;
   const g = c.getContext('2d');
   g.fillStyle = 'rgba(244,244,240,0.95)';
-  g.fillRect(6, 24, 172, 16);
-  g.beginPath();
-  g.moveTo(250, 32);
-  g.lineTo(168, 4);
-  g.lineTo(168, 60);
-  g.closePath();
-  g.fill();
+  g.strokeStyle = 'rgba(244,244,240,0.95)';
+  g.lineCap = 'butt';
+  g.lineJoin = 'miter';
+  const cy = 64;
+  const head = (x, y, dx, dy, sz = 28) => {
+    const nx = -dy;
+    const ny = dx;
+    g.beginPath();
+    g.moveTo(x + dx * sz * 1.2, y + dy * sz * 1.2);
+    g.lineTo(x - dx * sz * 0.4 + nx * sz * 0.78, y - dy * sz * 0.4 + ny * sz * 0.78);
+    g.lineTo(x - dx * sz * 0.4 - nx * sz * 0.78, y - dy * sz * 0.4 - ny * sz * 0.78);
+    g.closePath();
+    g.fill();
+  };
+  const turnBranch = (dirSign) => {
+    // dirSign = -1 朝 y=0（右轉）；dirSign = +1 朝 y=128（左轉）
+    g.lineWidth = 18;
+    g.beginPath();
+    g.moveTo(96, cy);
+    g.quadraticCurveTo(156, cy, 166, cy + dirSign * 36);
+    g.stroke();
+    head(166, cy + dirSign * 38, 0.15, dirSign * 0.98, 22);
+  };
+  const hasThrough = kind === 'through' || kind === 'through_left' || kind === 'through_right';
+  const hasLeft = kind === 'left' || kind === 'through_left' || kind === 'left_right';
+  const hasRight = kind === 'right' || kind === 'through_right' || kind === 'left_right';
+
+  // 主幹
+  g.fillRect(10, cy - 10, hasThrough ? 175 : 108, 20);
+  if (hasThrough) head(208, cy, 1, 0, 30);
+  if (hasRight) turnBranch(-1);
+  if (hasLeft) turnBranch(1);
+
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
@@ -179,11 +207,17 @@ export function addRoadDetails(scene, campus, nearby = () => true) {
     scene.add(mesh(decal, decalUv, new THREE.MeshLambertMaterial({ map: scooterDecalTexture(), transparent: true, depthWrite: false }), MARK_Y + 0.006));
   }
 
-  // 停止線後面每個車道一個直行箭頭
-  const arrows = [];
-  const arrowUv = [];
-  for (const a of laneArrows(crossings, roads, { signals }).filter(keep)) pushRect(arrows, arrowUv, a, 0);
-  if (arrows.length) scene.add(mesh(arrows, arrowUv, new THREE.MeshLambertMaterial({ map: arrowTexture(), transparent: true, depthWrite: false }), MARK_Y + 0.006));
+  // 停止線後面每個車道的方向箭頭（依種類分組合併，支援直行、左轉、右轉、直左、直右、左右）
+  const byKind = new Map();
+  for (const a of laneArrows(crossings, roads, { signals }).filter(keep)) {
+    const k = a.kind ?? 'through';
+    if (!byKind.has(k)) byKind.set(k, { pos: [], uv: [] });
+    const g = byKind.get(k);
+    pushRect(g.pos, g.uv, a, 0);
+  }
+  for (const [k, { pos, uv }] of byKind) {
+    scene.add(mesh(pos, uv, new THREE.MeshLambertMaterial({ map: arrowTexture(k), transparent: true, depthWrite: false }), MARK_Y + 0.006));
+  }
 
   // 公車停靠區：黃框＋黃字
   const bays = busBays(campus.busStops ?? [], roads).filter(keep);

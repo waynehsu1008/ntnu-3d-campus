@@ -174,3 +174,35 @@ test('公車停靠區：在站牌那一側的路邊、整個在路面上', async
   assert.equal(busBays([{ p: [60, 0] }], [road]).length, 0, '離路太遠不畫');
   assert.ok(busBays(campus.busStops, campus.roads).length >= 5);
 });
+
+test('路口轉彎箭頭：十字路口內側直左、外側直右，不指向逆向單行道', async () => {
+  const { laneArrows, junctionTurns, arrowKindForLane } = await import('../src/logic/roadmarks.js');
+  // 單向三線往東 (+x)，前方十字路口交會南北向雙向路
+  const main = { kind: 'secondary', width: 12, oneway: true, lanes: 3, line: [[-60, 0], [60, 0]] };
+  const cross = { kind: 'tertiary', width: 11, line: [[12, -50], [12, 50]] };
+  const arrows = laneArrows([{ p: [0, 0], dir: [1, 0], width: 12 }], [main, cross]);
+  assert.equal(arrows.length, 3);
+  // 往東時 side = [0, 1]（南），k=0 在北（最左內側）→ through_left；k=1 → through；k=2 在南（最右外側）→ through_right
+  assert.equal(arrows[0].kind, 'through_left');
+  assert.equal(arrows[1].kind, 'through');
+  assert.equal(arrows[2].kind, 'through_right');
+
+  // 如果交會的是往北單行道（-z），往東駛入只能左轉，不能右轉（不可逆向）
+  const onewayNorth = { kind: 'tertiary', width: 11, oneway: true, line: [[12, 50], [12, -50]] };
+  const turns = junctionTurns([0, 0], [1, 0], main, [main, onewayNorth]);
+  assert.equal(turns.left, true);
+  assert.equal(turns.right, false);
+
+  // T 字路口不能直行
+  assert.equal(arrowKindForLane(0, 2, { left: true, through: false, right: true }), 'left');
+  assert.equal(arrowKindForLane(1, 2, { left: true, through: false, right: true }), 'right');
+  assert.equal(arrowKindForLane(0, 1, { left: true, through: false, right: true }), 'left_right');
+
+  // 實際和平校區資料應產生多種轉彎箭頭，且跨越 OSM 分段接點的路口（如和平東路×師大路東行）不會漏畫
+  const tidy = tidyCrossings(campus.crossings, campus.roads);
+  const real = laneArrows(tidy, campus.roads, { signals: campus.signals });
+  const kinds = new Set(real.map((a) => a.kind));
+  assert.ok(kinds.has('through') && kinds.has('through_left') && kinds.has('through_right'), `實際箭頭種類：${[...kinds]}`);
+  const shidaEast = real.filter((a) => a.u[0] > 0.8 && a.c[0] > 20 && a.c[0] < 55 && a.c[1] > -68 && a.c[1] < -48);
+  assert.ok(shidaEast.length >= 2, `和平東路×師大路東行進口不應漏畫箭頭（實際 ${shidaEast.length}）`);
+});

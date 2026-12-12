@@ -2,6 +2,7 @@
 // 依台灣常見的標線畫法示意，不代表實際路段的標線配置。
 //
 // 矩形統一用 {c:[x,z], u:[ux,uz], hu, hv}：中心、長邊方向（單位向量）、沿 u 的半長、沿法向的半寬。
+import { fillMissingLanes } from './roadlines.js';
 
 const CAR_KINDS = new Set(['primary', 'secondary', 'tertiary', 'residential', 'unclassified']);
 const MAIN_KINDS = new Set(['primary', 'secondary']);
@@ -198,23 +199,89 @@ export function drainGrates(roads, crossings, { spacing = 15 } = {}) {
 }
 
 /**
- * 停止線後面每個車道一個直行箭頭（10 公尺以上的路）：車道數照 OSM 的 lanes，沒有就依路寬。
+ * 依斑馬線前方路口的真實道路分支，判斷可直行／左轉／右轉（遵守單向道方向，不指向逆向車道）。
+ * 座標慣例：行車方向 d，駕駛右手邊法向 side = [-d[1], d[0]]（cross > 0 為右轉、cross < 0 為左轉）。
+ * @returns {{left:boolean, through:boolean, right:boolean}}
+ */
+export function junctionTurns(p, d, road, roads, { lookAhead = 12, radius = 14 } = {}) {
+  const side = [-d[1], d[0]];
+  const center = add(p, d, lookAhead);
+  let left = false;
+  let through = false;
+  let right = false;
+
+  const checkBranch = (v) => {
+    const dot = v[0] * d[0] + v[1] * d[1];
+    const cross = v[0] * side[0] + v[1] * side[1];
+    if (dot > 0.72) through = true;
+    else if (Math.abs(dot) < 0.72 && cross < -0.5) left = true;
+    else if (Math.abs(dot) < 0.72 && cross > 0.5) right = true;
+  };
+
+  for (const r of roads) {
+    if (!CAR_KINDS.has(r.kind)) continue;
+    for (const { a, b, len, d: sd } of segments(r)) {
+      const t = Math.max(0, Math.min(len, (center[0] - a[0]) * sd[0] + (center[1] - a[1]) * sd[1]));
+      const q = [a[0] + sd[0] * t, a[1] + sd[1] * t];
+      if (Math.hypot(q[0] - center[0], q[1] - center[1]) > radius) continue;
+      // 該分支必須從路口往外延伸一段距離（排除只開進路口就終止的單向端）
+      const remFwd = len - t;
+      const remBack = t;
+      if (remFwd > 3 || Math.hypot(b[0] - center[0], b[1] - center[1]) > radius * 0.7) {
+        checkBranch(sd);
+      }
+      if (!r.oneway && (remBack > 3 || Math.hypot(a[0] - center[0], a[1] - center[1]) > radius * 0.7)) {
+        checkBranch([-sd[0], -sd[1]]);
+      }
+    }
+  }
+  return { left, through, right };
+}
+
+/**
+ * 依車道編號（k=0 最內側左道，k=lanes-1 最外側右道）與路口轉向決定箭頭種類
+ * @returns {'through'|'left'|'right'|'through_left'|'through_right'|'left_right'}
+ */
+export function arrowKindForLane(k, lanes, turns) {
+  const { left, through, right } = turns;
+  if (!through) {
+    if (left && right) {
+      if (lanes === 1) return 'left_right';
+      return k < lanes / 2 ? 'left' : 'right';
+    }
+    if (left) return 'left';
+    if (right) return 'right';
+    return 'through';
+  }
+  if (lanes === 1) return 'through';
+  if (k === 0 && left) return lanes >= 4 ? 'left' : 'through_left';
+  if (k === lanes - 1 && right) return 'through_right';
+  return 'through';
+}
+
+/**
+ * 停止線後面每個車道的方向箭頭（10 公尺以上的路）：車道數照 OSM 的 lanes（缺漏時由同名鄰接段補齊），
+ * 箭頭種類依前方路口實際可轉向自動分配（直行、左轉、右轉、直左、直右、左右）。
  * 箭頭 u 指向行車方向。離其他斑馬線太近（會壓到）的不畫。
- * @returns {{c:[number,number], u:[number,number], hu:number, hv:number}[]}
+ * @returns {{c:[number,number], u:[number,number], hu:number, hv:number, kind:string}[]}
  */
 export function laneArrows(crossings, roads, { signals = [], minWidth = 10, boxDepth = 4, gap = 4.5, length = 5 } = {}) {
+  const filled = fillMissingLanes(roads);
   const out = [];
   const boxFront = CROSSING_HALF + 0.6;
-  const onRoad = (q, road) => {
-    for (const { a, len, d } of segments(road)) {
-      const t = (q[0] - a[0]) * d[0] + (q[1] - a[1]) * d[1];
-      if (t < 0 || t > len) continue;
-      if (Math.hypot(a[0] + d[0] * t - q[0], a[1] + d[1] * t - q[1]) < road.width / 2) return true;
+  const onSameRoad = (q, road) => {
+    for (const r of filled) {
+      if (r !== road && (!road.name || r.name !== road.name || !!r.oneway !== !!road.oneway)) continue;
+      for (const { a, len, d } of segments(r)) {
+        const t = (q[0] - a[0]) * d[0] + (q[1] - a[1]) * d[1];
+        if (t < 0 || t > len) continue;
+        if (Math.hypot(a[0] + d[0] * t - q[0], a[1] + d[1] * t - q[1]) < r.width / 2) return true;
+      }
     }
     return false;
   };
   for (const { p, dir } of crossings) {
-    const road = roadAt(p, dir, roads);
+    const road = roadAt(p, dir, filled);
     if (!road || road.width < minWidth) continue;
     const w = road.width;
     const signalled = signals.some((q) => Math.hypot(q[0] - p[0], q[1] - p[1]) < 25);
@@ -232,11 +299,14 @@ export function laneArrows(crossings, roads, { signals = [], minWidth = 10, boxD
     }
     for (const { d, side, start, span, lanes } of groups) {
       const laneW = span / lanes;
+      const turns = junctionTurns(p, d, road, filled);
       for (let k = 0; k < lanes; k++) {
         const c = add(add(p, d, -dist), side, start + laneW * (k + 0.5));
-        if (!onRoad(c, road)) continue;
+        if (!onSameRoad(c, road)) continue;
         if (crossings.some((x) => x.p !== p && Math.hypot(x.p[0] - c[0], x.p[1] - c[1]) < CROSSING_HALF + length)) continue;
-        out.push(rect(c, d, length / 2, Math.min(0.6, laneW * 0.3)));
+        const kind = arrowKindForLane(k, lanes, turns);
+        const maxHv = kind === 'through' ? 0.6 : 0.95;
+        out.push({ ...rect(c, d, length / 2, Math.min(maxHv, laneW * 0.4)), kind });
       }
     }
   }
