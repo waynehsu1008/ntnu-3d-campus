@@ -1,5 +1,31 @@
 # VERIFY
 
+## v0.53 全場景升級為日系漫畫／動畫賽璐珞畫風與漫畫墨線輪廓（2026-12-12）
+
+### 改動
+- 新增純規則模組 `src/logic/animeStyle.js`（＋ `tests/animeStyle.test.mjs`）：
+  - 定義與主角統一的日漫調色盤 `ANIME_PALETTE`（深暖咖啡黑墨線 `0x281e24`、清透日漫樹葉綠色票與室內／室外墨線透明度）
+  - 提供 `toonRampLevels(kind)`（角色／建築世界／樹葉三種 4 階清透賽璐珞色帶）、`shouldConvertToToon()`（保留半透明玻璃與純發光車燈／號誌燈不誤轉）、`inkPolicyForMesh()`（立體建築／車輛／家具加硬邊墨線，地面鋪面與標線不加）與 `animeAtmosphere(day, phase)`（白天清澈晴空藍＋淡紫藍柔和背光、黃昏暖橘粉、夜晚深靛藍）
+- 新增共用渲染模組 `src/scene/animeStyle.js`：
+  - 統一 `getToonGradient()`、`convertMaterialToAnimeToon()`、`stylizeAnimeScene()`（批次把場景中建築、校門、地下道、車流、街景與室內轉為 `MeshToonMaterial` 並疊加快取 `EdgesGeometry` 遠景霧化墨線，墨線關閉 `raycast` 不干擾點擊）與 `attachInstancedOutline()`（共享 `instanceMatrix` 的 `InstancedMesh` 背面描邊）
+- 串接既有場景：
+  - `src/scene/character.js`：共用 `getToonGradient('character')` 與 `ANIME_PALETTE.ink`，並標記 `animeSkip` 避免重複套用
+  - `src/scene/streetscape.js` 與 `src/scene/props.js`：樹木改用日漫清透葉色並加上同步 `hideNear` 隱藏的漫畫描邊；長椅、垃圾桶、花台加上細緻墨線描邊
+  - `src/main.js`：套用日漫晴空／黃昏／夜空氛圍與柔冷背光，在室外場景與室內走廊／教室建立時自動呼叫 `stylizeAnimeScene()`，並同步重映射 `nightMats`、`shopMat` 與 `place.wallMat` 確保夜間亮燈與點選變色維持正常
+- 更新 `HANDOFF.md`
+
+### 驗證
+- `node --test tests/*.test.mjs`：256 項全部通過（新增 4 項 `animeStyle.test.mjs` 測試）
+- 瀏覽器多場景實測（`http://127.0.0.1:4173/?hour=10` 與 `?hour=21`）：
+  - 白天校門／主角／樹木／行政大樓近景：建築、校門、樹冠與主角完美融為同一日漫畫風，點擊行政大樓正常開啟介紹卡（墨線不擋點擊）
+  - 斜俯瞰整個校本部與圖書館校區：全區建築與周邊高樓具俐落墨線並自然淡入日漫晴空霧氣，遠景不糊黑
+  - 夜晚（`?hour=21`）：天空呈深靛藍，校內外建築窗戶暖黃發光、路燈與車輛頭尾燈皆正常亮起
+  - 室內（行政大樓 1F）：走廊、樓梯、電梯、門牌與布告欄皆具備日漫賽璐珞著色與柔和墨線
+  - 全程主控台 0 錯誤
+
+### 尚未驗證
+- 尚未於低階實體手機裝置實測疊加全區建築邊線與樹木描邊後的平均 FPS（省電模式開關維持運作）
+
 ## v0.52 優化日漫角色走路與跑步動作姿勢、步頻與手指曲度（2026-12-12）
 
 ### 改動

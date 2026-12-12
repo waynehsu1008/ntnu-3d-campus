@@ -2,11 +2,11 @@
 
 ## 現況
 - 網站：https://waynehsu1008.github.io/ntnu-3d-campus/ （GitHub Pages，main 合併後自動部署）
-- Repo：waynehsu1008/ntnu-3d-campus，最新 main = v0.52（日漫風角色模型與自然走跑步態、生活機能點與任務擴充、路口車道數與轉彎箭頭、比照 Google 街景重塑校門／總圖／地下道／羅馬廣場與 14 棟建築立面、師大特色對話擴充）
-- 測試：`node --test tests/*.test.mjs`，252 項全過
+- Repo：waynehsu1008/ntnu-3d-campus，最新 main = v0.53（全場景日系漫畫賽璐珞畫風與漫畫墨線、日漫角色與自然走跑步態、生活機能點與任務擴充、路口車道數與轉彎箭頭、比照 Google 街景重塑校門／總圖／地下道／羅馬廣場與 14 棟建築立面、師大特色對話擴充）
+- 測試：`node --test tests/*.test.mjs`，256 項全過
 - 本機執行：`node scripts/serve.mjs` → http://localhost:4173（`?hour=21` 看夜景）
 - 規則：看 `AGENTS.md`（純函式放 `src/logic/` 並附測試、不加 npm 套件、不呼叫外部 API、`verified` 沒對過官方資料保持 false、保留 OSM 授權、每版更新 `VERIFY.md`）
-- 每一版做了什麼、驗證了什麼：`VERIFY.md`（最新在最上面，目前到 v0.52）
+- 每一版做了什麼、驗證了什麼：`VERIFY.md`（最新在最上面，目前到 v0.53）
 
 ## 程式架構（找東西從這裡開始）
 | 位置 | 內容 |
@@ -18,6 +18,7 @@
 | `src/data/poi.json` | OSM 轉出的 24 處生活機能點（ATM、郵局／郵筒、便利商店、校內餐飲），搭配公車站與 YouBike 共 39 處 |
 | `src/logic/poi.js` | 生活機能點彙整、搜尋（依距離排序）、大地圖點擊命中與室外可抵達找路目標 |
 | `src/logic/pose.js` | VRM Humanoid 標準骨架程序化動作（站姿、走跑、揮手、眨眼） |
+| `src/logic/animeStyle.js` | 全場景日漫賽璐珞色階、墨線策略與天空光照氛圍純規則 |
 | `src/logic/roadlines.js` | 道路標線（連續、路口斷開、單向道照 lanes、同名同向路段補齊缺漏 lanes） |
 | `src/logic/roadmarks.js` | 停止線、機車停等區、路口轉彎車道箭頭（6 種方向）、公車停靠區、人孔蓋 |
 | `src/logic/props.js` | 長椅、停車架、行道樹、灌木、草地路緣、`clearOfRoads`（人行道不放東西） |

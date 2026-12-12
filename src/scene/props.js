@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { boxCapsule, post } from '../logic/collision.js';
 import { mergeStatic } from './merge.js';
+import { attachInstancedOutline } from './animeStyle.js';
 
 const lam = (color) => new THREE.MeshLambertMaterial({ color });
 
@@ -64,6 +65,7 @@ export function addCampusProps(scene, props) {
       });
       mesh.castShadow = true;
       scene.add(mesh);
+      scene.add(attachInstancedOutline(mesh, 0.016));
     }
     for (const x of list) {
       // 本地 x 軸（長邊）在世界的方向角：heading 是 +z 的方向，長邊垂直於它

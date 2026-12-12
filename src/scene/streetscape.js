@@ -2,6 +2,8 @@
 import * as THREE from 'three';
 import { pointInPolygon, bbox, distance } from '../logic/geometry.js';
 import { offsetLine } from '../logic/roadlines.js';
+import { ANIME_PALETTE } from '../logic/animeStyle.js';
+import { attachInstancedOutline } from './animeStyle.js';
 
 function hash(x, z) {
   const s = Math.sin(x * 12.9898 + z * 78.233) * 43758.5453;
@@ -46,7 +48,7 @@ export function addTrees(scene, points, highQuality) {
   const m = new THREE.Matrix4();
   const q = new THREE.Quaternion();
   const color = new THREE.Color();
-  const greens = [0x4f8a3c, 0x5f9a45, 0x3f7a3a, 0x6aa04f, 0x55893a, 0x467f45];
+  const greens = ANIME_PALETTE.foliageGreens;
   const zero0 = new THREE.Matrix4().makeScale(0, 0, 0);
   points.forEach(([x, z], i) => {
     const h = hash(x, z);
@@ -69,12 +71,16 @@ export function addTrees(scene, points, highQuality) {
   });
   for (const mesh of [sides, cones]) {
     mesh.castShadow = highQuality;
+    mesh.userData.animeKind = 'foliage';
     scene.add(mesh);
+    scene.add(attachInstancedOutline(mesh, 0.055));
   }
   for (const mesh of [trunks, crowns, tops]) {
     mesh.castShadow = highQuality;
     mesh.receiveShadow = false;
+    mesh.userData.animeKind = mesh === trunks ? 'world' : 'foliage';
     scene.add(mesh);
+    scene.add(attachInstancedOutline(mesh, mesh === trunks ? 0.028 : 0.06));
   }
   // 鏡頭鑽進樹冠時，把那棵樹暫時縮成 0（只更新有變化的樹）
   const matrices = points.map((_, i) => {
