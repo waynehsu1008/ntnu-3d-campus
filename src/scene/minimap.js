@@ -2,6 +2,7 @@
 import { fitView, clampView, zoomAt, panBy, centerOn, toMap as viewToMap, isTap } from '../logic/mapview.js';
 import { pointInPolygon } from '../logic/geometry.js';
 import { roadLines } from '../logic/roadlines.js';
+import { nearestPoi } from '../logic/poi.js';
 const PX = 2; // 底圖每公尺幾個像素
 
 const COLORS = {
@@ -86,8 +87,19 @@ function renderBase(campus, places) {
   return { canvas: c, toMap: (x, z) => [tx(x), tz(z)], toWorld: (mx, mz) => [mx / PX + b.minX, mz / PX + b.minZ] };
 }
 
-// 設施圖示（依校園配置圖）
-const ICONS = { food: ['🍴', '#e8792b'], atm: ['$', '#2f8f5b'], post: ['✉', '#b5543c'], nursing: ['哺', '#d94f8a'], health: ['+', '#c0392b'], book: ['書', '#2f6db5'], sport: ['⚽', '#5b6470'], bus: ['公', '#1f6fb5'], bike: ['單', '#e39a12'] };
+// 設施圖示（依校園配置圖與 OSM 生活機能點）
+const ICONS = {
+  food: ['餐', '#e8792b'],
+  atm: ['$', '#2f8f5b'],
+  post: ['郵', '#b5543c'],
+  convenience: ['超', '#0d8a8a'],
+  nursing: ['哺', '#d94f8a'],
+  health: ['+', '#c0392b'],
+  book: ['書', '#2f6db5'],
+  sport: ['⚽', '#5b6470'],
+  bus: ['公', '#1f6fb5'],
+  bike: ['單', '#e39a12'],
+};
 function drawIcon(g, x, y, key, r = 8) {
   const [glyph, color] = ICONS[key] ?? ['?', '#666'];
   g.beginPath();
@@ -138,7 +150,7 @@ function drawBlip(g, x, y, color, label) {
 /**
  * @param {{campus, places, mini: HTMLCanvasElement, big: HTMLCanvasElement, onWaypoint:(p:[number,number])=>void, onPlace?:(place)=>void}} opts
  */
-export function createMinimap({ campus, places, mini, big, onWaypoint, onPlace = null, hasPlan = null }) {
+export function createMinimap({ campus, places, pois = [], mini, big, onWaypoint, onPlace = null, onPoi = null, hasPlan = null }) {
   const base = renderBase(campus, places);
   const ctx = mini.getContext('2d');
   const bctx = big.getContext('2d');
@@ -146,6 +158,7 @@ export function createMinimap({ campus, places, mini, big, onWaypoint, onPlace =
   let lastState = null;
   let bigView = null; // { s, ox, oy }：大地圖目前的縮放與位置（關掉再開會保留）
   let selected = null; // 大地圖上選中的建築（畫外框）
+  let selectedPoi = null; // 大地圖上選中的生活機能點（畫黃色外圈）
 
   function resize(canvas) {
     const dpr = Math.min(devicePixelRatio, 2);
@@ -217,13 +230,11 @@ export function createMinimap({ campus, places, mini, big, onWaypoint, onPlace =
       if (Math.hypot((mx - px) * zoom, (mz - pz) * zoom) > R - 10) continue; // 只畫小地圖範圍內的
       drawIcon(g, ...toScreen(pos), p.style.icons[0], 7);
     }
-    // 公車站、YouBike 站
-    for (const [key, list] of [['bus', campus.busStops ?? []], ['bike', campus.bikeStations ?? []]]) {
-      for (const { p: pos } of list) {
-        const [mx, mz] = base.toMap(...pos);
-        if (Math.hypot((mx - px) * zoom, (mz - pz) * zoom) > R - 10) continue;
-        drawIcon(g, ...toScreen(pos), key, 6);
-      }
+    // 生活機能點（ATM、郵局、便利商店、校內餐飲、公車站、YouBike 站）
+    for (const poi of pois) {
+      const [mx, mz] = base.toMap(...poi.p);
+      if (Math.hypot((mx - px) * zoom, (mz - pz) * zoom) > R - 10) continue;
+      drawIcon(g, ...toScreen(poi.p), poi.kind, 6);
     }
     for (const q of state.quests ?? []) drawBlip(g, ...toScreen(q), '#ffd23f', '!');
     if (state.target) drawBlip(g, ...toScreen(state.target), '#c04dd8', '');
@@ -291,12 +302,18 @@ export function createMinimap({ campus, places, mini, big, onWaypoint, onPlace =
         g.stroke();
       }
     }
+    if (selectedPoi) {
+      const [sx, sy] = at(selectedPoi.p);
+      g.beginPath();
+      g.arc(sx, sy, 12, 0, Math.PI * 2);
+      g.strokeStyle = '#ffd23f';
+      g.lineWidth = 3;
+      g.stroke();
+    }
     g.font = `bold ${Math.round(Math.min(16, 10 + s * 1.5))}px "Microsoft JhengHei", sans-serif`;
     g.textAlign = 'center';
     g.textBaseline = 'middle';
-    for (const [key, list] of [['bus', campus.busStops ?? []], ['bike', campus.bikeStations ?? []]]) {
-      for (const { p: pos } of list) drawIcon(g, ...at(pos), key, 7);
-    }
+    for (const poi of pois) drawIcon(g, ...at(poi.p), poi.kind, 7.5);
     for (const p of places) {
       (p.style?.icons ?? []).forEach((key, i) => {
         const [ix, iy] = at(p.entrance?.pos ?? p.center);
@@ -397,13 +414,23 @@ export function createMinimap({ campus, places, mini, big, onWaypoint, onPlace =
     const [mx, mz] = viewToMap(bigView, local(e));
     if (mx < 0 || mz < 0 || mx > base.canvas.width || mz > base.canvas.height) return;
     const world = base.toWorld(mx, mz);
+    const hitPoi = onPoi && nearestPoi(pois, world, 13 / (bigView.s * PX));
+    if (hitPoi) {
+      selected = null;
+      selectedPoi = hitPoi;
+      redraw();
+      onPoi(hitPoi);
+      return;
+    }
     const hit = onPlace && places.find((pl) => pl.polys.some((poly) => pointInPolygon(world, poly)));
     if (hit) {
       selected = hit;
+      selectedPoi = null;
       redraw();
       onPlace(hit);
     } else {
       selected = null;
+      selectedPoi = null;
       onWaypoint(world);
     }
   };
@@ -437,6 +464,7 @@ export function createMinimap({ campus, places, mini, big, onWaypoint, onPlace =
     },
     clearSelection() {
       selected = null;
+      selectedPoi = null;
       redraw();
     },
   };
