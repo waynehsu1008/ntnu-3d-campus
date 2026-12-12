@@ -108,10 +108,13 @@ test('OSM 入口：有主入口只用主入口；兩棟相連處的門不算任�
   assert.deepEqual(noMain.map((d) => d.name), ['甲樓']);
 });
 
-test('科技大樓與機械大樓之間的穿廊：一樓走得過去、柱子擋路，機械大樓北側入口就在穿廊下的樓梯口', () => {
+test('穿廊與羅馬廣場柱廊：一樓走得過去、柱子擋路，機械大樓北側入口就在穿廊下的樓梯口', () => {
   const open = campus.buildings.filter((b) => b.open);
-  assert.equal(open.length, 2);
-  for (const b of open) assert.ok(b.parts[0].minH >= 3, '二樓樓板要在頭頂上');
+  assert.equal(open.length, 7, '科工與機械穿廊 2 塊＋羅馬廣場東西兩側柱廊 5 塊');
+  for (const b of open) assert.ok(b.parts[0].minH >= 3, '二樓樓板或頂蓋要在頭頂上');
+  // 羅馬廣場大外框為 plaza，不與內部幾何草坪重疊成整片綠地
+  const roman = campus.areas.find((a) => a.id === 'w592227591');
+  assert.equal(roman?.kind, 'plaza');
   // 穿廊底下走得到
   assert.ok(isWalkable(grid, [186, -130]) && isWalkable(grid, [187, -124]));
   const col = campusColliders(campus, { trees: [], lamps: [], signals: [] });

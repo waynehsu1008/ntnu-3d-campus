@@ -97,9 +97,9 @@ const roads = [];
 const AREA_KIND = (t) => {
   if (t.leisure === 'track') return 'track';
   if (t.leisure === 'pitch') return 'pitch';
+  if ((t.leisure === 'park' && /廣場|Square/i.test(t.name ?? '')) || t.leisure === 'recreation_ground' || (t.highway === 'pedestrian' && t.area === 'yes')) return 'plaza';
   if (t.leisure === 'park' || t.leisure === 'garden' || t.landuse === 'grass') return 'park';
   if (t.landuse === 'forest' || t.natural === 'wood') return 'forest';
-  if (t.leisure === 'recreation_ground' || (t.highway === 'pedestrian' && t.area === 'yes')) return 'plaza';
   if (t.natural === 'water' || t.leisure === 'swimming_pool') return 'water';
   return null;
 };

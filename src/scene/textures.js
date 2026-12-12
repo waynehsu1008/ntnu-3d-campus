@@ -331,6 +331,65 @@ export function titaniumFacade() {
 }
 
 /**
+ * 師大總圖書館、博愛大樓（依 2025/2 與 2011/3 Google 街景）：
+ * 暖紅褐色細長丁掛面磚，搭配每層連續的深色鋁框細窗櫺水平帶窗
+ */
+export function libraryBrickFacade() {
+  return canvasTexture(128, (g, s) => {
+    const r = rng(202);
+    // 暖紅褐色丁掛面磚（細長條錯縫）
+    g.fillStyle = '#8b523f';
+    g.fillRect(0, 0, s, s);
+    for (let y = 0; y < s; y += 5) {
+      const off = (y / 5) % 2 ? 7 : 0;
+      for (let x = -14 + off; x < s; x += 14) {
+        const v = 0.88 + r() * 0.22;
+        g.fillStyle = `rgb(${Math.round(166 * v)},${Math.round(102 * v)},${Math.round(79 * v)})`;
+        g.fillRect(x + 1, y + 1, 12, 3.5);
+      }
+    }
+    // 連續水平帶窗（較深色茶灰玻璃＋細垂直鋁窗櫺）
+    g.fillStyle = 'rgba(0,0,0,0.28)';
+    g.fillRect(0, 34, s, 4); // 窗上深影
+    const grad = g.createLinearGradient(0, 38, 0, 82);
+    grad.addColorStop(0, '#2a333b');
+    grad.addColorStop(0.5, '#3e4c57');
+    grad.addColorStop(1, '#262f36');
+    g.fillStyle = grad;
+    g.fillRect(0, 38, s, 44);
+    // 玻璃微光反射與垂直細鋁框
+    g.fillStyle = 'rgba(180,205,220,0.18)';
+    g.fillRect(0, 42, s, 10);
+    g.fillStyle = '#2d3135';
+    g.fillRect(0, 37, s, 3);
+    g.fillRect(0, 80, s, 3);
+    for (let x = 0; x < s; x += 16) g.fillRect(x, 38, 2, 44);
+    // 窗下淺色水平細飾條
+    g.fillStyle = '#b48a78';
+    g.fillRect(0, 83, s, 3);
+  }, [BAY_WIDTH, FLOOR_HEIGHT]);
+}
+
+/** 校內車道／廣場通道鋪面（依圖書館校區街景）：溫潤淺灰洗石子與透水磚，與校外黑柏油明顯區分 */
+export function campusDriveTexture() {
+  return canvasTexture(128, (g, s) => {
+    const r = rng(91);
+    g.fillStyle = '#b9b6ae';
+    g.fillRect(0, 0, s, s);
+    for (let i = 0; i < 1200; i++) {
+      const v = 160 + Math.floor(r() * 42);
+      g.fillStyle = `rgb(${v},${v - 2},${v - 6})`;
+      g.fillRect(r() * s, r() * s, 2, 2);
+    }
+    g.strokeStyle = 'rgba(90,88,82,0.16)';
+    g.lineWidth = 1;
+    for (let y = 0; y < s; y += 32) {
+      g.beginPath(); g.moveTo(0, y); g.lineTo(s, y); g.stroke();
+    }
+  }, [3, 3]);
+}
+
+/**
  * 科技與工程學院、機械大樓（依街景）：紅褐色磚面、左側灰色清水混凝土柱、
  * 窗頂混凝土遮陽板、深色玻璃加鐵窗、樓板處混凝土橫帶
  */
@@ -530,6 +589,7 @@ export const WINDOW_RECTS = {
   hall: [128, [12, 12, 104, 30]],
   cream: [128, [28, 24, 72, 70]],
   techBrick: [128, [26, 36, 92, 48]],
+  libraryBrick: [128, [0, 38, 128, 44]],
   slateCorten: [128, [70, 20, 12, 84]],
 };
 const maskCache = new Map();
