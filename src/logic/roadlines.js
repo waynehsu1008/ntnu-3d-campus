@@ -51,28 +51,37 @@ export function sliceLine(line, cum, s0, s1) {
   return out;
 }
 
+const roadLength = (r) => {
+  let total = 0;
+  for (let i = 1; i < r.line.length; i++) total += len(sub(r.line[i], r.line[i - 1]));
+  return total;
+};
+
 /**
- * 補齊 OSM 未標 lanes 的汽車道：從同名、同單雙向、同等級且相接（優先）或最近的路段繼承 lanes，
- * 避免同一條大路跨過路口後車道數突然從 2 道跳成 4 道（例如金山南路二段北行、和平東路一段路口段）。
+ * 補齊 OSM 未標 lanes 的汽車道：從同名、同單雙向、同等級且相接（優先最長段）或最近最長的路段繼承 lanes，
+ * 避免同一條大路跨過路口後車道數突然跳變（例如金山南路二段、和平東路一段、師大路 17m 短轉彎段帶歪長路段）。
  */
 export function fillMissingLanes(roads) {
   const car = roads.filter((r) => CAR.has(r.kind) && r.line.length >= 2);
-  const withLanes = car.filter((r) => r.lanes > 0 && r.name);
+  const withLanes = car.filter((r) => r.lanes > 0 && r.name).map((r) => ({ r, L: roadLength(r) }));
   const endpoints = (r) => [key(r.line[0]), key(r.line.at(-1))];
   const midOf = (r) => r.line[Math.floor(r.line.length / 2)];
   return roads.map((r) => {
     if (!CAR.has(r.kind) || r.lanes > 0 || !r.name || r.line.length < 2) return r;
-    const cands = withLanes.filter((o) => o.name === r.name && o.kind === r.kind && !!o.oneway === !!r.oneway);
+    const cands = withLanes.filter(({ r: o }) => o.name === r.name && o.kind === r.kind && !!o.oneway === !!r.oneway);
     if (!cands.length) return r;
     const eps = new Set(endpoints(r));
-    const connected = cands.find((o) => endpoints(o).some((k) => eps.has(k)));
-    if (connected) return { ...r, lanes: connected.lanes };
+    // 相接的候選優先取較長的主路段（避免 15~20m 路口局部加寬段蓋過 200m 主線車道數）
+    const connected = cands.filter(({ r: o }) => endpoints(o).some((k) => eps.has(k))).sort((a, b) => b.L - a.L);
+    if (connected.length) return { ...r, lanes: connected[0].r.lanes };
     const m = midOf(r);
     let best = null;
-    for (const o of cands) {
+    for (const { r: o, L } of cands) {
       const om = midOf(o);
       const d = Math.hypot(om[0] - m[0], om[1] - m[1]);
-      if (!best || d < best.d) best = { d, lanes: o.lanes };
+      // 距離相近時優先選較長主路段
+      const score = d - Math.min(L, 120) * 0.15;
+      if (!best || score < best.score) best = { score, lanes: o.lanes };
     }
     return best ? { ...r, lanes: best.lanes } : r;
   });
@@ -165,13 +174,57 @@ function subtract(L, cuts) {
   return out.filter(([a, b]) => b - a > 0.5);
 }
 
+/** 判斷兩條線段是否相交（或端點貼近另一段），回傳交點 [x,z] 或 null */
+function segCross(a1, a2, b1, b2) {
+  const r = sub(a2, a1);
+  const s = sub(b2, b1);
+  const denom = r[0] * s[1] - r[1] * s[0];
+  if (Math.abs(denom) < 1e-6) return null;
+  const qp = sub(b1, a1);
+  const t = (qp[0] * s[1] - qp[1] * s[0]) / denom;
+  const u = (qp[0] * r[1] - qp[1] * r[0]) / denom;
+  if (t >= -0.02 && t <= 1.02 && u >= -0.02 && u <= 1.02) {
+    return [a1[0] + r[0] * Math.max(0, Math.min(1, t)), a1[1] + r[1] * Math.max(0, Math.min(1, t))];
+  }
+  return null;
+}
+
+/** 檢查點 p 是否落在另一條不同方向交叉道路的路口範圍內 */
+function nearCrossChain(p, ci, dir, chains, margin = 2.0) {
+  for (let cj = 0; cj < chains.length; cj++) {
+    if (cj === ci) continue;
+    const o = chains[cj];
+    for (let i = 1; i < o.line.length; i++) {
+      const a = o.line[i - 1];
+      const b = o.line[i];
+      const v = sub(b, a);
+      const L = len(v);
+      if (L < 0.5) continue;
+      const od = [v[0] / L, v[1] / L];
+      if (Math.abs(od[0] * dir[0] + od[1] * dir[1]) > 0.78) continue;
+      const t = Math.max(0, Math.min(L, ((p[0] - a[0]) * v[0] + (p[1] - a[1]) * v[1]) / (L * L)));
+      const q = [a[0] + v[0] * t, a[1] + v[1] * t];
+      if (len(sub(p, q)) < o.width / 2 + margin) return true;
+    }
+  }
+  return false;
+}
+
+/** 取得折線在里程 s 處的切線單位向量 */
+function tangentAt(line, cum, s) {
+  let i = 1;
+  while (i < cum.length - 1 && cum[i] < s) i++;
+  return unit(sub(line[i], line[i - 1]));
+}
+
 /**
  * 全部道路標線
  * @param {{p:[number,number], dir:[number,number], width:number}[]} crossings 整理過的斑馬線
  * @param {[number,number][]} signals 紅綠燈位置（有號誌的斑馬線前有機車停等區，標線要更早停）
+ * @param {{ crossingHalf?: number, busBays?: {c:[number,number], u:[number,number], hu:number, hv:number}[] }} opts
  * @returns {{color:'yellow'|'white'|'red'|'curb', width:number, line:[number,number][]}[]}
  */
-export function roadLines(roads, crossings = [], signals = [], { crossingHalf = 1.8 } = {}) {
+export function roadLines(roads, crossings = [], signals = [], { crossingHalf = 1.8, busBays = [] } = {}) {
   const chains = chainRoads(roads);
   // 路口：出現在兩條以上的路上的點
   const owners = new Map();
@@ -190,20 +243,49 @@ export function roadLines(roads, crossings = [], signals = [], { crossingHalf = 
     const jcuts = [];
     for (const j of junctions) {
       if (!j.chains.includes(ci)) continue;
-      const r = Math.max(...j.chains.filter((x) => x !== ci).map((x) => chains[x].width)) / 2 + 1.5;
+      const r = Math.max(...j.chains.filter((x) => x !== ci).map((x) => chains[x].width)) / 2 + 1.8;
       const pr = project(j.p, c.line, cum);
       cuts.push([pr.s - r, pr.s + r]);
       jcuts.push([pr.s - r, pr.s + r]);
+    }
+    // 補齊幾何交叉但未共用精確頂點的十字路口（例如分隔島兩側單向道與橫向馬路的短交會段），消滅路口中央白線殘影
+    for (let cj = 0; cj < chains.length; cj++) {
+      if (cj === ci) continue;
+      const o = chains[cj];
+      for (let i = 1; i < c.line.length; i++) {
+        const a1 = c.line[i - 1], a2 = c.line[i];
+        const ad = unit(sub(a2, a1));
+        for (let k = 1; k < o.line.length; k++) {
+          const b1 = o.line[k - 1], b2 = o.line[k];
+          const bd = unit(sub(b2, b1));
+          if (Math.abs(ad[0] * bd[0] + ad[1] * bd[1]) > 0.78) continue;
+          const hit = segCross(a1, a2, b1, b2);
+          if (!hit) continue;
+          const pr = project(hit, c.line, cum);
+          const r = o.width / 2 + 1.8;
+          cuts.push([pr.s - r, pr.s + r]);
+          jcuts.push([pr.s - r, pr.s + r]);
+        }
+      }
     }
     for (const x of crossings) {
       const pr = project(x.p, c.line, cum);
       if (pr.d > c.width / 2) continue;
       const signalled = signals.some((q) => Math.hypot(q[0] - x.p[0], q[1] - x.p[1]) < 25);
-      const half = crossingHalf + (signalled && c.width >= 10 ? 5.4 : c.width >= 8 ? 1.4 : 0.6);
-      // 單向道只有來車那頭（里程小的那頭）有停止線、停等區，過了斑馬線車道線就接回來
-      cuts.push([pr.s - half, pr.s + (c.oneway === true ? crossingHalf + 0.6 : half)]);
+      const d = tangentAt(c.line, cum, pr.s);
+      const halfBox = crossingHalf + (signalled && c.width >= 10 ? 5.4 : c.width >= 8 ? 1.4 : 0.6);
+      const halfPlain = crossingHalf + 0.6;
+      // 檢查斑馬線前後哪一側不在路口內：只有路口外的來車側有停等區，出口側只切斑馬線寬度
+      const backProbe = [x.p[0] - d[0] * (crossingHalf + 3.5), x.p[1] - d[1] * (crossingHalf + 3.5)];
+      const fwdProbe = [x.p[0] + d[0] * (crossingHalf + 3.5), x.p[1] + d[1] * (crossingHalf + 3.5)];
+      const backClear = !nearCrossChain(backProbe, ci, d, chains, 2.0);
+      const fwdClear = !nearCrossChain(fwdProbe, ci, d, chains, 2.0);
+      const cutBefore = backClear ? halfBox : halfPlain;
+      const cutAfter = c.oneway === true ? halfPlain : (fwdClear ? halfBox : halfPlain);
+      cuts.push([pr.s - cutBefore, pr.s + cutAfter]);
     }
-    const pieces = subtract(L, cuts);
+    // 過濾夾在兩個路口／斑馬線之間極短的殘線（< 3.5m），避免十字路口中央留下零碎短線
+    const pieces = subtract(L, cuts).filter(([a, b]) => b - a >= 3.5);
     const curbPieces = subtract(L, jcuts); // 路緣石只在路口斷開，斑馬線那裡照常
     // 單向道：OSM 有標 oneway 的照標；沒標的主要道路，用「分隔島兩側同名平行」判斷
     const oneway = c.oneway === true || (c.oneway === undefined && ['primary', 'secondary'].includes(c.kind) && isDual(c, chains));
@@ -220,15 +302,27 @@ export function roadLines(roads, crossings = [], signals = [], { crossingHalf = 
     } else if (c.width >= 6) {
       specs.push({ off: 0, color: 'white', dash: true, w: 0.12 });
     }
-    // 主要道路路緣紅線（禁止臨時停車）
-    if (['primary', 'secondary'].includes(c.kind)) for (const s of [-1, 1]) specs.push({ off: s * (c.width / 2 - 0.25), color: 'red', w: 0.15 });
+    // 主要道路路緣紅線（禁止臨時停車），避開公車停靠區
+    if (['primary', 'secondary'].includes(c.kind)) for (const s of [-1, 1]) specs.push({ off: s * (c.width / 2 - 0.25), color: 'red', w: 0.15, red: true });
     // 路緣石（路面兩側的淺色邊）
     if (c.width >= 7) for (const s of [-1, 1]) specs.push({ off: s * (c.width / 2), color: 'curb', w: 0.36, curb: true });
     for (const sp of specs) {
       const line = offsetLine(c.line, sp.off);
       const lcum = cumulative(line);
       const scale = lcum.at(-1) / L; // 偏移後長度不同，里程照比例換算
-      for (const [a, b] of sp.curb ? curbPieces : pieces) {
+      let usePieces = sp.curb ? curbPieces : pieces;
+      if (sp.red && busBays.length) {
+        const extra = [...cuts];
+        for (const bay of busBays) {
+          const bp = project(bay.c, line, lcum);
+          if (bp.d < bay.hv + 1.5) {
+            const sMid = bp.s / (scale || 1);
+            extra.push([sMid - bay.hu - 0.3, sMid + bay.hu + 0.3]);
+          }
+        }
+        usePieces = subtract(L, extra).filter(([a, b]) => b - a >= 2.5);
+      }
+      for (const [a, b] of usePieces) {
         if (!sp.dash) {
           out.push({ color: sp.color, width: sp.w, line: sliceLine(line, lcum, a * scale, b * scale) });
           continue;

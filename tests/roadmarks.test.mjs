@@ -198,11 +198,28 @@ test('路口轉彎箭頭：十字路口內側直左、外側直右，不指向�
   assert.equal(arrowKindForLane(1, 2, { left: true, through: false, right: true }), 'right');
   assert.equal(arrowKindForLane(0, 1, { left: true, through: false, right: true }), 'left_right');
 
-  // 實際和平校區資料應產生多種轉彎箭頭，且跨越 OSM 分段接點的路口（如和平東路×師大路東行）不會漏畫
+  // 實際和平校區資料應產生多種轉彎箭頭，且跨越 OSM 分段接點的進口側（如和平東路×師大路西行進口）不會漏畫
   const tidy = tidyCrossings(campus.crossings, campus.roads);
   const real = laneArrows(tidy, campus.roads, { signals: campus.signals });
   const kinds = new Set(real.map((a) => a.kind));
   assert.ok(kinds.has('through') && kinds.has('through_left') && kinds.has('through_right'), `實際箭頭種類：${[...kinds]}`);
-  const shidaEast = real.filter((a) => a.u[0] > 0.8 && a.c[0] > 20 && a.c[0] < 55 && a.c[1] > -68 && a.c[1] < -48);
-  assert.ok(shidaEast.length >= 2, `和平東路×師大路東行進口不應漏畫箭頭（實際 ${shidaEast.length}）`);
+  const shidaWest = real.filter((a) => a.u[0] < -0.8 && a.c[0] > 65 && a.c[0] < 90 && a.c[1] > -85 && a.c[1] < -65);
+  assert.ok(shidaWest.length >= 2, `和平東路×師大路西行進口不應漏畫箭頭（實際 ${shidaWest.length}）`);
+});
+
+test('十字路口出口側斑馬線不畫停止線、機車停等區與箭頭（不畫進路口中央）', async () => {
+  const { stopMarks, laneArrows } = await import('../src/logic/roadmarks.js');
+  // 單向往東 (+x) 穿越 x=50 的南北向道路，入口斑馬線在 x=38、出口斑馬線在 x=62
+  const main = { kind: 'secondary', name: 'E', width: 14, oneway: true, lanes: 3, line: [[0, 0], [100, 0]] };
+  const cross = { kind: 'residential', name: 'N', width: 8, line: [[50, -40], [50, 40]] };
+  const cxs = [
+    { p: [38, 0], dir: [1, 0], width: 14 }, // 進口側
+    { p: [62, 0], dir: [1, 0], width: 14 }, // 出口側（後方就是十字路口 x=50）
+  ];
+  const { stopLines, scooterBoxes } = stopMarks(cxs, [main, cross], { signals: [[50, 8]] });
+  assert.equal(stopLines.length, 1, '只有進口側畫停止線');
+  assert.equal(scooterBoxes.length, 1, '只有進口側畫機車停等區');
+  assert.ok(scooterBoxes[0].c[0] < 38, '停等區位於進口斑馬線來車側');
+  const arrows = laneArrows(cxs, [main, cross], { signals: [[50, 8]] });
+  assert.ok(arrows.every((a) => a.c[0] < 38), '所有箭頭都只在進口側，不畫進路口中央');
 });

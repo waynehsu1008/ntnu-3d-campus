@@ -16,14 +16,14 @@ import { buildEntrance, buildTower } from './scene/landmarks.js';
 import { windowMask } from './scene/textures.js';
 import { sunState, mixColor, TIME_MODES, nextTimeMode } from './logic/daytime.js';
 import { pickLine } from './logic/dialogue.js';
-import { tidyCrossings } from './logic/roadmarks.js';
+import { tidyCrossings, busBays } from './logic/roadmarks.js';
 import { applyPassages } from './logic/passages.js';
 import { roadLines, offsetLine } from './logic/roadlines.js';
 import { createPlanViewer } from './scene/planview.js';
 import { addTrackDetails } from './scene/sportsfield.js';
-import { campusProps, bikeRackSpots, streetTrees, hedgeSpots, clearTrees, lawnCurbs, clearOfRoads } from './logic/props.js';
+import { campusProps, streetTrees, hedgeSpots, clearTrees, lawnCurbs, clearOfRoads } from './logic/props.js';
 import { pointInPolygon } from './logic/geometry.js';
-import { addCampusProps, addBikeRacks, addHedges, addLawnCurbs } from './scene/props.js';
+import { addCampusProps, addHedges, addLawnCurbs } from './scene/props.js';
 import { clampTarget } from './logic/mapview.js';
 import { planPhoto } from './logic/floors.js';
 import { styleFor, seedOf } from './logic/styles.js';
@@ -229,8 +229,9 @@ async function main() {
   }
   addTrackDetails(scene, campus); // 操場：分道線、足球場標線、割草條紋、球門
   addRoads(scene, campus.roads, campus.meta.campusRings);
-  // 道路標線：同一條路接成連續的線，路口與斑馬線前停止（src/logic/roadlines.js）
-  const lines = roadLines(campus.roads, campus.crossings, campus.signals ?? []);
+  // 道路標線：同一條路接成連續的線，路口、斑馬線與公車停靠區前正確斷開（src/logic/roadlines.js）
+  const bays = busBays(campus.busStops ?? [], campus.roads);
+  const lines = roadLines(campus.roads, campus.crossings, campus.signals ?? [], { busBays: bays });
   addRoadLines(scene, lines.filter((l) => l.color === 'curb'), 0.17); // 路緣石在標線下面
   addRoadLines(scene, lines.filter((l) => l.color !== 'curb'), 0.19);
   addCrossings(scene, campus.crossings ?? []);
@@ -382,7 +383,7 @@ async function main() {
   };
   const chatDoors = ['H101', 'H202', 'H201', 'H106', 'H207', 'H102', 'H203'].map((id) => placeById.get(id)?.entrance).filter(Boolean);
   const life = createStreetLife(scene, campus, {
-    center: campus.meta.spawn, radius: 330, highQuality: state.highQuality, walkable: reachable, groupSpots: chatSpots(chatDoors, reachable),
+    center: campus.meta.spawn, radius: 330, highQuality: state.highQuality, walkable: reachable, groupSpots: chatSpots(chatDoors, reachable), inCampus,
   });
   const extrasColliders = [];
   const acSpots = [];
@@ -430,12 +431,7 @@ async function main() {
   addLawnCurbs(scene, lawnCurbs(lawns, campus.roads)); // 草地邊緣的矮路緣石，步道穿過處斷開
   const hedgeFree = offRoad(0.8);
   propColliders.push(...addHedges(scene, hedgeSpots(places.flatMap((pl) => pl.polys), lawns, doorSpots, { blockers: campus.buildings.filter((b) => !b.open).map((b) => b.poly) }).filter((h) => hedgeFree(h.p))));
-  // 教學、生活類建築門口旁的腳踏車停車架
-  const rackDoors = places.filter((pl) => ['教學', '生活'].includes(pl.category)).map((pl) => pl.entrance).filter(Boolean);
-  const rackFree = offRoad(1.2); // 停好的腳踏車前後各伸出約 1 公尺
-  const freeSpot = (q) => reachable(q) && rackFree(q) && !doorSpots.some((d) => Math.hypot(d[0] - q[0], d[1] - q[1]) < 3.5)
-    && !propSpots.some((o) => Math.hypot(o.p[0] - q[0], o.p[1] - q[1]) < 2.5);
-  propColliders.push(...addBikeRacks(scene, bikeRackSpots(rackDoors, freeSpot)));
+  // 臺師大和平校區校內不設腳踏車架、亦不騎乘腳踏車（僅保留校外馬路旁真實 YouBike 站點）
   propColliders.push(...addUnderpassStairs(scene, stairs));
   propColliders.push(...addShowcaseCars(scene, styles.showcase?.cars)); // 機械大樓旁的展示車
   const colliders = campusColliders(campus, { trees: treePoints, lamps: [...(campus.lamps ?? []), ...extraLamps], signals: [], capsules: [...life.staticColliders, ...gateColliders, ...extrasColliders, ...propColliders] });
@@ -1854,9 +1850,11 @@ function addRoads(scene, roads, campusRings = []) {
     m.receiveShadow = true;
     scene.add(m);
   };
-  make(car, asphaltTexture(), 0.12);
-  make(drive, campusDriveTexture(), 0.13);
-  make(foot, pavingTexture(), 0.14);
+  // 路面高度層級：人行道 (0.10) < 校內車道 (0.11) < 一般汽車柏油路 (0.13) < 標線 (0.17~0.20)
+  // 確保橫跨路口的人行道／校內通道不會蓋過柏油馬路，過馬路處以白色斑馬線呈現
+  make(foot, pavingTexture(), 0.10);
+  make(drive, campusDriveTexture(), 0.11);
+  make(car, asphaltTexture(), 0.13);
 }
 
 // 折線 → 平放的帶狀網格（轉角斜接，彎道外側不會缺角）
