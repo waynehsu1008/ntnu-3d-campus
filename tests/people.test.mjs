@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { PEOPLE, PLAYER_MODEL, PLAYER_PERSON, NPC_ORDER, personFor, materialRole, outlineWidthFor } from '../src/logic/people.js';
+import { PEOPLE, PLAYER_MODEL, PLAYER_PERSON, NPC_ORDER, NTNU_HOODIES, personFor, materialRole, outlineWidthFor, isHoodieTopMaterial, hoodieStyleFor } from '../src/logic/people.js';
 
 const ids = new Set(PEOPLE.map((p) => p.id));
 // 與 traffic.js 相同：第 i 位路人，種子 i * 17 + 3
@@ -92,4 +92,19 @@ test('材質分類與漫畫墨線描邊規則', () => {
   assert.ok(outlineWidthFor('M00_000_00_Face_00_SKIN') > 0);
   assert.ok(outlineWidthFor('M00_000_00_Face_00_SKIN') < outlineWidthFor('F00_000_Hair_00_HAIR_01'));
   assert.ok(outlineWidthFor('M00_006_01_Tops_01_CLOTH') > 0);
+});
+
+test('師大帽 T 款式設定與上衣材質判定', () => {
+  assert.ok(NTNU_HOODIES.length >= 4);
+  const playerHoodie = hoodieStyleFor(PLAYER_PERSON);
+  assert.equal(playerHoodie?.id, 'ntnu-crimson');
+  assert.equal(isHoodieTopMaterial('M00_006_01_Tops_01_CLOTH'), true);
+  assert.equal(isHoodieTopMaterial('M00_001_01_Bottoms_01_CLOTH'), false);
+  // 非帽 T 模型不套用帽 T 貼圖
+  assert.equal(hoodieStyleFor({ model: 'anime-girl-long' }), null);
+  // 34 位路人中穿帽 T 者會配到有效的師大帽 T 款式
+  const hoodieNpcs = npcs().filter((p) => p.model === 'anime-boy-hoodie');
+  assert.ok(hoodieNpcs.length >= 4);
+  const used = new Set(hoodieNpcs.map((p) => hoodieStyleFor(p)?.id));
+  assert.ok(used.size >= 2, `帽 T 路人應有多種師大帽 T 配色，實際只有 ${used.size} 種`);
 });

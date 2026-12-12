@@ -33,6 +33,72 @@ const CLOTH_TINTS = [
 ];
 
 /**
+ * 臺師大校園經典帽 T（NTNU Hoodie）配色清單（參考臺師大出版中心經典款式）：
+ * - ntnu-crimson：經典師大紅（典範歲月紅），主角預設穿著
+ * - ntnu-navy：黑幕丈青藍
+ * - ntnu-heather：質感麻灰（師大紅印字）
+ * - ntnu-cream：燕麥米白（師大紅印字）
+ */
+export const NTNU_HOODIES = [
+  {
+    id: 'ntnu-crimson',
+    label: '師大經典酒紅帽T',
+    base: '#962233',
+    ink: '#f7eedb',
+    accent: '#dfb45d',
+    outline: '#58101c',
+    stringColor: '#f3ece0',
+    lift: 'rgba(255,235,235,0.05)',
+  },
+  {
+    id: 'ntnu-navy',
+    label: '師大丈青藍帽T',
+    base: '#243a5c',
+    ink: '#f6eedc',
+    accent: '#e0b861',
+    outline: '#122038',
+    stringColor: '#ece6da',
+    lift: 'rgba(225,238,255,0.05)',
+  },
+  {
+    id: 'ntnu-heather',
+    label: '師大質感灰帽T',
+    base: '#b8bdc4',
+    ink: '#861c2c',
+    accent: '#4a1820',
+    outline: '#e6e8ec',
+    stringColor: '#f5f3ef',
+    lift: 'rgba(255,255,255,0.02)',
+  },
+  {
+    id: 'ntnu-cream',
+    label: '師大燕麥白帽T',
+    base: '#efe8da',
+    ink: '#8c1d2e',
+    accent: '#273c5e',
+    outline: '#fbf7ef',
+    stringColor: '#e4dac6',
+    lift: 'rgba(255,255,255,0.01)',
+  },
+];
+
+/** 判斷材質名稱是否為帽 T 上衣（VRoid M00_006_01_Tops_01_CLOTH） */
+export function isHoodieTopMaterial(name) {
+  const n = String(name ?? '').toLowerCase();
+  return n.includes('_tops_') && n.includes('_cloth');
+}
+
+/** 依角色設定回傳對應的師大帽 T 款式（非帽 T 模型回傳 null） */
+export function hoodieStyleFor(person) {
+  if (!person || person.model !== 'anime-boy-hoodie') return null;
+  if (person.hoodie) {
+    const hit = NTNU_HOODIES.find((h) => h.id === person.hoodie);
+    if (hit) return hit;
+  }
+  return NTNU_HOODIES[0];
+}
+
+/**
  * 材質名稱 → 用途。相容 VRoid 標準命名（*_SKIN, *_FACE, *_EYE, *_HAIR*, *_CLOTH）與簡稱
  * @returns {'skin'|'face'|'hair'|'cloth'}
  */
@@ -82,7 +148,9 @@ export function personFor(index, seed = index) {
   const hair = HAIRS[Math.floor(r() * HAIRS.length) % HAIRS.length];
   const clothTint = CLOTH_TINTS[Math.floor(r() * CLOTH_TINTS.length) % CLOTH_TINTS.length];
   const clothHue = 0.08 + r() * 0.84;
-  return { model, hair, clothTint, clothHue };
+  // 校園中穿帽 T 的路人輪換 4 款經典師大帽 T 配色
+  const hoodie = model === 'anime-boy-hoodie' ? NTNU_HOODIES[Math.floor(r() * NTNU_HOODIES.length) % NTNU_HOODIES.length].id : null;
+  return { model, hair, clothTint, clothHue, hoodie };
 }
 
 /** 第 index 位路人的性別（'m'／'f'），對話稱呼用，跟模型一致 */
@@ -91,5 +159,5 @@ export function genderOf(index, seed = index) {
   return PEOPLE.find((p) => p.id === model)?.gender ?? 'm';
 }
 
-/** 玩家外觀：保留原版黑髮白帽 T 的清晰日漫貼圖配色 */
-export const PLAYER_PERSON = { model: PLAYER_MODEL, hair: 0xffffff, clothTint: 0xffffff, clothHue: 0 };
+/** 玩家外觀：黑髮＋經典師大紅 NTNU 帽 T（典範歲月紅） */
+export const PLAYER_PERSON = { model: PLAYER_MODEL, hair: 0xffffff, clothTint: 0xffffff, clothHue: 0, hoodie: 'ntnu-crimson' };

@@ -2,11 +2,12 @@
 // 搭配日本漫畫畫風渲染（賽璐珞分階陰影 MeshToonMaterial＋深墨線描邊）與 VRM Humanoid 程序化骨架動畫（含眨眼）。
 // 模型載入失敗時，改用程式組出來的學生，遊戲照樣能玩。
 import * as THREE from 'three';
-import { materialRole, outlineWidthFor, personFor, PLAYER_PERSON } from '../logic/people.js';
+import { materialRole, outlineWidthFor, personFor, PLAYER_PERSON, isHoodieTopMaterial, hoodieStyleFor } from '../logic/people.js';
 import { gaitFor, strideOf } from '../logic/gait.js';
 import { computeAnimePose, cadenceHz } from '../logic/pose.js';
 import { ANIME_PALETTE } from '../logic/animeStyle.js';
 import { getToonGradient } from './animeStyle.js';
+import { ntnuHoodieTexture } from './hoodie.js';
 
 const HEIGHT = 1.72; // 統一身高（公尺）
 const OUTLINE_COLOR = ANIME_PALETTE.ink; // 日漫深暖咖啡黑墨線（與全場景統一）
@@ -52,16 +53,20 @@ function toMangaMaterial(srcMat, person, isPlayer) {
   const isFaceSkin = low.includes('face_00_skin');
   const isEyeOrFace = role === 'face';
 
+  const hoodieStyle = isHoodieTopMaterial(name) ? hoodieStyleFor(person) : null;
+  const map = hoodieStyle && srcMat.map ? ntnuHoodieTexture(srcMat.map, hoodieStyle) : (srcMat.map ?? null);
+
   const color = srcMat.color ? srcMat.color.clone() : new THREE.Color(0xffffff);
   if (!isPlayer) {
     if (role === 'hair' && person.hair != null) color.multiply(new THREE.Color(person.hair));
-    if (role === 'cloth' && person.clothTint != null) color.multiply(new THREE.Color(person.clothTint));
+    // 已套用師大帽 T 專屬貼圖者不再額外乘色，避免把師大紅／丈青藍染偏
+    if (role === 'cloth' && !hoodieStyle && person.clothTint != null) color.multiply(new THREE.Color(person.clothTint));
   }
 
   const mat = new THREE.MeshToonMaterial({
     name,
     color,
-    map: srcMat.map ?? null,
+    map,
     gradientMap: getToonGradient('character'),
     transparent: srcMat.transparent === true,
     opacity: srcMat.opacity ?? 1,
