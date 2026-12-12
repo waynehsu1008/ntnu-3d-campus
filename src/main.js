@@ -7,6 +7,7 @@ import { createGrid, findPath, findPathTo, isWalkable, pathLength, worldToCell, 
 import { chatSpots } from './logic/agents.js';
 import { buildPlaces, placesInReach, distanceToPlace, findPathToPlace } from './logic/places.js';
 import { searchPlaces } from './logic/search.js';
+import { buildPois, searchPois, findPathToPoi, POI_KINDS } from './logic/poi.js';
 import { isQuestComplete, questProgress, visitPlace, nextQuest } from './logic/quests.js';
 import { loadSave, writeSave, clearSave } from './logic/save.js';
 import { MassBuilder, addBuilding } from './scene/buildings.js';
@@ -86,8 +87,8 @@ main().catch((err) => {
 });
 
 async function main() {
-  const [campus, guide, quests, styles, tips, roomData, floorDataRaw, plans, osmEntrances] = await Promise.all(
-    ['campus.json', 'guide.json', 'quests.json', 'styles.json', 'tips.json', 'rooms.json', 'floors.json', 'plans.json', 'entrances.json'].map((f) =>
+  const [campus, guide, quests, styles, tips, roomData, floorDataRaw, plans, osmEntrances, poiData] = await Promise.all(
+    ['campus.json', 'guide.json', 'quests.json', 'styles.json', 'tips.json', 'rooms.json', 'floors.json', 'plans.json', 'entrances.json', 'poi.json'].map((f) =>
       fetch(new URL(`./data/${f}`, import.meta.url)).then((r) => {
         if (!r.ok) throw new Error(`無法載入 ${f}`);
         return r.json();
@@ -110,6 +111,7 @@ async function main() {
   };
   loadingText('建立校園建築與道路…');
   const places = buildPlaces(campus, guide);
+  const pois = buildPois(campus, poiData);
   const placeById = new Map(places.map((p) => [p.id, p]));
   // 科工、機械大樓的樓層與房間改用現場平面圖（plans.json）
   const floorData = withPlans(floorDataRaw, plans);
@@ -512,6 +514,7 @@ async function main() {
   const minimap = createMinimap({
     campus,
     places,
+    pois,
     mini: $('minimap'),
     big: $('bigmap-canvas'),
     onWaypoint: (p) => {
@@ -523,15 +526,15 @@ async function main() {
       toast(`已設定目的地，約 ${Math.round(pathLength(path))} 公尺`);
     },
     onPlace: (place) => showMapCard(place),
+    onPoi: (poi) => showPoiMapCard(poi),
     hasPlan: (place) => hasFloors(place),
   });
   $('bigmap-close').onclick = closeBigMap;
-  // 大地圖圖例：建築類別顏色、任務、目的地、自己
+  // 大地圖圖例：建築類別顏色、生活機能、任務、目的地、自己
   $('bigmap-legend').innerHTML = [
     ...Object.entries(CATEGORY_COLORS).map(([k, c]) => `<div><i style="background:${c}"></i>${k}</div>`),
     '<div><i style="background:#fff;border:1.5px solid #2b3550;border-radius:1px"></i>有平面圖（點建築看）</div>',
-    '<div><i class="dot" style="background:#1f6fb5"></i>公車站</div>',
-    '<div><i class="dot" style="background:#e39a12"></i>YouBike 站</div>',
+    ...Object.values(POI_KINDS).map((k) => `<div><i class="dot" style="background:${k.color}"></i>${k.label}</div>`),
     '<div><i class="dot" style="background:#ffd23f"></i>任務地點</div>',
     '<div><i class="dot" style="background:#c04dd8"></i>目的地</div>',
     '<div><i style="background:#fff;clip-path:polygon(50% 0,100% 100%,50% 70%,0 100%)"></i>你</div>',
@@ -613,6 +616,18 @@ async function main() {
       routeToPlace(place, true);
     };
   }
+  function showPoiMapCard(poi) {
+    $('mapcard').hidden = false;
+    $('mapcard-title').textContent = poi.name;
+    $('mapcard-sub').textContent = `${poi.kindLabel}${poi.note ? `・${poi.note}` : ''}（資料來源：OpenStreetMap，實際營業與位置以現場為準）`;
+    $('mapcard-plan').hidden = true;
+    $('mapcard-go').onclick = () => {
+      $('mapcard').hidden = true;
+      if (indoor) exitIndoor(true);
+      closeBigMap();
+      routeToPoi(poi, true);
+    };
+  }
   $('btn-plan').onclick = () => indoor && openPlan(indoor.place);
   $('btn-map').onclick = () => (minimap.isBigOpen() ? closeBigMap() : openBigMap());
   $('prompt').onclick = () => interact();
@@ -681,7 +696,9 @@ async function main() {
     const parsed = parseSchedule(searchInput.value, roomPrefixes);
     // 處室、系所（註冊組、英語學系…）：照校方分佈圖
     const units = parsed ? [] : searchUnits(floorData, searchInput.value, 4).filter((u) => placeById.has(u.placeId)).map((u) => ({ kind: 'unit', ...u }));
-    results = [...(parsed ? [{ kind: 'room', parsed }] : []), ...units, ...searchPlaces(places, searchInput.value)];
+    // 生活機能點（ATM、便利商店、郵局、校內餐飲、公車站、YouBike）：離玩家近的排前面
+    const poiHits = parsed ? [] : searchPois(pois, searchInput.value, { from: playerPos(), limit: 5 }).map((poi) => ({ kind: 'poi', poi }));
+    results = [...(parsed ? [{ kind: 'room', parsed }] : []), ...units, ...searchPlaces(places, searchInput.value), ...poiHits];
     active = results.length ? 0 : -1;
     renderResults();
   });
@@ -706,7 +723,7 @@ async function main() {
       return;
     }
     if (!results.length) {
-      resultsEl.innerHTML = '<li class="empty">找不到這個地點。可以試試：誠306、註冊組、圖書館、TC112</li>';
+      resultsEl.innerHTML = '<li class="empty">找不到這個地點。可以試試：誠306、註冊組、圖書館、ATM、YouBike</li>';
     }
     results.forEach((p, i) => {
       const li = document.createElement('li');
@@ -716,6 +733,14 @@ async function main() {
       if (p.kind === 'unit') {
         li.children[0].textContent = p.label;
         li.children[1].textContent = `${placeById.get(p.placeId).name} ${floorName(p.floor)}`;
+      } else if (p.kind === 'poi') {
+        const d = Math.round(Math.hypot(p.poi.p[0] - playerPos()[0], p.poi.p[1] - playerPos()[1]));
+        li.children[0].textContent = p.poi.name;
+        li.children[1].textContent = `${p.poi.kindLabel} · 約 ${d}m`;
+        const dot = document.createElement('i');
+        dot.className = 'cat-dot';
+        dot.style.background = p.poi.color;
+        li.children[0].prepend(dot);
       } else if (p.kind === 'room') {
         const info = describeRoom(p.parsed, roomData, (id) => buildingByRef.get(id), floorData);
         li.children[0].textContent = info.ok ? `教室 ${info.code}` : info.title;
@@ -740,6 +765,7 @@ async function main() {
     searchInput.blur();
     if (place.kind === 'room') return showRoomCard(place.parsed);
     if (place.kind === 'unit') return showUnitCard(place);
+    if (place.kind === 'poi') return showPoiCard(place.poi);
     selectPlace(place, true);
   }
 
@@ -792,6 +818,31 @@ async function main() {
       selectPlace(place, true);
       routeToPlace(place, true);
       toast(`前往 ${place.name}，進門後會直接到 ${floorName(u.floor)}`);
+    };
+  }
+
+  /** 生活機能卡片（搜尋點選後顯示距離、來源與「帶我去」） */
+  function showPoiCard(poi) {
+    const card = $('roomcard');
+    card.hidden = false;
+    $('roomcard-title').textContent = poi.name;
+    $('roomcard-lines').innerHTML = '';
+    const d = Math.round(Math.hypot(poi.p[0] - playerPos()[0], poi.p[1] - playerPos()[1]));
+    for (const l of [
+      `類型：${poi.kindLabel}${poi.note ? `（${poi.note}）` : ''}`,
+      `距離目前位置約 ${d} 公尺`,
+      '資料來源：© OpenStreetMap 貢獻者（實際位置與營業狀況以現場為準）',
+    ]) {
+      const li = document.createElement('li');
+      li.textContent = l;
+      $('roomcard-lines').appendChild(li);
+    }
+    const go = $('roomcard-go');
+    go.hidden = false;
+    go.onclick = () => {
+      card.hidden = true;
+      if (indoor) exitIndoor(true);
+      routeToPoi(poi, true);
     };
   }
 
@@ -1533,8 +1584,23 @@ async function main() {
     toast(`路線約 ${Math.round(pathLength(path))} 公尺`);
   }
 
+  function routeToPoi(poi, walk) {
+    const path = findPathToPoi(grid, playerPos(), poi, findPathTo);
+    if (!path) {
+      toast('找不到可以走過去的路');
+      return;
+    }
+    if (path.length < 2) {
+      toast(`你已經在 ${poi.name} 附近了`);
+      return;
+    }
+    setRoute(path, walk, false, poi.name);
+    toast(`前往 ${poi.name}，路線約 ${Math.round(pathLength(path))} 公尺`);
+  }
+
   function setRoute(path, walk, inside = false, label = '目的地') {
     clearRoute();
+    if (!path || path.length < 2) return;
     state.route = path.slice(1);
     state.autoWalk = walk;
     if (inside) return; // 室內只自動走，不畫路線

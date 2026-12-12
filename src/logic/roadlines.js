@@ -20,6 +20,7 @@ const normal = (a, b) => {
 /** 折線往法向偏移 d 公尺，轉角用斜接（不會在折點斷開或重疊） */
 export function offsetLine(line, d) {
   const n = line.length;
+  if (n < 2) return line.map((p) => [...p]);
   return line.map((p, i) => {
     const n1 = i > 0 ? normal(line[i - 1], p) : normal(p, line[i + 1]);
     const n2 = i < n - 1 ? normal(p, line[i + 1]) : n1;
