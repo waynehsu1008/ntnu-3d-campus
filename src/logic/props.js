@@ -206,3 +206,14 @@ export function clearOfRoads(roads, clearance = 0.5) {
     return false;
   });
 }
+
+/**
+ * 判斷鏡頭是否真的鑽進該棵樹的樹冠內部（需暫時隱藏樹冠避免整片綠色貼臉遮畫面）。
+ * 僅限鏡頭水平距離小於樹冠內半徑（預設 1.45 m）且高度位於樹冠層（2.0～6.2 m）；
+ * 角色靠近樹木或一般走過樹旁時絕不觸發，且樹幹永遠不隱藏。
+ */
+export function shouldHideTreeCanopy([tx, tz], cam, { radius = 1.45, minY = 2.0, maxY = 6.2 } = {}) {
+  if (!cam) return false;
+  if (cam.y < minY || cam.y > maxY) return false;
+  return Math.hypot(tx - cam.x, tz - cam.z) < radius;
+}

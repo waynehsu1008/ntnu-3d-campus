@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { pointInPolygon, bbox, distance } from '../logic/geometry.js';
 import { offsetLine } from '../logic/roadlines.js';
+import { shouldHideTreeCanopy } from '../logic/props.js';
 import { ANIME_PALETTE } from '../logic/animeStyle.js';
 import { attachInstancedOutline } from './animeStyle.js';
 
@@ -89,28 +90,28 @@ export function addTrees(scene, points, highQuality) {
     scene.add(mesh);
     scene.add(attachInstancedOutline(mesh, mesh === trunks ? 0.028 : 0.06));
   }
-  // 鏡頭鑽進樹冠時，把那棵樹全部 5 個零件（含尖頂樹圓錐與側冠，描邊共享 instanceMatrix 自動同步）一起縮成 0
-  const allMeshes = [trunks, crowns, tops, sides, cones];
+  // 只有鏡頭真正鑽進樹冠內部（< 1.45m 且在樹冠高度層）才暫時隱藏樹冠避免整片綠色遮畫面；
+  // 角色貼近樹旁時絕不讓樹消失，且樹幹永遠保留在原地
+  const canopyMeshes = [crowns, tops, sides, cones];
   const hidden = new Set();
   const zero = new THREE.Matrix4().makeScale(0, 0, 0);
   return {
-    meshes: allMeshes,
-    hideNear(cam, radius = 4.8) {
+    meshes: [trunks, ...canopyMeshes],
+    hideNear(cam, radius = 1.45) {
       let changed = false;
-      points.forEach(([x, z], i) => {
-        const near = Math.hypot(x - cam.x, z - cam.z) < radius && cam.y < 8;
+      points.forEach((pt, i) => {
+        const near = shouldHideTreeCanopy(pt, cam, { radius });
         if (near === hidden.has(i)) return;
         changed = true;
         if (near) hidden.add(i);
         else hidden.delete(i);
         const bm = baseMatrices[i];
-        trunks.setMatrixAt(i, near ? zero : bm);
         crowns.setMatrixAt(i, near || isColumnar[i] ? zero : bm);
         tops.setMatrixAt(i, near || isColumnar[i] ? zero : bm);
         sides.setMatrixAt(i, near || !hasSide[i] ? zero : bm);
         cones.setMatrixAt(i, near || !isColumnar[i] ? zero : bm);
       });
-      if (changed) for (const mesh of allMeshes) mesh.instanceMatrix.needsUpdate = true;
+      if (changed) for (const mesh of canopyMeshes) mesh.instanceMatrix.needsUpdate = true;
     },
   };
 }
