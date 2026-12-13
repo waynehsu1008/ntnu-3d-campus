@@ -146,8 +146,22 @@ export function addLibraryDetails(scene, building, wall) {
   const cx = (minX + maxX) / 2;
   const cz = (minZ + maxZ) / 2;
   const topY = Math.max(...(building.parts ?? [building]).map((p) => p.height));
+  // 依圖書館南側面向和平東路之長邊計算建物實際旋轉角度，讓屋頂天窗與 NTNU 字牌完全平行牆面
+  let bestLen = 0;
+  let libYaw = 0;
+  for (let i = 0; i < poly.length; i++) {
+    const p0 = poly[i];
+    const p1 = poly[(i + 1) % poly.length];
+    const dx = p1[0] - p0[0];
+    const dz = p1[1] - p0[1];
+    const l = Math.hypot(dx, dz);
+    if (l > bestLen && Math.abs(dx) > Math.abs(dz)) {
+      bestLen = l;
+      libYaw = Math.atan2(-dz, dx);
+    }
+  }
 
-  // 1. 南立面西塔樓頂白色「NTNU」字牌（面向和平東路 +z）
+  // 1. 南立面西塔樓頂白色「NTNU」字牌（對齊南牆角度面向和平東路）
   const ntnuCanvas = document.createElement('canvas');
   ntnuCanvas.width = 256;
   ntnuCanvas.height = 96;
@@ -167,15 +181,17 @@ export function addLibraryDetails(scene, building, wall) {
     new THREE.MeshBasicMaterial({ map: ntnuTex, transparent: true }),
   );
   ntnuSign.position.set(minX + (maxX - minX) * 0.22, topY - 2.4, maxZ + 0.14);
+  ntnuSign.rotation.y = libYaw;
   scene.add(ntnuSign);
 
-  // 2. 屋頂中央大型透光採光天窗
+  // 2. 屋頂中央大型透光採光天窗（旋轉對齊建物主軸）
   const skyW = Math.min(18, (maxX - minX) * 0.36);
   const skyD = Math.min(14, (maxZ - minZ) * 0.34);
   const frameMat = new THREE.MeshLambertMaterial({ color: 0x52575c });
   const glassMat = new THREE.MeshLambertMaterial({ color: 0x8fb5c9, emissive: 0x1a3040, emissiveIntensity: 0.25 });
   const skylight = new THREE.Group();
   skylight.position.set(cx, topY + 0.35, cz);
+  skylight.rotation.y = libYaw;
   box(skyW, 0.7, skyD, frameMat, 0, 0, 0, skylight);
   box(skyW - 0.8, 0.25, skyD - 0.8, glassMat, 0, 0.42, 0, skylight);
   for (let i = -2; i <= 2; i++) box(0.22, 0.32, skyD - 0.6, frameMat, (skyW / 6) * i, 0.45, 0, skylight);
@@ -716,6 +732,517 @@ export function addZongheArcade(scene, wall, layout) {
     }
     group.add(booth);
   }
+
+  scene.add(group);
+  return group;
+}
+
+/** 樂智樓（H103）1 樓全家便利商店、臺北師大郵局、師大學生餐廳門面貼圖 */
+function lezhiShopTexture(shop) {
+  return makeCanvasTex(512, 320, (g, w, h) => {
+    const signH = 88;
+    g.fillStyle = shop.bg;
+    g.fillRect(0, 0, w, signH);
+
+    // 品牌色條
+    if (shop.kind === 'familymart') {
+      g.fillStyle = '#009944';
+      g.fillRect(0, 0, w, 16);
+      g.fillStyle = '#0071bc';
+      g.fillRect(0, signH - 14, w, 14);
+    } else if (shop.kind === 'post') {
+      g.fillStyle = '#006b3f';
+      g.fillRect(0, 0, w, signH);
+      g.fillStyle = '#ffffff';
+      g.beginPath();
+      g.arc(54, signH / 2, 24, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = '#006b3f';
+      g.font = 'bold 26px "Microsoft JhengHei", sans-serif';
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.fillText('郵', 54, signH / 2 + 1);
+    } else {
+      g.fillStyle = shop.accent;
+      g.fillRect(0, 0, w, 14);
+      g.fillRect(0, signH - 8, w, 8);
+    }
+
+    g.fillStyle = shop.kind === 'post' ? '#ffffff' : shop.fg;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    const cx = shop.kind === 'post' ? w / 2 + 24 : w / 2;
+    g.font = 'bold 34px "Microsoft JhengHei", sans-serif';
+    g.fillText(shop.name, cx, 36);
+    if (shop.sub) {
+      g.fillStyle = shop.kind === 'post' ? '#dff5e8' : shop.accent;
+      g.font = 'bold 17px "Microsoft JhengHei", sans-serif';
+      g.fillText(shop.sub, cx, 66);
+    }
+
+    // 落地玻璃櫥窗
+    const winY = signH + 6;
+    const winH = h - winY;
+    const grad = g.createLinearGradient(0, winY, 0, h);
+    if (shop.kind === 'canteen') {
+      grad.addColorStop(0, '#5a3a22');
+      grad.addColorStop(1, '#c8894c');
+    } else if (shop.kind === 'post') {
+      grad.addColorStop(0, '#2a4538');
+      grad.addColorStop(1, '#688c79');
+    } else {
+      grad.addColorStop(0, '#29404d');
+      grad.addColorStop(1, '#7fa6b8');
+    }
+    g.fillStyle = grad;
+    g.fillRect(0, winY, w, winH);
+
+    // 室內陳列／燈箱反光與自動門框
+    g.fillStyle = 'rgba(255,250,232,0.22)';
+    g.fillRect(22, winY + 26, w * 0.42, 42);
+    g.fillRect(w * 0.56, winY + 26, w * 0.36, 42);
+    g.strokeStyle = '#d5dbe0';
+    g.lineWidth = 4;
+    for (const mx of [w * 0.28, w * 0.5, w * 0.74]) {
+      g.beginPath(); g.moveTo(mx, winY); g.lineTo(mx, h); g.stroke();
+    }
+    g.fillStyle = '#333a40';
+    g.fillRect(0, h - 14, w, 14);
+  });
+}
+
+/**
+ * 師大樂智樓（H103）1 樓商店街：全家便利商店、臺北師大郵局、師大學生餐廳與經典綠紅雙筒郵筒
+ */
+export function addLezhiArcade(scene, wall, layout) {
+  const yaw = yawOf(wall.out);
+  const { a, along, out, len } = wall;
+  const pt = (s, d = 0) => [a[0] + along[0] * s + out[0] * d, a[1] + along[1] * s + out[1] * d];
+  const group = new THREE.Group();
+
+  const shopH = 3.85;
+  for (const shop of layout.shops) {
+    const tex = lezhiShopTexture(shop);
+    const mat = new THREE.MeshLambertMaterial({
+      map: tex,
+      emissive: 0xfff5e4,
+      emissiveMap: tex,
+      emissiveIntensity: 0.24,
+    });
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(shop.width - 0.1, shopH), mat);
+    m.position.set(shop.center[0], shopH / 2 + 0.03, shop.center[1]);
+    m.rotation.y = yaw;
+    group.add(m);
+  }
+
+  const beamMat = new THREE.MeshLambertMaterial({ color: 0xdcd8cf });
+  const midWall = pt(len / 2, 0.38);
+  const beam = new THREE.Mesh(new THREE.BoxGeometry(len + 0.3, 0.36, 0.78), beamMat);
+  beam.position.set(midWall[0], 4.02, midWall[1]);
+  beam.rotation.y = yaw;
+  group.add(beam);
+
+  const colMat = new THREE.MeshLambertMaterial({ color: 0xcfcac0 });
+  for (const { p } of layout.pillars) {
+    const col = new THREE.Mesh(new THREE.BoxGeometry(0.4, 3.9, 0.48), colMat);
+    col.position.set(p[0], 1.95, p[1]);
+    col.rotation.y = yaw;
+    col.castShadow = true;
+    group.add(col);
+  }
+
+  // 郵局門口經典綠＋紅雙筒郵筒
+  if (layout.postBox) {
+    const boxG = new THREE.Group();
+    boxG.position.set(layout.postBox[0], 0.03, layout.postBox[1]);
+    boxG.rotation.y = yaw;
+    const base = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.12, 0.35), new THREE.MeshLambertMaterial({ color: 0x555b62 }));
+    base.position.y = 0.06;
+    boxG.add(base);
+    for (const [dx, col] of [[-0.18, 0x007a4d], [0.18, 0xc0392b]]) {
+      const tube = new THREE.Mesh(new THREE.BoxGeometry(0.28, 1.08, 0.26), new THREE.MeshLambertMaterial({ color: col }));
+      tube.position.set(dx, 0.66, 0);
+      tube.castShadow = true;
+      const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.28, 10), new THREE.MeshLambertMaterial({ color: col }));
+      cap.rotation.x = Math.PI / 2;
+      cap.position.set(dx, 1.2, 0);
+      boxG.add(tube, cap);
+    }
+    group.add(boxG);
+  }
+
+  scene.add(group);
+  return group;
+}
+
+/**
+ * 校門口水池「水平方」精緻造景：花崗岩池壁＋石材壓頂、深淺水層＋流動水紋、中央雙層噴泉石盤與動態水花
+ * 回傳 { update(dt) } 供主迴圈驅動水波與噴泉脈動
+ */
+export function addCampusPond(scene, poly) {
+  const group = new THREE.Group();
+  let cx = 0;
+  let cz = 0;
+  for (const [x, z] of poly) {
+    cx += x;
+    cz += z;
+  }
+  cx /= poly.length;
+  cz /= poly.length;
+  const radius = poly.reduce((s, [x, z]) => s + Math.hypot(x - cx, z - cz), 0) / poly.length;
+
+  // 1. 深青藍池底與半透明流動水紋水面
+  const shape = new THREE.Shape(poly.map(([x, z]) => new THREE.Vector2(x, -z)));
+  const floorGeo = new THREE.ShapeGeometry(shape);
+  floorGeo.rotateX(-Math.PI / 2);
+  const bedMat = new THREE.MeshLambertMaterial({ color: 0x1e4c63 });
+  const bed = new THREE.Mesh(floorGeo, bedMat);
+  bed.position.y = 0.04;
+  group.add(bed);
+
+  const waterTex = makeCanvasTex(256, 256, (g, w, h) => {
+    g.fillStyle = '#3c8eb5';
+    g.fillRect(0, 0, w, h);
+    g.strokeStyle = 'rgba(215, 245, 255, 0.35)';
+    g.lineWidth = 3;
+    for (let i = 0; i < 18; i++) {
+      const rx = (i * 53) % w;
+      const ry = (i * 79) % h;
+      g.beginPath();
+      g.ellipse(rx, ry, 28, 10, 0.3, 0, Math.PI * 2);
+      g.stroke();
+    }
+  });
+  waterTex.wrapS = waterTex.wrapT = THREE.RepeatWrapping;
+  waterTex.repeat.set(4, 4);
+  const waterMat = new THREE.MeshLambertMaterial({
+    map: waterTex,
+    transparent: true,
+    opacity: 0.78,
+    emissive: 0x10384c,
+    emissiveIntensity: 0.3,
+  });
+  const waterMesh = new THREE.Mesh(floorGeo, waterMat);
+  waterMesh.position.y = 0.28;
+  group.add(waterMesh);
+
+  // 2. 花崗岩矮牆池壁＋淺米白石材壓頂
+  const wallMat = new THREE.MeshLambertMaterial({ color: 0x6f757c });
+  const capMat = new THREE.MeshLambertMaterial({ color: 0xd6d2c9 });
+  for (let i = 0; i < poly.length; i++) {
+    const [x1, z1] = poly[i];
+    const [x2, z2] = poly[(i + 1) % poly.length];
+    const segLen = Math.hypot(x2 - x1, z2 - z1);
+    if (segLen < 0.1) continue;
+    const ang = Math.atan2(x2 - x1, z2 - z1);
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.42, segLen + 0.16), wallMat);
+    wall.position.set((x1 + x2) / 2, 0.21, (z1 + z2) / 2);
+    wall.rotation.y = ang;
+    wall.castShadow = wall.receiveShadow = true;
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.07, segLen + 0.22), capMat);
+    cap.position.set((x1 + x2) / 2, 0.44, (z1 + z2) / 2);
+    cap.rotation.y = ang;
+    cap.castShadow = true;
+    group.add(wall, cap);
+  }
+
+  // 3. 中央雙層石造噴水盤＋主副動態水柱與水波漣漪環
+  const stoneMat = new THREE.MeshLambertMaterial({ color: 0x9aa0a6 });
+  const basePedestal = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.35, 0.55, 20), stoneMat);
+  basePedestal.position.set(cx, 0.28, cz);
+  const basin1 = new THREE.Mesh(new THREE.CylinderGeometry(1.65, 1.15, 0.28, 24), capMat);
+  basin1.position.set(cx, 0.65, cz);
+  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.42, 0.72, 16), stoneMat);
+  stem.position.set(cx, 1.05, cz);
+  const basin2 = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 0.5, 0.22, 20), capMat);
+  basin2.position.set(cx, 1.42, cz);
+  group.add(basePedestal, basin1, stem, basin2);
+
+  const jetMat = new THREE.MeshBasicMaterial({ color: 0xdff5ff, transparent: true, opacity: 0.72 });
+  const mainJet = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.16, 1.4, 10), jetMat);
+  mainJet.position.set(cx, 2.15, cz);
+  const sprayCap = new THREE.Mesh(new THREE.SphereGeometry(0.32, 12, 8), jetMat);
+  sprayCap.scale.set(1.3, 0.65, 1.3);
+  sprayCap.position.set(cx, 2.85, cz);
+  group.add(mainJet, sprayCap);
+
+  const sideJets = [];
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    const j = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.07, 0.9, 8), jetMat);
+    j.position.set(cx + Math.cos(a) * 0.75, 1.05, cz + Math.sin(a) * 0.75);
+    j.rotation.z = -Math.cos(a) * 0.35;
+    j.rotation.x = Math.sin(a) * 0.35;
+    group.add(j);
+    sideJets.push(j);
+  }
+
+  const rippleMat = new THREE.MeshBasicMaterial({ color: 0xeaf9ff, transparent: true, opacity: 0.5, side: THREE.DoubleSide, depthWrite: false });
+  const ripple1 = new THREE.Mesh(new THREE.RingGeometry(1.7, 1.92, 32), rippleMat);
+  ripple1.rotation.x = -Math.PI / 2;
+  ripple1.position.set(cx, 0.3, cz);
+  const ripple2 = new THREE.Mesh(new THREE.RingGeometry(2.6, 2.82, 32), rippleMat.clone());
+  ripple2.rotation.x = -Math.PI / 2;
+  ripple2.position.set(cx, 0.3, cz);
+  group.add(ripple1, ripple2);
+
+  // 4. 池邊點綴景觀石與池底暖白小燈
+  const rockMat = new THREE.MeshLambertMaterial({ color: 0x62676d });
+  const lightMat = new THREE.MeshBasicMaterial({ color: 0xffe8b0 });
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2 + 0.4;
+    const rDist = Math.max(2.2, radius - 1.3);
+    const rx = cx + Math.cos(a) * rDist;
+    const rz = cz + Math.sin(a) * rDist;
+    if (i % 2 === 0) {
+      const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.45 + (i % 3) * 0.12, 0), rockMat);
+      rock.scale.set(1.2, 0.75, 1.0);
+      rock.position.set(rx, 0.25, rz);
+      group.add(rock);
+    } else {
+      const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 6), lightMat);
+      lamp.position.set(cx + Math.cos(a) * 2.1, 0.2, cz + Math.sin(a) * 2.1);
+      group.add(lamp);
+    }
+  }
+
+  scene.add(group);
+  let t = 0;
+  return {
+    update(dt) {
+      t += dt;
+      waterTex.offset.x = (waterTex.offset.x + dt * 0.04) % 1;
+      waterTex.offset.y = (waterTex.offset.y + dt * 0.025) % 1;
+      const pulse = 1 + Math.sin(t * 6.5) * 0.12;
+      mainJet.scale.set(1, pulse, 1);
+      sprayCap.position.y = 2.8 + Math.sin(t * 6.5) * 0.14;
+      sprayCap.scale.setScalar(0.95 + Math.sin(t * 8) * 0.12);
+      for (let i = 0; i < sideJets.length; i++) {
+        sideJets[i].scale.set(1, 0.92 + Math.sin(t * 7 + i) * 0.14, 1);
+      }
+      const p1 = (t * 0.45) % 1;
+      const p2 = (t * 0.45 + 0.5) % 1;
+      ripple1.scale.setScalar(1 + p1 * 1.4);
+      ripple1.material.opacity = (1 - p1) * 0.48;
+      ripple2.scale.setScalar(1 + p2 * 1.4);
+      ripple2.material.opacity = (1 - p2) * 0.48;
+    },
+  };
+}
+
+/**
+ * 誠大樓（H106）與日光大道邊緣街景細節：1 樓紅磚騎樓柱列、貳樓餐廳落地玻璃櫥窗、與「誠正勤樸」校訓石碑
+ */
+export function addChengArcade(scene, wall) {
+  const yaw = yawOf(wall.out);
+  const { a, along, out, len } = wall;
+  const pt = (s, d = 0) => [a[0] + along[0] * s + out[0] * d, a[1] + along[1] * s + out[1] * d];
+  const group = new THREE.Group();
+
+  const brickMat = new THREE.MeshLambertMaterial({ color: 0x9b4b38 });
+  const trimMat = new THREE.MeshLambertMaterial({ color: 0xd8d2c6 });
+  const darkMat = new THREE.MeshLambertMaterial({ color: 0x2f343a });
+  const glassMat = new THREE.MeshLambertMaterial({ color: 0x67889c, transparent: true, opacity: 0.72 });
+
+  // 1 樓騎樓頂樑與紅磚柱列（沿著建築邊緣整齊排列）
+  const mid = pt(len / 2, 0.48);
+  const beam = new THREE.Mesh(new THREE.BoxGeometry(len, 0.38, 0.96), trimMat);
+  beam.position.set(mid[0], 3.85, mid[1]);
+  beam.rotation.y = yaw;
+  beam.castShadow = true;
+  group.add(beam);
+
+  const count = Math.max(4, Math.floor(len / 5.2));
+  for (let i = 0; i <= count; i++) {
+    const s = (len * i) / count;
+    const p = pt(s, 0.78);
+    const col = new THREE.Mesh(new THREE.BoxGeometry(0.46, 3.68, 0.46), brickMat);
+    col.position.set(p[0], 1.84, p[1]);
+    col.rotation.y = yaw;
+    col.castShadow = true;
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.18, 0.54), trimMat);
+    cap.position.set(p[0], 3.62, p[1]);
+    cap.rotation.y = yaw;
+    group.add(col, cap);
+  }
+
+  // 一樓連續深色鋁框落地玻璃與「貳樓餐廳」招牌燈箱
+  const glassW = Math.min(len * 0.78, 13.5);
+  const glassMid = pt(len * 0.5, 0.14);
+  const glass = new THREE.Mesh(new THREE.PlaneGeometry(glassW, 3.2), glassMat);
+  glass.position.set(glassMid[0], 1.65, glassMid[1]);
+  glass.rotation.y = yaw;
+  group.add(glass);
+
+  const signTex = makeCanvasTex(512, 128, (g, w, h) => {
+    g.fillStyle = '#2d241f';
+    g.fillRect(0, 0, w, h);
+    g.strokeStyle = '#c89e64';
+    g.lineWidth = 4;
+    g.strokeRect(6, 6, w - 12, h - 12);
+    g.fillStyle = '#f6efe4';
+    g.font = 'bold 42px "Microsoft JhengHei", sans-serif';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText('貳樓餐廳 Second Floor', w / 2, h / 2 - 12);
+    g.fillStyle = '#d6b27c';
+    g.font = '20px "Microsoft JhengHei", sans-serif';
+    g.fillText('師大路側 2F · BRUNCH & DINING', w / 2, h / 2 + 28);
+  });
+  const sign = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.95, 0.16), new THREE.MeshBasicMaterial({ map: signTex }));
+  const signPos = pt(len * 0.5, 0.25);
+  sign.position.set(signPos[0], 4.65, signPos[1]);
+  sign.rotation.y = yaw;
+  group.add(sign);
+
+  // 日光大道側「誠正勤樸」校訓石碑
+  const steleTex = makeCanvasTex(160, 384, (g, w, h) => {
+    g.fillStyle = '#8b877f';
+    g.fillRect(0, 0, w, h);
+    g.strokeStyle = '#5c5852';
+    g.lineWidth = 6;
+    g.strokeRect(8, 8, w - 16, h - 16);
+    g.fillStyle = '#f7e5b7';
+    g.font = 'bold 54px "DFKai-SB", "Noto Serif TC", serif';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    ['誠', '正', '勤', '樸'].forEach((ch, idx) => g.fillText(ch, w / 2, 72 + idx * 78));
+  });
+  const stelePos = pt(len * 0.85, 1.85);
+  const steleBase = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.28, 0.7), darkMat);
+  steleBase.position.set(stelePos[0], 0.14, stelePos[1]);
+  steleBase.rotation.y = yaw;
+  const stele = new THREE.Mesh(new THREE.BoxGeometry(0.75, 1.85, 0.34), [
+    trimMat, trimMat, trimMat, trimMat,
+    new THREE.MeshLambertMaterial({ map: steleTex }),
+    trimMat,
+  ]);
+  stele.position.set(stelePos[0], 1.2, stelePos[1]);
+  stele.rotation.y = yaw;
+  stele.castShadow = true;
+  group.add(steleBase, stele);
+
+  scene.add(group);
+  return group;
+}
+
+/**
+ * 師大夜市街景立體招牌與經典攤位（燈籠滷味紅燈籠、師園鹽酥雞、許記生煎包、巷弄直立燈箱招牌）
+ */
+export function addNightMarketDetails(scene, entries, nightMats) {
+  const group = new THREE.Group();
+  const bracketMat = new THREE.MeshLambertMaterial({ color: 0x2c3036 });
+  const bladeLabels = [
+    ['鹽酥雞', '#d99b16', '#9b1c14'],
+    ['滷味', '#8b1e16', '#ffd980'],
+    ['古著', '#3b4a54', '#f4efe6'],
+    ['飲料', '#276e49', '#ffffff'],
+    ['韓食', '#4d3632', '#ffe0a3'],
+    ['泰式', '#1f6b64', '#fff5d6'],
+    ['服飾', '#2d333b', '#f2e8cf'],
+  ];
+
+  // 預先建立共用直立招牌材質（7 種配色）
+  const bladeMats = bladeLabels.map(([text, bg, fg]) => {
+    const tex = makeCanvasTex(96, 256, (g, w, h) => {
+      g.fillStyle = bg;
+      g.fillRect(0, 0, w, h);
+      g.strokeStyle = 'rgba(255,255,255,0.6)';
+      g.lineWidth = 4;
+      g.strokeRect(4, 4, w - 8, h - 8);
+      g.fillStyle = fg;
+      g.font = 'bold 34px "Microsoft JhengHei", sans-serif';
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      const chars = [...text];
+      const step = Math.min(58, (h - 36) / chars.length);
+      const startY = h / 2 - ((chars.length - 1) * step) / 2;
+      chars.forEach((ch, idx) => g.fillText(ch, w / 2, startY + idx * step));
+    });
+    const mat = new THREE.MeshLambertMaterial({
+      map: tex,
+      emissive: 0xffffff,
+      emissiveMap: tex,
+      emissiveIntensity: 0,
+    });
+    if (nightMats) nightMats.push(mat);
+    return mat;
+  });
+
+  const lanternMat = new THREE.MeshLambertMaterial({
+    color: 0xd9261c,
+    emissive: 0xff4422,
+    emissiveIntensity: 0.35,
+  });
+  if (nightMats) nightMats.push(lanternMat);
+
+  entries.forEach(({ building, spec, wall }, idx) => {
+    if (!wall || !spec) return;
+    const yaw = yawOf(wall.out);
+    const { a, along, out, len } = wall;
+    const pt = (s, d = 0) => [a[0] + along[0] * s + out[0] * d, a[1] + along[1] * s + out[1] * d];
+
+    // 1. 燈籠滷味：簷下高掛整排紅燈籠
+    if (spec.landmark === 'lanternLuwei') {
+      const count = Math.max(4, Math.min(7, Math.floor(len / 1.4)));
+      for (let i = 0; i < count; i++) {
+        const s = (len * (i + 0.5)) / count;
+        const p = pt(s, 0.55);
+        const lantern = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 8), lanternMat);
+        lantern.scale.set(1, 1.25, 1);
+        lantern.position.set(p[0], 3.15, p[1]);
+        const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.08, 8), bracketMat);
+        cap.position.set(p[0], 3.45, p[1]);
+        group.add(lantern, cap);
+      }
+    }
+
+    // 2. 師園鹽酥雞：醒目黃底紅字直立招牌
+    if (spec.landmark === 'shiyuanChicken') {
+      const tex = makeCanvasTex(96, 256, (g, w, h) => {
+        g.fillStyle = '#e5ad15';
+        g.fillRect(0, 0, w, h);
+        g.strokeStyle = '#a31b14';
+        g.lineWidth = 5;
+        g.strokeRect(4, 4, w - 8, h - 8);
+        g.fillStyle = '#a31b14';
+        g.font = 'bold 30px "Microsoft JhengHei", sans-serif';
+        g.textAlign = 'center';
+        g.textBaseline = 'middle';
+        ['師', '園', '鹽', '酥', '雞'].forEach((ch, ci) => g.fillText(ch, w / 2, 34 + ci * 46));
+      });
+      const mat = new THREE.MeshLambertMaterial({ map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0 });
+      if (nightMats) nightMats.push(mat);
+      const pos = pt(Math.min(1.2, len * 0.2), 0.55);
+      const sign = new THREE.Mesh(new THREE.BoxGeometry(0.16, 2.3, 0.72), [mat, mat, bracketMat, bracketMat, bracketMat, bracketMat]);
+      sign.position.set(pos[0], 4.6, pos[1]);
+      sign.rotation.y = yaw;
+      group.add(sign);
+    }
+
+    // 3. 許記生煎包：街角遮雨棚與煎台燈箱
+    if (spec.landmark === 'xujiBun') {
+      const pos = pt(len * 0.5, 0.55);
+      const awning = new THREE.Mesh(new THREE.BoxGeometry(Math.min(len * 0.7, 4.2), 0.16, 1.15), new THREE.MeshLambertMaterial({ color: 0xc43e2b }));
+      awning.position.set(pos[0], 2.95, pos[1]);
+      awning.rotation.y = yaw;
+      group.add(awning);
+    }
+
+    // 4. 巷弄直立燈箱招牌
+    if (spec.hasBladeSign && spec.landmark !== 'shiyuanChicken') {
+      const bMat = bladeMats[(idx + Math.round(building.height)) % bladeMats.length];
+      const pos = pt(len * 0.25, 0.52);
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.52), bracketMat);
+      arm.position.set(pos[0], 4.6, pos[1]);
+      arm.rotation.y = yaw;
+      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.85, 0.58), [bMat, bMat, bracketMat, bracketMat, bracketMat, bracketMat]);
+      blade.position.set(pos[0], 4.6, pos[1]);
+      blade.rotation.y = yaw;
+      blade.castShadow = true;
+      group.add(arm, blade);
+    }
+  });
 
   scene.add(group);
   return group;

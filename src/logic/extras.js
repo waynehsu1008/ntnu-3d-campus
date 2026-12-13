@@ -153,3 +153,40 @@ export function zongheArcadeLayout(wall) {
 
   return { shops, pillars, umbrellas, pylons, phoneBooth, lobby, colliders };
 }
+
+/** 師大樂智樓（H103）1 樓商店街門面配置（由北到南面向師大路側：全家、郵局、學餐） */
+export const LEZHI_SHOPS = [
+  { id: 'familymart', name: '全家 FamilyMart', sub: '24H 便利商店 · ATM', span: 0.34, kind: 'familymart', bg: '#f6faf7', fg: '#0071bc', accent: '#009944' },
+  { id: 'post', name: '中華郵政 臺北師大郵局', sub: '郵政 · 儲匯 · ATM', span: 0.32, kind: 'post', bg: '#f4f8f5', fg: '#006b3f', accent: '#008c4f' },
+  { id: 'canteen', name: '師大學生餐廳', sub: '自助餐 · 麵食 · 午餐便當', span: 0.34, kind: 'canteen', bg: '#f7f1e8', fg: '#7c3416', accent: '#d96b27' },
+];
+
+/**
+ * 依樂智樓東牆幾何算出 1 樓全家／郵局／學餐門面、騎樓柱列與郵筒位置（純函式）
+ */
+export function lezhiArcadeLayout(wall) {
+  const { a, along, out, len } = wall;
+  const pt = (s, d = 0) => [a[0] + along[0] * s + out[0] * d, a[1] + along[1] * s + out[1] * d];
+
+  const shops = [];
+  let acc = 0;
+  for (const shop of LEZHI_SHOPS) {
+    const start = acc * len;
+    const width = shop.span * len;
+    const centerS = start + width / 2;
+    shops.push({ ...shop, start, width, centerS, center: pt(centerS, 0.16) });
+    acc += shop.span;
+  }
+
+  const pillars = [];
+  for (let i = 0; i <= 8; i++) {
+    const s = (len * i) / 8;
+    pillars.push({ s, p: pt(s, 0.36) });
+  }
+
+  const postShop = shops.find((s) => s.id === 'post');
+  const postBox = postShop ? pt(postShop.start + postShop.width * 0.82, 1.35) : pt(len * 0.5, 1.35);
+  const colliders = [post(postBox, 0.35)];
+
+  return { shops, pillars, postBox, colliders };
+}

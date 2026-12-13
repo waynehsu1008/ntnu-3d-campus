@@ -53,5 +53,32 @@ export function gateFixtures(gate, pillarSize = 1.0) {
   const len = Math.min(2.4, gate.opening * 0.25);
   const folded = { center: [pillars[0][0] + along[0] * (inset + len / 2) - out[0] * 0.3, pillars[0][1] + along[1] * (inset + len / 2) - out[1] * 0.3], len };
   const sign = { center: [pillars[1][0] + out[0] * (pillarSize / 2 + 0.03), pillars[1][1] + out[1] * (pillarSize / 2 + 0.03)] };
-  return { pillars, pillarSize, folded, sign };
+  // 中央車道電動柵欄（左右兩側保留行人小入口寬度 pedestrianGap）
+  const span = Math.hypot(pillars[1][0] - pillars[0][0], pillars[1][1] - pillars[0][1]);
+  const pedestrianGap = Math.min(2.0, Math.max(1.4, span * 0.16));
+  const laneHalf = Math.max(1.8, span / 2 - pillarSize / 2 - pedestrianGap);
+  return { pillars, pillarSize, folded, sign, pedestrianGap, laneHalf };
+}
+
+/** 計算校門電動柵欄應抬起的角度（0 = 放下阻擋車道，1 = 完全升起放行） */
+export function barrierLiftTarget(gate, playerPos, triggerDist = 7.5) {
+  if (!gate || !playerPos) return 0;
+  const d = Math.hypot(playerPos[0] - gate.center[0], playerPos[1] - gate.center[1]);
+  return d <= triggerDist ? 1 : 0;
+}
+
+/** 圖書館校區和平東路入口（雙車道出入口＋中央分隔島＋兩側行人小入口）幾何資訊 */
+export function libraryGateSpec() {
+  // 依圖書館校區雙車道（w206087119 / w592105245）由北往南朝和平東路一段方向向量 [-0.15, +0.99]
+  const len = Math.hypot(-0.15, 0.99);
+  const out = [-0.15 / len, 0.99 / len];
+  const along = [out[1], -out[0]];
+  return {
+    center: [85.0, -86.5],
+    out,
+    along,
+    medianHalf: 1.6,
+    laneHalf: 6.9,
+    pedestrianGap: 1.6,
+  };
 }

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { computeAnimePose, blinkWeight, cadenceHz } from '../src/logic/pose.js';
+import { computeAnimePose, blinkWeight, cadenceHz, solveLegIK } from '../src/logic/pose.js';
 
 test('站立時雙臂自然垂下（不是 T-pose）、雙腿微開垂直不內夾', () => {
   const pose = computeAnimePose({ phase: 0, clock: 0, moveBlend: 0, runBlend: 0 });
@@ -56,6 +56,24 @@ test('揮手動作會把右臂舉高且隨時間左右擺動', () => {
   assert.notEqual(a.bones.J_Bip_R_LowerArm[2], b.bones.J_Bip_R_LowerArm[2], '前臂應左右揮動');
 });
 
+test('坐姿動作會抬高大腿、彎曲膝蓋並降低骨盆高度', () => {
+  const sit = computeAnimePose({ phase: 0, clock: 0, moveBlend: 0, runBlend: 0, sitBlend: 1 });
+  assert.ok(sit.bones.J_Bip_L_UpperLeg[0] > 1.3, '坐姿大腿應向前抬起');
+  assert.ok(sit.bones.J_Bip_L_LowerLeg[0] < -1.3, '坐姿小腿應向下彎曲');
+  assert.ok(sit.hipOffsetY < -0.3, '坐姿骨盆應下降貼合椅面');
+});
+
+test('騎腳踏車動作會前傾握把、貼合座墊且上死點抬腿時膝蓋彎更深', () => {
+  const top = computeAnimePose({ phase: 0, clock: 0, moveBlend: 1, runBlend: 0, rideBlend: 1 });
+  const bottom = computeAnimePose({ phase: Math.PI, clock: 0.2, moveBlend: 1, runBlend: 0, rideBlend: 1 });
+  assert.ok(top.bones.J_Bip_L_UpperArm[0] > 0.9, '騎車雙手應前伸握把');
+  assert.ok(top.bones.J_Bip_C_Spine[0] < -0.18, '騎車軀幹應明顯前傾');
+  assert.ok(top.hipOffsetY >= 0 && top.hipOffsetY <= 0.08, '騎車骨盆應貼合座墊而非浮空');
+  assert.ok(top.bones.J_Bip_L_UpperLeg[0] > bottom.bones.J_Bip_L_UpperLeg[0], '上死點大腿應比下死點抬高');
+  assert.ok(top.bones.J_Bip_L_LowerLeg[0] < bottom.bones.J_Bip_L_LowerLeg[0], '上死點膝蓋應比下死點彎更深');
+  assert.ok(top.bones.J_Bip_L_LowerLeg[0] < 0 && bottom.bones.J_Bip_L_LowerLeg[0] < 0, '踩踏時膝蓋不反折');
+});
+
 test('眨眼權重在 0～1 之間，平時張眼、週期性閉眼', () => {
   let maxBlink = 0;
   let zeros = 0;
@@ -67,4 +85,23 @@ test('眨眼權重在 0～1 之間，平時張眼、週期性閉眼', () => {
   }
   assert.ok(maxBlink > 0.8, '週期內應完整眨眼');
   assert.ok(zeros > 100, '大多數時間應張眼');
+});
+
+test('solveLegIK 精確解算使腳踝貼合目標踏板座標（誤差 < 1mm）', () => {
+  const hipY = 0.86;
+  const hipZ = -0.02;
+  const thighLen = 0.4;
+  const shinLen = 0.39;
+  for (let i = 0; i < 16; i++) {
+    const ph = (i / 16) * Math.PI * 2;
+    const targetY = 0.36 + 0.14 * Math.cos(ph) + 0.065;
+    const targetZ = 0.08 + 0.14 * Math.sin(ph);
+    const { hipX, kneeX, footX } = solveLegIK({ hipY, hipZ, targetY, targetZ, thighLen, shinLen });
+    // 正向運動學驗算腳踝座標
+    const ankleY = hipY - thighLen * Math.cos(hipX) - shinLen * Math.cos(hipX + kneeX);
+    const ankleZ = hipZ + thighLen * Math.sin(hipX) + shinLen * Math.sin(hipX + kneeX);
+    assert.ok(Math.abs(ankleY - targetY) < 1e-3, `Y 誤差過大：${ankleY} vs ${targetY}`);
+    assert.ok(Math.abs(ankleZ - targetZ) < 1e-3, `Z 誤差過大：${ankleZ} vs ${targetZ}`);
+    assert.ok(Math.abs(hipX + kneeX + footX) < 1e-6, '腳底應保持水平');
+  }
 });

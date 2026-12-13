@@ -11,17 +11,21 @@ import { buildPois, searchPois, findPathToPoi, POI_KINDS } from './logic/poi.js'
 import { isQuestComplete, questProgress, visitPlace, nextQuest } from './logic/quests.js';
 import { loadSave, writeSave, clearSave } from './logic/save.js';
 import { MassBuilder, addBuilding } from './scene/buildings.js';
-import { historicBrickFacade, modernTileFacade, ribbonFacade, titaniumFacade, dormFacade, hallFacade, creamFacade, techBrickFacade, libraryBrickFacade, campusRedGridFacade, verticalBrickPiersFacade, salmonTowerFacade, brickGymFacade, clinicBrickFacade, lezhiGrayFacade, zongheTowerFacade, slateCortenFacade, slateRoofTexture, graniteBayFacade } from './scene/textures.js';
+import { historicBrickFacade, adminBrickFacade, auditoriumBrickFacade, modernTileFacade, ribbonFacade, titaniumFacade, dormFacade, dormMaleFacade, hallFacade, creamFacade, techBrickFacade, libraryBrickFacade, campusRedGridFacade, chengBrickFacade, zhengBrickFacade, qinBrickFacade, puBrickFacade, verticalBrickPiersFacade, salmonTowerFacade, brickGymFacade, clinicBrickFacade, lezhiGrayFacade, zongheTowerFacade, slateCortenFacade, slateRoofTexture, graniteBayFacade } from './scene/textures.js';
 import { buildEntrance, buildTower } from './scene/landmarks.js';
 import { windowMask } from './scene/textures.js';
 import { sunState, mixColor, TIME_MODES, nextTimeMode } from './logic/daytime.js';
+import { BGM_TRACK, BGM_STORAGE_KEY, parseBgmMuted, serializeBgmMuted, clampVolume, shouldAutoStartBgm, bgmButtonState } from './logic/bgm.js';
+import { BIKE_SPEED_MULTIPLIER, nearestBench, nearestBikeStation, parkedBikeSpot, nearestParkedBike, promptForOutdoor } from './logic/interact.js';
+import { SAFETY_SCORE_INIT, RED_LIGHT_PENALTY, checkRedLightViolation, hitMovingVehicle, pickTrafficScold } from './logic/trafficRule.js';
+import { PLAY_BOUNDS, buildingInPlayArea, clampToPlayArea } from './logic/bounds.js';
 import { pickLine } from './logic/dialogue.js';
 import { tidyCrossings, busBays } from './logic/roadmarks.js';
 import { applyPassages } from './logic/passages.js';
 import { roadLines, offsetLine } from './logic/roadlines.js';
 import { createPlanViewer } from './scene/planview.js';
 import { addTrackDetails } from './scene/sportsfield.js';
-import { campusProps, streetTrees, hedgeSpots, clearTrees, lawnCurbs, clearOfRoads } from './logic/props.js';
+import { campusProps, streetTrees, hedgeSpots, clearTrees, tidyTrees, lawnCurbs, clearOfRoads } from './logic/props.js';
 import { pointInPolygon } from './logic/geometry.js';
 import { addCampusProps, addHedges, addLawnCurbs } from './scene/props.js';
 import { clampTarget } from './logic/mapview.js';
@@ -29,22 +33,23 @@ import { planPhoto } from './logic/floors.js';
 import { styleFor, seedOf } from './logic/styles.js';
 import { brickFacade, cityFacades, roofTexture, asphaltTexture, campusDriveTexture, pavingTexture, grassTexture, trackTexture } from './scene/textures.js';
 import { scatterTrees, addTrees, addCrossings, addRoadLines, addLamps, addBarriers, addRooftops, addVerticalSigns, addTreePits } from './scene/streetscape.js';
-import { shopfrontTexture } from './scene/textures.js';
-import { createCharacter, preloadCharacterModel } from './scene/character.js';
+import { shopfrontTexture, nightMarketShopTextures, nightMarketUpperFacades } from './scene/textures.js';
+import { nightMarketBuildingSpec } from './logic/nightmarket.js';
+import { createCharacter, preloadCharacterModel, createYouBikeMesh } from './scene/character.js';
 import { PLAYER_SPEED } from './logic/gait.js';
 import { shouldFollow, followYaw, turnToward } from './logic/camera.js';
 import { campusBarriers, campusColliders, roomColliders, createColliders, moveCircle, blocked, post, boxCapsule } from './logic/collision.js';
-import { findGate, gateFixtures } from './logic/gate.js';
+import { findGate, gateFixtures, libraryGateSpec } from './logic/gate.js';
 import { parseSchedule, describeRoom, knownSerials, prefixOf, floorsFromHeight } from './logic/rooms.js';
 import { buildFloorLayout, nearestDoor, doorFront } from './logic/floorplan.js';
 import { floorList, floorDoors, floorLabel, floorName, floorNum, searchUnits, unitInterior, withPlans } from './logic/floors.js';
 import { doorFromSpec, osmDoorsFor } from './logic/entrances.js';
 import { buildPlanFloor, planObstacles, planRects, roomAt } from './logic/planfloor.js';
 import { buildPlanScene } from './scene/planfloor.js';
-import { addCampusGate, addBrickWalls, plainBrickTexture, GUARD_HEIGHT } from './scene/gate.js';
+import { addCampusGate, addLibraryGate, addBrickWalls, plainBrickTexture, GUARD_HEIGHT } from './scene/gate.js';
 import { addRoadDetails } from './scene/roaddetails.js';
-import { entranceWall, colonnadePosts, acUnitSpots, museumPortal, postColliders, zongheArcadeLayout } from './logic/extras.js';
-import { addColonnade, addAcUnits, addMuseumPortal, addLibraryDetails, addZongheArcade } from './scene/extras.js';
+import { entranceWall, colonnadePosts, acUnitSpots, museumPortal, postColliders, zongheArcadeLayout, lezhiArcadeLayout } from './logic/extras.js';
+import { addColonnade, addAcUnits, addMuseumPortal, addLibraryDetails, addZongheArcade, addLezhiArcade, addCampusPond, addChengArcade, addNightMarketDetails } from './scene/extras.js';
 import { createHeightField, firstBlock } from './logic/heightfield.js';
 import { createRunDetector, stickVector } from './logic/input.js';
 import { buildInterior, interiorTypeFor, interiorObstacles, interiorBounds } from './logic/interior.js';
@@ -104,7 +109,11 @@ async function main() {
   campus.tunnels = [];
   campus.roads = campus.roads.filter((r) => !isTunnel(r) && !removedStairIds.has(r.id));
   // 使用者指定拿掉的樹（科工 TD 區入口前，styles.json 的 showcase）
-  campus.trees = clearTrees(campus.trees ?? [], styles.showcase?.clearTrees);
+  const dormRing = campus.meta.campusRings[2];
+  campus.trees = tidyTrees(clearTrees(campus.trees ?? [], styles.showcase?.clearTrees), campus.roads, {
+    crossings: campus.crossings,
+    excludePolys: dormRing ? [dormRing] : [],
+  });
   // 一樓挑空的穿廊：從底下走得過去，只有柱子擋（styles.json 的 passages）
   Object.assign(campus, applyPassages(campus, styles.passages));
   const loadingText = (t) => {
@@ -144,6 +153,9 @@ async function main() {
     overview: false,
     highQuality: !matchMedia('(max-width: 720px)').matches,
     keys: new Set(),
+    sitting: null,
+    riding: false,
+    safetyScore: SAFETY_SCORE_INIT,
   };
 
   // ---------- 場景 ----------
@@ -223,7 +235,12 @@ async function main() {
   };
   for (const ring of campus.meta.campusRings) addFlat(scene, ring, paving, 0.006);
   // 壓薄各層地表高度（0.006～0.030）防止 Z-fighting 同時不吃掉角色鞋底；羅馬廣場 0.012，草坪 0.018 自然浮現
+  const ponds = [];
   for (const area of campus.areas) {
+    if (area.kind === 'water') {
+      ponds.push(addCampusPond(scene, area.poly));
+      continue;
+    }
     const y = area.kind === 'track' ? 0.024 : area.kind === 'pitch' ? 0.03 : area.kind === 'plaza' ? 0.012 : 0.018;
     addFlat(scene, area.poly, areaMat[area.kind] ?? paving, y);
   }
@@ -251,12 +268,15 @@ async function main() {
     nightMats.push(mat);
     return mat;
   };
-  const cityMats = cityFacades().map((map, i) => withWindows(new THREE.MeshLambertMaterial({ map, vertexColors: true }), ['cityTile', 'cityPlaster', 'cityGlass'][i]));
+  const CITY_FACADE_NAMES = ['cityTile', 'cityPlaster', 'cityGlass', 'cityRedBrick', 'cityGreenTile', 'cityWashStone', 'cityModernGrid'];
+  const cityMats = cityFacades().map((map, i) => withWindows(new THREE.MeshLambertMaterial({ map, vertexColors: true }), CITY_FACADE_NAMES[i]));
   // 依參考照片的校內立面樣式
   const facadeTex = {
-    historicBrick: historicBrickFacade(), modernTile: modernTileFacade(), ribbon: ribbonFacade(), titanium: titaniumFacade(),
-    dorm: dormFacade(), hall: hallFacade(), cream: creamFacade(), techBrick: techBrickFacade(), libraryBrick: libraryBrickFacade(),
-    campusRedGrid: campusRedGridFacade(), verticalBrickPiers: verticalBrickPiersFacade(), salmonTower: salmonTowerFacade(),
+    historicBrick: historicBrickFacade(), adminBrick: adminBrickFacade(), auditoriumBrick: auditoriumBrickFacade(),
+    modernTile: modernTileFacade(), ribbon: ribbonFacade(), titanium: titaniumFacade(),
+    dorm: dormFacade(), dormMale: dormMaleFacade(), hall: hallFacade(), cream: creamFacade(), techBrick: techBrickFacade(), libraryBrick: libraryBrickFacade(),
+    campusRedGrid: campusRedGridFacade(), chengBrick: chengBrickFacade(), zhengBrick: zhengBrickFacade(), qinBrick: qinBrickFacade(), puBrick: puBrickFacade(),
+    verticalBrickPiers: verticalBrickPiersFacade(), salmonTower: salmonTowerFacade(),
     brickGym: brickGymFacade(), clinicBrick: clinicBrickFacade(), lezhiGray: lezhiGrayFacade(), zongheTower: zongheTowerFacade(),
     slateCorten: slateCortenFacade(), graniteBay: graniteBayFacade(),
   };
@@ -274,7 +294,21 @@ async function main() {
   const shopTex = shopfrontTexture();
   let shopMat = new THREE.MeshLambertMaterial({ map: shopTex, vertexColors: true, emissive: 0xffffff, emissiveMap: shopTex, emissiveIntensity: 0 });
   nightMats.push(shopMat); // 夜裡店面招牌亮起來
+  const nmShopMats = nightMarketShopTextures().map((tex) => {
+    const m = new THREE.MeshLambertMaterial({ map: tex, vertexColors: true, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0 });
+    nightMats.push(m);
+    return m;
+  });
+  const nmUpperMats = nightMarketUpperFacades().map((map, i) =>
+    withWindows(new THREE.MeshLambertMaterial({ map, vertexColors: true }), `nmUpper${i}`)
+  );
+  const nmBuilders = new Map();
+  const nmEntries = [];
+  const nmRoadPts = campus.roads
+    .filter((r) => /師大路|龍泉街/.test(r.name ?? ''))
+    .flatMap((r) => r.line ?? []);
   const cityBuilders = cityMats.map(() => new MassBuilder());
+  const lockedCityBuilder = new MassBuilder();
   const campusMisc = new MassBuilder();
   const historicMisc = new MassBuilder();
   // 古蹟群附近沒有代號的小建築（校門門柱、警衛室）也用古蹟紅磚
@@ -283,24 +317,79 @@ async function main() {
   const gate = findGate(campus.buildings, campus.meta.spawn);
   const gateFx = gate && gateFixtures(gate);
   const guardIds = new Set(gate?.houses.map((h) => h.id) ?? []);
+  const libGuardHouse = campus.buildings.find((b) => b.id === 'w389641570');
+  const parkingSpots = [];
   for (const x of campus.buildings) {
     if (x.campus && x.ref) continue;
+    if (x.id === 'w389641570') continue;
     if (guardIds.has(x.id)) {
       addBuilding(historicMisc, { ...x, height: GUARD_HEIGHT, parts: undefined });
+      continue;
+    }
+    if (x.campus && /停車場/.test(x.name ?? '')) {
+      const cx = x.poly.reduce((s, p) => s + p[0], 0) / x.poly.length;
+      const cz = x.poly.reduce((s, p) => s + p[1], 0) / x.poly.length;
+      if (!parkingSpots.some((s) => Math.hypot(s.center[0] - cx, s.center[1] - cz) < 4)) {
+        parkingSpots.push({ id: x.id, name: x.name, center: [cx, cz] });
+      }
       continue;
     }
     const c = x.poly[0];
     const nearHistoric = adminPlace && Math.hypot(c[0] - adminPlace.center[0], c[1] - adminPlace.center[1]) < 90 && x.height < 15;
     if (x.campus && nearHistoric) addBuilding(historicMisc, x, { crenel: true });
     else if (x.campus) addBuilding(campusMisc, x);
-    else addBuilding(cityBuilders[(parseInt(x.id.slice(1), 10) || 0) % cityBuilders.length], x, { tint: tintFor(x.id), shop: true });
+    else if (buildingInPlayArea(x.poly)) {
+      const nmSpec = nightMarketBuildingSpec(x);
+      if (nmSpec) {
+        const key = `${nmSpec.upperGroup}:${nmSpec.shopGroup}`;
+        if (!nmBuilders.has(key)) nmBuilders.set(key, { upper: nmSpec.upperGroup, shop: nmSpec.shopGroup, bld: new MassBuilder() });
+        addBuilding(nmBuilders.get(key).bld, x, { tint: tintFor(x.id, 0.35), shop: true });
+        if ((nmSpec.landmark || nmSpec.hasBladeSign) && nmRoadPts.length > 0) {
+          const cx = x.poly.reduce((s, p) => s + p[0], 0) / x.poly.length;
+          const cz = x.poly.reduce((s, p) => s + p[1], 0) / x.poly.length;
+          let bestPt = nmRoadPts[0];
+          let bestD = Infinity;
+          for (const rp of nmRoadPts) {
+            const d = Math.hypot(rp[0] - cx, rp[1] - cz);
+            if (d < bestD) { bestD = d; bestPt = rp; }
+          }
+          nmEntries.push({ building: x, spec: nmSpec, wall: entranceWall([x.poly], bestPt) });
+        }
+      } else {
+        const idx = Math.floor(seedOf(x.id) * cityBuilders.length) % cityBuilders.length;
+        addBuilding(cityBuilders[idx], x, { tint: tintFor(x.id), shop: true });
+      }
+    } else {
+      addBuilding(lockedCityBuilder, x, { tint: [0.92, 0.93, 0.95] });
+    }
   }
   const otherMeshes = cityBuilders.map((bld, i) => new THREE.Mesh(bld.build(), [cityMats[i], roofMat, cityTrim, slateMat, shopMat]));
+  for (const { upper, shop, bld } of nmBuilders.values()) {
+    otherMeshes.push(new THREE.Mesh(bld.build(), [nmUpperMats[upper], roofMat, cityTrim, slateMat, nmShopMats[shop]]));
+  }
+  if (nmEntries.length > 0) addNightMarketDetails(scene, nmEntries, nightMats);
+  const lockedMat = new THREE.MeshLambertMaterial({ color: 0xc8cdd4, vertexColors: true });
+  otherMeshes.push(new THREE.Mesh(lockedCityBuilder.build(), [lockedMat, roofMat, cityTrim, slateMat]));
   otherMeshes.push(new THREE.Mesh(campusMisc.build(), [new THREE.MeshLambertMaterial({ map: facadeTex.modernTile, vertexColors: true }), roofMat, campusTrim, slateMat]));
   otherMeshes.push(new THREE.Mesh(historicMisc.build(), [brickMat, roofMat, historicTrim, slateMat]));
   for (const m of otherMeshes) {
     m.castShadow = m.receiveShadow = true;
     scene.add(m);
+  }
+  // 在地面標示已解鎖探索範圍邊界（半透明虛線框）
+  {
+    const { minX, maxX, minZ, maxZ } = PLAY_BOUNDS;
+    const pts = [
+      new THREE.Vector3(minX, 0.08, minZ),
+      new THREE.Vector3(maxX, 0.08, minZ),
+      new THREE.Vector3(maxX, 0.08, maxZ),
+      new THREE.Vector3(minX, 0.08, maxZ),
+      new THREE.Vector3(minX, 0.08, minZ),
+    ];
+    const borderGeo = new THREE.BufferGeometry().setFromPoints(pts);
+    const borderLine = new THREE.Line(borderGeo, new THREE.LineDashedMaterial({ color: 0xe85d3f, dashSize: 4, gapSize: 3, transparent: true, opacity: 0.7 }));
+    borderLine.computeLineDistances();
+    scene.add(borderLine);
   }
   // 穿廊：二樓樓板的底面（從下面看得到）＋一樓的柱子
   const soffitMat = new THREE.MeshLambertMaterial({ color: 0xd9d6cf, side: THREE.DoubleSide });
@@ -313,7 +402,10 @@ async function main() {
   }
 
   // 街景
-  const treePoints = [...(campus.trees ?? []), ...scatterTrees(campus.areas, 17)];
+  const treePoints = tidyTrees([...(campus.trees ?? []), ...scatterTrees(campus.areas, 17)], campus.roads, {
+    crossings: campus.crossings,
+    excludePolys: dormRing ? [dormRing] : [],
+  });
   const trees = addTrees(scene, treePoints, state.highQuality);
   addTreePits(scene, streetTrees(campus.trees ?? [], campus.roads, campus.areas)); // 行道樹的方形樹穴
   // 路燈：OSM 標記的路燈，加上沿主要道路每 28 公尺補一盞（兩側交錯）
@@ -349,6 +441,14 @@ async function main() {
   addBarriers(scene, (campus.barriers ?? []).filter((b) => b.kind !== 'wall'));
   addBrickWalls(scene, (campus.barriers ?? []).filter((b) => b.kind === 'wall'), { brickTex });
   if (gate) addCampusGate(scene, gate, gateFx, { brickTex });
+  const libraryGate = addLibraryGate(scene, libraryGateSpec(), { brickTex, guardHouse: libGuardHouse });
+  // 宿舍區西側入口門柱（對應師大路側新開的 6 m 圍牆入口）
+  for (const [px, pz] of [[55.7, 9.2], [56.3, 2.8]]) {
+    const col = new THREE.Mesh(new THREE.BoxGeometry(0.75, 2.3, 0.75), new THREE.MeshLambertMaterial({ map: brickTex }));
+    col.position.set(px, 1.15, pz);
+    col.castShadow = true;
+    scene.add(col);
+  }
   // 道路細節：停止線、機車停等區、車道線、紅線、人孔蓋、排水溝蓋（只畫出生點 450 公尺內）
   addRoadDetails(scene, campus, ([x, z]) => Math.hypot(x - campus.meta.spawn[0], z - campus.meta.spawn[1]) < 450);
   // 屋頂水塔、樓梯間：校外建築，加上平頂的校內建築（斜屋頂、穿廊不放）
@@ -383,7 +483,7 @@ async function main() {
   };
   const chatDoors = ['H101', 'H202', 'H201', 'H106', 'H207', 'H102', 'H203'].map((id) => placeById.get(id)?.entrance).filter(Boolean);
   const life = createStreetLife(scene, campus, {
-    center: campus.meta.spawn, radius: 330, highQuality: state.highQuality, walkable: reachable, groupSpots: chatSpots(chatDoors, reachable), inCampus,
+    center: campus.meta.spawn, radius: 380, highQuality: state.highQuality, walkable: reachable, groupSpots: chatSpots(chatDoors, reachable), inCampus,
   });
   const extrasColliders = [];
   const acSpots = [];
@@ -417,6 +517,18 @@ async function main() {
         extrasColliders.push(...arc.colliders);
       }
     }
+    if (st.extras === 'lezhiArcade') {
+      const eastWall = entranceWall(place.polys, [35, -5]);
+      if (eastWall) {
+        const arc = lezhiArcadeLayout(eastWall);
+        addLezhiArcade(scene, eastWall, arc);
+        extrasColliders.push(...arc.colliders);
+      }
+    }
+    if (st.extras === 'chengArcade') {
+      const eastWall = entranceWall(place.polys, [50, 65]);
+      if (eastWall) addChengArcade(scene, eastWall);
+    }
     if (st.extras === 'colonnade' || st.extras === 'acUnits') {
       for (const poly of place.polys) acSpots.push(...acUnitSpots(poly, Math.min(place.height, 21.6), seedOf(place.id)));
     }
@@ -435,6 +547,8 @@ async function main() {
     && !extraLamps.some((l) => Math.abs(l[0] - q[0]) < 1.8 && Math.abs(l[1] - q[1]) < 1.8),
   inCampus);
   const propColliders = addCampusProps(scene, propSpots);
+  const benches = propSpots.filter((x) => x.kind === 'bench');
+  const bikeStations = (campus.bikeStations ?? []).filter((s) => !inCampus(s.p));
   // 面向草地的建築牆腳種一排矮灌木（不擋門口）
   const lawns = campus.areas.filter((a) => a.kind === 'park').map((a) => a.poly);
   addLawnCurbs(scene, lawnCurbs(lawns, campus.roads)); // 草地邊緣的矮路緣石，步道穿過處斷開
@@ -521,6 +635,117 @@ async function main() {
       if (!customFront) scene.add(buildEntrance({ ...place, entrance: e, name: i === 0 ? place.name : e.name }, place.style, lm));
     });
     if (place.style.tower) scene.add(buildTower(place, place.style, lm));
+  }
+  // 地下停車場出入口：以採光棚、往下階梯與藍底「P 地下停車場」牌取代空白方塊，並設黃色光圈入口
+  const parkingPlace = {
+    id: 'PARKING',
+    name: '地下停車場',
+    category: '設施',
+    style: { interior: { type: 'parking' } },
+    entrances: [],
+  };
+  for (const spot of parkingSpots) {
+    const [cx, cz] = spot.center;
+    const doorPos = [cx + 5.2, cz];
+    const entrance = { name: '地下停車場', pos: doorPos, facing: Math.PI / 2 };
+    parkingPlace.entrances.push(entrance);
+    parkingPlace.entrance ??= entrance;
+
+    // 地下停車場入口小亭／電梯井造型：三面實體外牆包住＋屋頂雨遮＋正面玻璃門入口
+    const booth = new THREE.Group();
+    booth.position.set(cx, 0, cz);
+    const wallMat = new THREE.MeshLambertMaterial({ color: 0xdad4c8 });
+    const plinthMat = new THREE.MeshLambertMaterial({ color: 0x8d9299 });
+    const frameMat = new THREE.MeshLambertMaterial({ color: 0x3b424c });
+    const glassMat = new THREE.MeshLambertMaterial({ color: 0x8fc4dd, transparent: true, opacity: 0.48, side: THREE.DoubleSide });
+    const roofMatBooth = new THREE.MeshLambertMaterial({ color: 0x5c646e });
+    const stairDark = new THREE.MeshLambertMaterial({ color: 0x1e2228 });
+    const stepMat = new THREE.MeshLambertMaterial({ color: 0x9aa0a6 });
+    const W = 7.4;
+    const D = 4.2;
+    const H = 2.95;
+
+    // 內部深色地面與往地下延伸的階梯
+    const pit = new THREE.Mesh(new THREE.BoxGeometry(W - 0.4, 0.12, D - 0.4), stairDark);
+    pit.position.set(0, 0.04, 0);
+    booth.add(pit);
+    for (let s = 0; s < 5; s++) {
+      const step = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.1, 2.2), stepMat);
+      step.position.set(1.8 - s * 0.55, 0.12 - s * 0.06, 0);
+      booth.add(step);
+    }
+
+    // 三面實體圍牆包住（西側背牆、南北兩側牆）＋ 基座踢腳線
+    const backWall = new THREE.Mesh(new THREE.BoxGeometry(0.24, H, D), wallMat);
+    backWall.position.set(-W / 2 + 0.12, H / 2, 0);
+    backWall.castShadow = backWall.receiveShadow = true;
+    booth.add(backWall);
+    for (const sz of [-1, 1]) {
+      const sideWall = new THREE.Mesh(new THREE.BoxGeometry(W, H * 0.68, 0.24), wallMat);
+      sideWall.position.set(0, (H * 0.68) / 2, sz * (D / 2 - 0.12));
+      sideWall.castShadow = sideWall.receiveShadow = true;
+      const sideGlass = new THREE.Mesh(new THREE.BoxGeometry(W - 0.5, H * 0.24, 0.1), glassMat);
+      sideGlass.position.set(0, H * 0.8, sz * (D / 2 - 0.12));
+      const sideTop = new THREE.Mesh(new THREE.BoxGeometry(W, H * 0.12, 0.24), plinthMat);
+      sideTop.position.set(0, H - (H * 0.12) / 2, sz * (D / 2 - 0.12));
+      booth.add(sideWall, sideGlass, sideTop);
+    }
+
+    // 正面（東側 +x）：兩側門牆＋上方門楣＋中央雙開玻璃門框
+    for (const sz of [-1, 1]) {
+      const pier = new THREE.Mesh(new THREE.BoxGeometry(0.24, H, 1.05), wallMat);
+      pier.position.set(W / 2 - 0.12, H / 2, sz * (D / 2 - 0.525));
+      pier.castShadow = pier.receiveShadow = true;
+      booth.add(pier);
+    }
+    const lintel = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.72, D - 2.0), plinthMat);
+    lintel.position.set(W / 2 - 0.12, H - 0.36, 0);
+    booth.add(lintel);
+    // 玻璃門框與半透明感應門（正中間 2.1m 寬）
+    const doorGlass = new THREE.Mesh(new THREE.BoxGeometry(0.06, 2.18, 2.05), glassMat);
+    doorGlass.position.set(W / 2 - 0.16, 1.09, 0);
+    const doorFrame = new THREE.Mesh(new THREE.BoxGeometry(0.1, 2.22, 0.08), frameMat);
+    doorFrame.position.set(W / 2 - 0.15, 1.11, 0);
+    booth.add(doorGlass, doorFrame);
+
+    // 小涼亭式雙層挑簷屋頂
+    const eaves = new THREE.Mesh(new THREE.BoxGeometry(W + 0.7, 0.16, D + 0.7), plinthMat);
+    eaves.position.set(0, H + 0.08, 0);
+    eaves.castShadow = true;
+    const capRoof = new THREE.Mesh(new THREE.BoxGeometry(W + 0.2, 0.28, D + 0.2), roofMatBooth);
+    capRoof.position.set(0, H + 0.28, 0);
+    capRoof.castShadow = true;
+    booth.add(eaves, capRoof);
+
+    // 藍底「P 地下停車場」牌（掛在正面門楣上）
+    const sc = document.createElement('canvas');
+    sc.width = 512;
+    sc.height = 128;
+    const sg = sc.getContext('2d');
+    sg.fillStyle = '#1b4d89';
+    sg.fillRect(0, 0, 512, 128);
+    sg.strokeStyle = '#ffffff';
+    sg.lineWidth = 6;
+    sg.strokeRect(6, 6, 500, 116);
+    sg.fillStyle = '#ffffff';
+    sg.font = 'bold 54px "Microsoft JhengHei", sans-serif';
+    sg.textAlign = 'center';
+    sg.textBaseline = 'middle';
+    sg.fillText('P 地下停車場', 256, 66);
+    const signTex = new THREE.CanvasTexture(sc);
+    signTex.colorSpace = THREE.SRGBColorSpace;
+    const sign = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.68, 3.0), new THREE.MeshBasicMaterial({ map: signTex }));
+    sign.position.set(W / 2 + 0.08, H - 0.34, 0);
+    booth.add(sign);
+    scene.add(booth);
+
+    const g = new THREE.Group();
+    g.position.set(doorPos[0], 0.04, doorPos[1]);
+    const ring = new THREE.Mesh(ringGeo, ringMat);
+    ring.rotation.x = -Math.PI / 2;
+    g.add(ring, new THREE.Mesh(beamGeo, beamMat));
+    scene.add(g);
+    doorMarkers.push(g);
   }
 
   // 全室外場景統一轉為日系漫畫／動畫賽璐珞（MeshToonMaterial）＋深暖墨線輪廓（與主角畫風融合）
@@ -695,11 +920,17 @@ async function main() {
 
   $('help-close').onclick = () => ($('help').hidden = true);
   $('btn-help').onclick = () => ($('help').hidden = false);
+  setupBgm();
   $('btn-view').onclick = () => setFollowCamera(state.overview);
   $('btn-quality').onclick = () => setQuality(!state.highQuality);
   $('btn-reset').onclick = () => {
     if (!confirm('確定要清除任務進度並回到起點嗎？')) return;
     if (indoor) exitIndoor(true);
+    standUp();
+    clearParkedBike();
+    if (state.riding) setRiding(false);
+    state.safetyScore = SAFETY_SCORE_INIT;
+    updateSafetyHud();
     clearSave(safeStorage());
     state.visited.clear();
     player.position.set(campus.meta.spawn[0], OUTDOOR_Y, campus.meta.spawn[1]);
@@ -895,6 +1126,7 @@ async function main() {
     }
     if (k === 'p' && !e.repeat && indoor && hasFloors(indoor.place)) (planViewer.isOpen() ? planViewer.close() : openPlan(indoor.place));
     if (k === 'h') $('help').hidden = !$('help').hidden;
+    if (k === 'b' && !e.repeat) $('btn-bgm')?.click();
     if (k === 't' && !e.repeat) $('btn-time').click();
     // 走廊裡換樓層：PageUp／PageDown，或 Q（下樓）／R（上樓）
     if (indoor?.mode === 'floor' && !e.repeat && ['pageup', 'r', 'pagedown', 'q'].includes(k)) {
@@ -958,6 +1190,18 @@ async function main() {
   const clock = new THREE.Clock();
   let reachTimer = 0;
   let saveTimer = 0;
+  let prevOutdoorPos = playerPos();
+  let redLightCooldownUntil = 0;
+  let vehicleHitCooldownUntil = 0;
+  let scoldCount = 0;
+  const trafficZones = life.signalZones();
+  function updateSafetyHud() {
+    const el = $('hud-score');
+    if (!el) return;
+    el.textContent = `安全 ${state.safetyScore}`;
+    el.classList.toggle('hud-clock__score--warn', state.safetyScore < 80);
+  }
+  updateSafetyHud();
   // 效能偵測：開場 4 秒平均 FPS 太低就自動改成省電模式
   const perf = { frames: 0, time: 0, checked: false };
   renderer.setAnimationLoop(() => {
@@ -965,9 +1209,43 @@ async function main() {
     const before = player.position.clone();
     // 低幀率時分段移動，每段最多 0.05 秒，避免一步跨過牆
     for (let left = dt; left > 1e-6; left -= 0.05) updateMovement(Math.min(left, 0.05));
+    if (!indoor) {
+      const nowMs = performance.now();
+      const curPos = playerPos();
+      const redHit = nowMs >= redLightCooldownUntil
+        ? checkRedLightViolation({ pos: curPos, prevPos: prevOutdoorPos, zones: trafficZones, clockT: life.trafficClock(), riding: state.riding })
+        : null;
+      if (redHit) {
+        redLightCooldownUntil = nowMs + 3500;
+        state.autoWalk = false;
+        const [rx, rz] = moveCircle(colliders, redHit.retreatPos, [0, 0], PLAYER_RADIUS);
+        player.position.set(rx, OUTDOOR_Y, rz);
+        prevOutdoorPos = [rx, rz];
+        state.safetyScore = Math.max(0, state.safetyScore - RED_LIGHT_PENALTY);
+        updateSafetyHud();
+        toast(`闖紅燈！安全分 -${RED_LIGHT_PENALTY}`);
+        showSubtitle('交通安全提醒', state.riding ? '騎 YouBike 也要看紅綠燈喔！請先退回斑馬線外等候綠燈。' : '紅燈停、綠燈行！和平東路車很多，請退回斑馬線外等綠燈再過。');
+      } else {
+        prevOutdoorPos = curPos;
+      }
+      if (nowMs >= vehicleHitCooldownUntil) {
+        const vHit = hitMovingVehicle(playerPos(), life.movingVehicles());
+        if (vHit) {
+          vehicleHitCooldownUntil = nowMs + 3500;
+          state.autoWalk = false;
+          tryMove(vHit.push[0], vHit.push[1]);
+          prevOutdoorPos = playerPos();
+          const scold = pickTrafficScold(vHit.vehicle.kind, { riding: state.riding, count: scoldCount++ });
+          showSubtitle(scold.speaker, scold.text);
+        }
+      }
+    }
     const moved = Math.hypot(player.position.x - before.x, player.position.z - before.z);
+    state.moving = dt > 0 && moved / dt > 0.2;
     character.update(dt, dt > 0 ? moved / dt : 0);
     if (!indoor) life.update(dt, playerPos(), [camera.position.x, camera.position.z]);
+    if (!indoor) for (const pond of ponds) pond.update(dt);
+    if (!indoor) libraryGate.update(dt, playerPos());
     if (!indoor && reachTimer === 0) trees.hideNear(camera.position);
     // 前 2 秒是載入與著色器編譯，不算進效能偵測
     perf.warm = (perf.warm ?? 0) + dt;
@@ -1083,6 +1361,59 @@ async function main() {
     camera.position.set(tgt.x + Math.sin(a) * flat, camera.position.y, tgt.z + Math.cos(a) * flat);
   }
 
+  let standLockUntil = 0;
+  function sitOnBench(hit) {
+    state.autoWalk = false;
+    state.sitting = { returnPos: playerPos() };
+    player.position.set(hit.seatPos[0], OUTDOOR_Y, hit.seatPos[1]);
+    player.rotation.y = hit.seatHeading;
+    character.setMode?.('sit');
+    updatePrompt();
+  }
+
+  function standUp() {
+    if (!state.sitting) return;
+    const [rx, rz] = state.sitting.returnPos;
+    player.position.set(rx, OUTDOOR_Y, rz);
+    state.sitting = null;
+    standLockUntil = performance.now() + 140;
+    character.setMode?.(state.riding ? 'ride' : 'normal');
+    updatePrompt();
+  }
+
+  let parkedBike = null;
+  function clearParkedBike() {
+    if (!parkedBike) return;
+    scene.remove(parkedBike.mesh);
+    parkedBike = null;
+  }
+
+  function parkBikeHere() {
+    clearParkedBike();
+    const spot = parkedBikeSpot(playerPos(), player.rotation.y);
+    const bike = createYouBikeMesh();
+    bike.group.position.set(spot.p[0], OUTDOOR_Y, spot.p[1]);
+    bike.group.rotation.y = spot.heading;
+    scene.add(bike.group);
+    parkedBike = { p: spot.p, heading: spot.heading, mesh: bike.group };
+  }
+
+  function setRiding(on, stationName = '', { park = false } = {}) {
+    state.riding = on;
+    character.setMode?.(on ? 'ride' : 'normal');
+    if (on) {
+      clearParkedBike();
+      toast(stationName ? `已借用 YouBike（${stationName}），按 E 可停放下車` : '已騎上 YouBike，按 E 可停放下車');
+    } else if (park) {
+      parkBikeHere();
+      toast('已將 YouBike 停放在旁，靠近按 E 可再騎乘');
+    } else {
+      clearParkedBike();
+      toast(stationName ? `已歸還 YouBike（${stationName}）` : '已下車');
+    }
+    updatePrompt();
+  }
+
   // E 鍵 / 提示按鈕：門口就進去，室內靠近出口就出來
   function interact() {
     if (indoor) {
@@ -1093,9 +1424,30 @@ async function main() {
       toast(indoor.layout.type === 'plan' ? '房間可以直接走進去；左邊的樓層按鈕或 Q／R 換樓層，綠色地墊是出口' : indoor.mode === 'floor' ? '走到教室門口按 E 進教室；左邊的樓層按鈕可以換樓層' : '走到綠色出口地墊就能離開');
       return;
     }
-    if (nearDoor) return enterPlace(nearDoor.place, { via: nearDoor.entrance });
-    const w = life.nearestWalker(playerPos());
-    if (w) {
+    const pos = playerPos();
+    const nearBikeStation = nearestBikeStation(pos, bikeStations);
+    const nearParked = state.riding ? null : nearestParkedBike(pos, parkedBike);
+    const nearBench = state.riding ? null : nearestBench(pos, benches);
+    const w = life.nearestWalker(pos);
+    const action = promptForOutdoor({
+      nearDoor,
+      nearWalker: w,
+      sitting: !!state.sitting,
+      riding: state.riding,
+      moving: !!state.moving,
+      nearBikeStation,
+      nearParkedBike: nearParked,
+      nearBench,
+    });
+    if (!action) return;
+    if (action.kind === 'stand') return standUp();
+    if (action.kind === 'door') return enterPlace(nearDoor.place, { via: nearDoor.entrance });
+    if (action.kind === 'rideBike') return setRiding(true, nearBikeStation.station.name);
+    if (action.kind === 'returnBike') return setRiding(false, nearBikeStation.station.name);
+    if (action.kind === 'dismount') return setRiding(false, '', { park: true });
+    if (action.kind === 'remount') return setRiding(true);
+    if (action.kind === 'sit') return sitOnBench(nearBench);
+    if (action.kind === 'talk' && w) {
       const nq = nextQuest(quests, state.visited);
       const line = pickLine(tips, { npcSeed: w.seed, talkCount: w.talkCount++, gender: w.gender, quest: nq });
       life.talk(w, 6);
@@ -1142,7 +1494,7 @@ async function main() {
     const pos = playerPos();
     nearDoor = null;
     let best = ENTER_DISTANCE;
-    for (const p of places) {
+    for (const p of [...places, parkingPlace]) {
       for (const e of p.entrances ?? []) {
         const d = Math.hypot(e.pos[0] - pos[0], e.pos[1] - pos[1]);
         if (d < best) {
@@ -1151,13 +1503,23 @@ async function main() {
         }
       }
     }
-    if (nearDoor) {
+    const nearBikeStation = nearestBikeStation(pos, bikeStations);
+    const nearParked = state.riding ? null : nearestParkedBike(pos, parkedBike);
+    const nearBench = state.riding ? null : nearestBench(pos, benches);
+    const action = promptForOutdoor({
+      nearDoor,
+      nearWalker: life.nearestWalker(pos),
+      sitting: !!state.sitting,
+      riding: state.riding,
+      moving: !!state.moving,
+      nearBikeStation,
+      nearParkedBike: nearParked,
+      nearBench,
+    });
+    if (action) {
       el.hidden = false;
-      el.innerHTML = '<kbd>E</kbd> 進入 <b></b>';
-      el.querySelector('b').textContent = nearDoor.entrance.name ?? nearDoor.place.name;
-    } else if (life.nearestWalker(pos)) {
-      el.hidden = false;
-      el.innerHTML = '<kbd>E</kbd> 聊天';
+      el.innerHTML = action.detail ? `<kbd>E</kbd> ${action.label} <b></b>` : `<kbd>E</kbd> ${action.label}`;
+      if (action.detail) el.querySelector('b').textContent = action.detail;
     } else {
       el.hidden = true;
     }
@@ -1220,6 +1582,8 @@ async function main() {
   function enterPlace(place, { floor = null, spawn = null, via = null } = {}) {
     if (!place?.entrance) return;
     if (indoor && floor === null) return;
+    standUp();
+    if (state.riding) setRiding(false, '', { park: true });
     const multi = hasFloors(place);
     const door = via ?? indoor?.via ?? place.entrance;
     const startFloor = floor ?? (state.targetRoom?.placeId === place.id ? state.targetRoom.floor : door.floor ?? 1);
@@ -1431,8 +1795,11 @@ async function main() {
       state.autoWalk = false;
     }
     lastInput = { mx, mz, autoWalk: !(mx || mz) && state.autoWalk };
+    if (state.sitting && (mx || mz || (state.autoWalk && state.route?.length))) standUp();
+    if (performance.now() < standLockUntil) return;
     const running = k.has('shift') || runDetector.isRunning() || stick.mag > 0.85;
-    const speed = (running ? RUN_SPEED : WALK_SPEED) * (indoor ? INDOOR_SLOW : 1) * dt;
+    const bikeMul = state.riding && !indoor ? BIKE_SPEED_MULTIPLIER : 1;
+    const speed = (running ? RUN_SPEED : WALK_SPEED) * bikeMul * (indoor ? INDOOR_SLOW : 1) * dt;
 
     let dir = null;
     if (mx || mz) {
@@ -1490,12 +1857,26 @@ async function main() {
   }
 
   // 碰撞：角色是圓，碰到牆、樹、車、路人會被推開並沿著表面滑動（src/logic/collision.js）
+  let lockedAreaCooldownUntil = 0;
   function tryMove(dx, dz) {
     const p = player.position;
     const pos = [p.x, p.z];
-    const [x, z] = indoor
+    let [x, z] = indoor
       ? moveCircle(indoor.colliders, pos, [dx, dz], INDOOR_RADIUS)
       : moveCircle(colliders, pos, [dx, dz], PLAYER_RADIUS, life.dynamicColliders(pos));
+    if (!indoor) {
+      const clamped = clampToPlayArea([x, z]);
+      if (clamped.clamped) {
+        [x, z] = clamped.pos;
+        state.autoWalk = false;
+        const nowMs = performance.now();
+        if (nowMs >= lockedAreaCooldownUntil) {
+          lockedAreaCooldownUntil = nowMs + 3000;
+          toast('這邊是未解鎖區域');
+          showSubtitle('導覽範圍提醒', '這邊是未解鎖區域，目前開放師大和平校區、周邊街區與師大夜市！');
+        }
+      }
+    }
     p.set(x, 0, z);
   }
 
@@ -1777,6 +2158,67 @@ async function main() {
 
   function persist() {
     writeSave(safeStorage(), { visited: state.visited, player: indoor ? (indoor.via ?? indoor.place.entrance).pos : playerPos() });
+  }
+
+  /** 背景音樂播放器：預留 assets/audio/be-the-star.mp3，檔案不存在時靜默不報錯 */
+  function setupBgm() {
+    const btn = $('btn-bgm');
+    if (!btn) return;
+    const storage = safeStorage();
+    let muted = parseBgmMuted(storage?.getItem?.(BGM_STORAGE_KEY));
+    let missing = false;
+    let started = false;
+    const audio = new Audio(BGM_TRACK.src);
+    audio.loop = true;
+    audio.preload = 'metadata';
+    audio.volume = clampVolume(BGM_TRACK.defaultVolume);
+
+    const syncButton = () => {
+      const ui = bgmButtonState({ muted, missing });
+      btn.textContent = ui.label;
+      btn.title = ui.title;
+      btn.setAttribute('aria-pressed', String(ui.pressed));
+    };
+
+    const tryPlay = () => {
+      if (muted || missing) return;
+      const res = audio.play();
+      if (res && typeof res.then === 'function') {
+        res.then(() => { started = true; }).catch(() => { /* 等待使用者手動點擊 */ });
+      } else {
+        started = true;
+      }
+    };
+
+    audio.addEventListener('error', () => {
+      missing = true;
+      syncButton();
+    });
+
+    const onFirstGesture = () => {
+      if (shouldAutoStartBgm({ muted, missing, started })) tryPlay();
+      if (started || missing || muted) {
+        window.removeEventListener('pointerdown', onFirstGesture);
+        window.removeEventListener('keydown', onFirstGesture);
+      }
+    };
+    window.addEventListener('pointerdown', onFirstGesture, { passive: true });
+    window.addEventListener('keydown', onFirstGesture, { passive: true });
+
+    btn.onclick = () => {
+      if (missing) {
+        toast('尚未放置音檔：assets/audio/be-the-star.mp3');
+        return;
+      }
+      muted = !muted;
+      try { storage?.setItem?.(BGM_STORAGE_KEY, serializeBgmMuted(muted)); } catch { /* 不能存就算了 */ }
+      if (muted) audio.pause();
+      else tryPlay();
+      syncButton();
+      toast(muted ? '背景音樂：已關閉' : `背景音樂：${BGM_TRACK.title}`);
+    };
+
+    syncButton();
   }
 }
 

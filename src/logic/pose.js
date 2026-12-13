@@ -72,6 +72,28 @@ export function blinkWeight(clock, seed = 0) {
 }
 
 /**
+ * 2-Bone 平面逆向運動學（IK）：已知髖關節與目標腳踝位置，精確計算 hipX、kneeX、footX（使腳底保持水平）
+ * 座標系：面向 +Z、頭頂 +Y，hipX > 0 為往前抬腿，kneeX < 0 為膝蓋向後彎曲。
+ */
+export function solveLegIK({ hipY, hipZ = 0, targetY, targetZ, thighLen = 0.4, shinLen = 0.39 }) {
+  const fwd = targetZ - hipZ;
+  const down = hipY - targetY;
+  const minD = Math.abs(thighLen - shinLen) + 0.02;
+  const maxD = thighLen + shinLen - 0.008;
+  const rawD = Math.hypot(fwd, down) || 0.001;
+  const d = Math.max(minD, Math.min(maxD, rawD));
+  const baseAngle = Math.atan2(fwd, down);
+  const cosAlpha = Math.max(-1, Math.min(1, (thighLen * thighLen + d * d - shinLen * shinLen) / (2 * thighLen * d)));
+  const cosBeta = Math.max(-1, Math.min(1, (thighLen * thighLen + shinLen * shinLen - d * d) / (2 * thighLen * shinLen)));
+  const alpha = Math.acos(cosAlpha);
+  const beta = Math.acos(cosBeta);
+  const hipX = baseAngle + alpha;
+  const kneeX = -(Math.PI - beta);
+  const footX = -(hipX + kneeX);
+  return { hipX, kneeX, footX };
+}
+
+/**
  * 計算目前這一格的全身姿勢（各主要 VRM 骨頭的 Euler [rx, ry, rz] 與骨盆位移、眨眼權重）
  * @param {{
  *   phase: number,         // 步態相位（弧度，隨位移推進）
@@ -79,13 +101,18 @@ export function blinkWeight(clock, seed = 0) {
  *   moveBlend: number,     // 0 = 站立，1 = 移動中
  *   runBlend: number,      // 0 = 走路，1 = 跑步
  *   waveBlend?: number,    // 0 = 正常，1 = 揮手打招呼
+ *   sitBlend?: number,     // 0 = 正常，1 = 坐在椅子上
+ *   rideBlend?: number,    // 0 = 正常，1 = 騎乘腳踏車
+ *   legMetrics?: { hipY:number, hipZ?:number, thighLen:number, shinLen:number, crankY?:number, crankZ?:number, crankR?:number, footH?:number },
  *   seed?: number,
  * }} params
  */
-export function computeAnimePose({ phase = 0, clock = 0, moveBlend = 0, runBlend = 0, waveBlend = 0, seed = 0 }) {
+export function computeAnimePose({ phase = 0, clock = 0, moveBlend = 0, runBlend = 0, waveBlend = 0, sitBlend = 0, rideBlend = 0, legMetrics = null, seed = 0 }) {
   const mv = Math.max(0, Math.min(1, moveBlend));
   const rn = Math.max(0, Math.min(1, runBlend));
   const wv = Math.max(0, Math.min(1, waveBlend));
+  const st = Math.max(0, Math.min(1, sitBlend));
+  const rd = Math.max(0, Math.min(1, rideBlend));
   const idle = 1 - mv;
 
   const breathe = Math.sin(clock * 2.1 + seed);
@@ -93,24 +120,80 @@ export function computeAnimePose({ phase = 0, clock = 0, moveBlend = 0, runBlend
   // 雙腿（左右反相 π）
   const legL = legAngles(phase, rn);
   const legR = legAngles(phase + Math.PI, rn);
-  const lHipX = legL.hipX * mv || 0;
-  const rHipX = legR.hipX * mv || 0;
-  const lKneeX = legL.kneeX * mv || 0;
-  const rKneeX = legR.kneeX * mv || 0;
-  const lFootX = legL.footX * mv || 0;
-  const rFootX = legR.footX * mv || 0;
+  let lHipX = legL.hipX * mv || 0;
+  let rHipX = legR.hipX * mv || 0;
+  let lKneeX = legL.kneeX * mv || 0;
+  let rKneeX = legR.kneeX * mv || 0;
+  let lFootX = legL.footX * mv || 0;
+  let rFootX = legR.footX * mv || 0;
 
   // 雙臂（左臂與右腿同相 phase+π，右臂與左腿同相 phase）
-  const armDrop = lerp(1.4, 1.38, rn * mv);
+  const armDrop = lerp(lerp(1.4, 1.38, rn * mv), 1.26, rd);
   const armL = armAngles(phase + Math.PI, rn, -1);
   const armR = armAngles(phase, rn, 1);
-  const lArmX = armL.upperX * mv || 0;
-  const lArmY = armL.upperY * mv || 0;
-  const lElbowY = -(0.14 * idle + armL.elbow * mv);
+  let lArmX = armL.upperX * mv || 0;
+  let lArmY = armL.upperY * mv || 0;
+  let lElbowY = -(0.14 * idle + armL.elbow * mv);
 
-  const rArmXBase = armR.upperX * mv || 0;
-  const rArmYBase = armR.upperY * mv || 0;
-  const rElbowYBase = 0.14 * idle + armR.elbow * mv;
+  let rArmXBase = armR.upperX * mv || 0;
+  let rArmYBase = armR.upperY * mv || 0;
+  let rElbowYBase = 0.14 * idle + armR.elbow * mv;
+
+  // 騎腳踏車：用 2-Bone IK 讓左右腳踝在任何相位都精準黏在曲柄踏板上，上身前傾雙手握車把
+  if (rd > 0) {
+    const rideHipOffsetY = 0.02;
+    const m = legMetrics ?? {};
+    const hipY = (m.hipY ?? 0.84) + rideHipOffsetY;
+    const hipZ = m.hipZ ?? -0.02;
+    const thighLen = m.thighLen ?? 0.4;
+    const shinLen = m.shinLen ?? 0.39;
+    const crankY = m.crankY ?? 0.36;
+    const crankZ = m.crankZ ?? 0.08;
+    const crankR = m.crankR ?? 0.14;
+    const footH = m.footH ?? 0.065;
+    const ikL = solveLegIK({
+      hipY,
+      hipZ,
+      targetY: crankY + crankR * Math.cos(phase) + footH,
+      targetZ: crankZ + crankR * Math.sin(phase),
+      thighLen,
+      shinLen,
+    });
+    const ikR = solveLegIK({
+      hipY,
+      hipZ,
+      targetY: crankY + crankR * Math.cos(phase + Math.PI) + footH,
+      targetZ: crankZ + crankR * Math.sin(phase + Math.PI),
+      thighLen,
+      shinLen,
+    });
+    lHipX = lerp(lHipX, ikL.hipX, rd);
+    rHipX = lerp(rHipX, ikR.hipX, rd);
+    lKneeX = lerp(lKneeX, ikL.kneeX, rd);
+    rKneeX = lerp(rKneeX, ikR.kneeX, rd);
+    lFootX = lerp(lFootX, ikL.footX, rd);
+    rFootX = lerp(rFootX, ikR.footX, rd);
+    lArmX = lerp(lArmX, 1.12, rd);
+    lArmY = lerp(lArmY, -0.05, rd);
+    lElbowY = lerp(lElbowY, -0.24, rd);
+    rArmXBase = lerp(rArmXBase, 1.12, rd);
+    rArmYBase = lerp(rArmYBase, 0.05, rd);
+    rElbowYBase = lerp(rElbowYBase, 0.24, rd);
+  }
+
+  // 坐姿：大腿水平前伸、小腿垂直下垂、雙手輕放腿上
+  if (st > 0) {
+    lHipX = lerp(lHipX, 1.5, st);
+    rHipX = lerp(rHipX, 1.5, st);
+    lKneeX = lerp(lKneeX, -1.54, st);
+    rKneeX = lerp(rKneeX, -1.54, st);
+    lArmX = lerp(lArmX, 0.34, st);
+    lArmY = lerp(lArmY, -0.06, st);
+    lElbowY = lerp(lElbowY, -0.45, st);
+    rArmXBase = lerp(rArmXBase, 0.34, st);
+    rArmYBase = lerp(rArmYBase, 0.06, st);
+    rElbowYBase = lerp(rElbowYBase, 0.45, st);
+  }
 
   // 揮手（右手舉起招手）：與原本右手動作做線性混合
   const waveS = Math.sin(clock * 8.5);
@@ -120,26 +203,31 @@ export function computeAnimePose({ phase = 0, clock = 0, moveBlend = 0, runBlend
   const rElbowY = lerp(rElbowYBase, 0.45, wv);
   const rElbowZ = (0.95 + waveS * 0.32) * wv;
 
-  // 軀幹前傾、自然扭腰與頭部平視補償（跑步前傾時抬頭直視前方）
-  const lean = -(0.03 + 0.19 * rn) * mv;
-  const twist = Math.cos(phase) * (0.055 + 0.065 * rn) * mv;
-  const hipRoll = Math.sin(phase) * (0.025 + 0.015 * rn) * mv;
-  const headIdleY = Math.sin(clock * 0.65 + seed * 1.3) * 0.11 * idle;
-  const headIdleX = Math.sin(clock * 1.05 + seed) * 0.025 * idle;
+  // 軀幹前傾、自然扭腰與頭部平視補償（跑步／騎車前傾時抬頭直視前方）
+  let lean = -(0.03 + 0.19 * rn) * mv;
+  lean = lerp(lean, -0.38, rd);
+  lean = lerp(lean, -0.05, st);
+  const twist = Math.cos(phase) * (0.055 + 0.065 * rn) * mv * (1 - st) * (1 - rd);
+  const hipRoll = Math.sin(phase) * (0.025 + 0.015 * rn) * mv * (1 - st) * (1 - rd);
+  const headIdleY = Math.sin(clock * 0.65 + seed * 1.3) * 0.11 * Math.max(idle * (1 - rd), st);
+  const headIdleX = Math.sin(clock * 1.05 + seed) * 0.025 * Math.max(idle * (1 - rd), st);
 
   // 重心起伏：走路在單腳支撐通過微抬、跨步時貼地不沉陷；跑步在蹬離騰空輕盈彈起、著地微沉緩衝
   const walkBob = (1 - Math.cos(2 * phase)) * 0.014;
   const runBob = Math.cos(2 * phase + 0.55) * 0.042 - 0.008;
-  const hipOffsetY = lerp(walkBob, runBob, rn) * mv + breathe * 0.005 * idle;
+  let hipOffsetY = lerp(walkBob, runBob, rn) * mv + breathe * 0.005 * idle;
+  hipOffsetY = lerp(hipOffsetY, 0.02, rd);
+  hipOffsetY = lerp(hipOffsetY, -0.36, st);
 
-  // 手指自然曲度：站立／走路微彎放鬆不張掌，跑步時四指與拇指自然收握成拳，揮手時才張開
+  // 手指自然曲度：站立／走路微彎放鬆不張掌，跑步或騎車握把時自然握拳，揮手時才張開
   const openHand = 1 - wv * 0.85;
-  const fingerCurl = lerp(0.38, 1.05, rn * mv);
-  const fingerTip = lerp(0.32, 1.05, rn * mv);
-  const fingerEnd = lerp(0.22, 0.72, rn * mv);
-  const thumbCurlX = -lerp(0.24, 0.55, rn * mv);
-  const thumbAdductY = lerp(0.22, 0.48, rn * mv);
-  const thumbTipZ = lerp(0.2, 0.52, rn * mv);
+  const grip = Math.max(rn * mv, rd);
+  const fingerCurl = lerp(0.38, 1.05, grip);
+  const fingerTip = lerp(0.32, 1.05, grip);
+  const fingerEnd = lerp(0.22, 0.72, grip);
+  const thumbCurlX = -lerp(0.24, 0.55, grip);
+  const thumbAdductY = lerp(0.22, 0.48, grip);
+  const thumbTipZ = lerp(0.2, 0.52, grip);
 
   return {
     bones: {

@@ -2,15 +2,22 @@
   "_note": "外觀依 Wikimedia Commons 公開照片與文獻推估的風格示意，非精確測量。古蹟群（行政大樓、普字樓、文薈廳、禮堂）為 1926-1929 年哥德式紅磚建築：白色飾帶、尖拱窗、深灰斜屋頂、城垛女兒牆；美術館為鈦金屬外牆；圖書館為 8 層現代建築。室內一律為示意配置。 doors：指定位置的入口（near 是大約的世界座標，會貼到最近的外牆），floor 是進門後的樓層，spawn 是平面圖上的出生點（像素）。",
   "facades": [
     "historicBrick",
+    "adminBrick",
+    "auditoriumBrick",
     "modernTile",
     "ribbon",
     "titanium",
     "dorm",
+    "dormMale",
     "hall",
     "cream",
     "techBrick",
     "libraryBrick",
     "campusRedGrid",
+    "chengBrick",
+    "zhengBrick",
+    "qinBrick",
+    "puBrick",
     "verticalBrickPiers",
     "salmonTower",
     "brickGym",
@@ -51,7 +58,8 @@
   },
   "buildings": {
     "H101": {
-      "facade": "historicBrick",
+      "facade": "adminBrick",
+      "facadeNote": "依台師大校園古蹟與街景：1928 年「小總督府」深紅磚配灰色洗石子仿石隅石、腰帶與雙聯尖拱窗",
       "roof": "hipSlate",
       "parapet": "crenel",
       "entrance": "gothicPorch",
@@ -84,7 +92,8 @@
       }
     },
     "H113": {
-      "facade": "historicBrick",
+      "facade": "auditoriumBrick",
+      "facadeNote": "依台師大校園古蹟與街景：1929 年原高等學校講堂高聳紅磚扶壁柱與哥德式細長尖拱窗",
       "roof": "gableSlate",
       "entrance": "gothicPorch",
       "interior": {
@@ -95,6 +104,7 @@
     "H103": {
       "facade": "lezhiGray",
       "facadeNote": "依 2025/2 師大路街景：淺灰洗石子外牆、銀鋁框連續水平帶窗",
+      "extras": "lezhiArcade",
       "icons": [
         "food",
         "atm",
@@ -118,9 +128,10 @@
       ]
     },
     "H106": {
-      "facade": "campusRedGrid",
+      "facade": "chengBrick",
       "roof": "hipSlate",
-      "facadeNote": "依 2025/2 師大路街景：紅褐色面磚配灰色斜屋頂",
+      "facadeNote": "依 2025/2 師大路街景：10 層赤陶紅褐面磚配洗石子角柱、混凝土遮陽眉樑與灰色斜屋頂",
+      "extras": "chengArcade",
       "icons": [
         "food"
       ],
@@ -131,9 +142,9 @@
       }
     },
     "H107": {
-      "facade": "campusRedGrid",
+      "facade": "zhengBrick",
       "roof": "hipSlate",
-      "facadeNote": "依 2025/2 師大路街景：紅褐色面磚與深色微斜屋頂簷蓋",
+      "facadeNote": "依 2025/2 師大路街景：低層沉穩紅褐面磚、四連教學寬窗與加厚洗石子樓板帶",
       "interior": {
         "type": "classroom",
         "variant": "groups"
@@ -148,16 +159,16 @@
       }
     },
     "H109": {
-      "facade": "campusRedGrid",
-      "facadeNote": "校訓大樓同系紅褐色面磚立面",
+      "facade": "qinBrick",
+      "facadeNote": "依師大校本部街景：9 層暖紅褐面磚配灰色洗石子垂直肋柱與深古銅雙開窗",
       "interior": {
         "type": "classroom",
         "variant": "tiered"
       }
     },
     "H110": {
-      "facade": "campusRedGrid",
-      "facadeNote": "校訓大樓同系紅褐色面磚立面",
+      "facade": "puBrick",
+      "facadeNote": "依師大校本部街景：低層赭紅磚走廊校舍、挑簷陰影與銀白框連續長窗",
       "interior": {
         "type": "classroom",
         "variant": "ushape"
@@ -201,7 +212,8 @@
       }
     },
     "H128": {
-      "facade": "dorm",
+      "facade": "dormMale",
+      "facadeNote": "依師大路街景：1975 年學一舍灰黃洗石子外牆、外廊欄牆與三開鋁窗",
       "interior": {
         "type": "dorm"
       }

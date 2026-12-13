@@ -108,3 +108,37 @@ test('shouldHideTreeCanopy：只有鏡頭真正鑽進樹冠內部才隱藏，角
   // 鏡頭本體真正卡進樹冠球心內部（< 1.45m 且在樹冠高度層）：暫時隱藏樹冠避免擋死畫面
   assert.equal(shouldHideTreeCanopy([10, 10], { x: 10.8, y: 3.5, z: 10 }), true);
 });
+
+test('tidyTrees：將咬進車道邊緣的行道樹推回人行道，並剔除車道正中央、斑馬線與宿舍內異常樹', async () => {
+  const fs = await import('node:fs');
+  const { tidyTrees } = await import('../src/logic/props.js');
+  const { pointInPolygon } = await import('../src/logic/geometry.js');
+  const campus = JSON.parse(fs.readFileSync(new URL('../src/data/campus.json', import.meta.url)));
+  const dormRing = campus.meta.campusRings[2];
+  const cleaned = tidyTrees(campus.trees, campus.roads, { crossings: campus.crossings, excludePolys: [dormRing] });
+  assert.ok(cleaned.length > 400);
+  // 驗證整理後所有樹都不在主要／次要車道（primary/secondary/tertiary/service）的半寬以內、不在宿舍區內、也不在斑馬線上
+  const carRoads = campus.roads.filter((r) => !r.tunnel && ['primary', 'secondary', 'tertiary', 'service'].includes(r.kind));
+  for (const [tx, tz] of cleaned) {
+    assert.equal(pointInPolygon([tx, tz], dormRing), false, '宿舍區內不應有樹');
+    for (const cw of campus.crossings) {
+      const dx = tx - cw.p[0];
+      const dz = tz - cw.p[1];
+      const u = dx * cw.dir[0] + dz * cw.dir[1];
+      const v = dx * -cw.dir[1] + dz * cw.dir[0];
+      assert.ok(Math.abs(u) >= (cw.width ?? 3.6) / 2 + 1.0 || Math.abs(v) >= (cw.length ?? 8) / 2 + 1.0, '樹不應種在斑馬線上');
+    }
+    for (const r of carRoads) {
+      for (let i = 0; i < r.line.length - 1; i++) {
+        const [x1, z1] = r.line[i];
+        const [x2, z2] = r.line[i + 1];
+        const dx = x2 - x1;
+        const dz = z2 - z1;
+        const L2 = dx * dx + dz * dz || 1;
+        const t = Math.max(0, Math.min(1, ((tx - x1) * dx + (tz - z1) * dz) / L2));
+        const d = Math.hypot(tx - (x1 + t * dx), tz - (z1 + t * dz));
+        assert.ok(d >= r.width / 2 + 0.35, `樹 [${tx.toFixed(1)}, ${tz.toFixed(1)}] 仍壓在道路 ${r.name ?? r.kind} 上 (d=${d.toFixed(2)})`);
+      }
+    }
+  }
+});

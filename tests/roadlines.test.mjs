@@ -120,3 +120,16 @@ test('路緣紅線避開公車停靠區黃框，且十字路口內不殘留短�
     assert.ok(maxX <= 33 || minX >= 47, `紅線不應穿過公車停靠區：[${minX}, ${maxX}]`);
   }
 });
+
+test('路緣石（curb）在斑馬線處斷開，不橫切過斑馬線中央', () => {
+  const main = { kind: 'secondary', name: 'M', width: 12, oneway: true, lanes: 3, line: [[0, 0], [100, 0]] };
+  const crossing = { p: [50, 0], dir: [0, 1], width: 6 };
+  const lines = roadLines([main], [crossing], []);
+  const curbs = lines.filter((l) => l.color === 'curb');
+  assert.ok(curbs.length >= 4);
+  for (const c of curbs) {
+    const minX = Math.min(...c.line.map((p) => p[0]));
+    const maxX = Math.max(...c.line.map((p) => p[0]));
+    assert.ok(maxX <= 48.3 || minX >= 51.7, `路緣石不應橫跨斑馬線：[${minX}, ${maxX}]`);
+  }
+});

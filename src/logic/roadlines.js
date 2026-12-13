@@ -268,9 +268,11 @@ export function roadLines(roads, crossings = [], signals = [], { crossingHalf = 
         }
       }
     }
+    const curbCuts = [...jcuts];
     for (const x of crossings) {
       const pr = project(x.p, c.line, cum);
       if (pr.d > c.width / 2) continue;
+      curbCuts.push([pr.s - (crossingHalf + 1.2), pr.s + (crossingHalf + 1.2)]);
       const signalled = signals.some((q) => Math.hypot(q[0] - x.p[0], q[1] - x.p[1]) < 25);
       const d = tangentAt(c.line, cum, pr.s);
       const halfBox = crossingHalf + (signalled && c.width >= 10 ? 5.4 : c.width >= 8 ? 1.4 : 0.6);
@@ -286,7 +288,7 @@ export function roadLines(roads, crossings = [], signals = [], { crossingHalf = 
     }
     // 過濾夾在兩個路口／斑馬線之間極短的殘線（< 3.5m），避免十字路口中央留下零碎短線
     const pieces = subtract(L, cuts).filter(([a, b]) => b - a >= 3.5);
-    const curbPieces = subtract(L, jcuts); // 路緣石只在路口斷開，斑馬線那裡照常
+    const curbPieces = subtract(L, curbCuts); // 路緣石在路口與斑馬線處斷開，讓斑馬線連貫不斷裂
     // 單向道：OSM 有標 oneway 的照標；沒標的主要道路，用「分隔島兩側同名平行」判斷
     const oneway = c.oneway === true || (c.oneway === undefined && ['primary', 'secondary'].includes(c.kind) && isDual(c, chains));
     const specs = [];

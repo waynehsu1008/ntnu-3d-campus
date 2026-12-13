@@ -53,6 +53,15 @@ const FLOORS = {
     g.fillRect(0, 0, 2, h);
   }),
   court: () => canvasTex(256, 256, (g, w, h) => { g.fillStyle = '#d9a35e'; g.fillRect(0, 0, w, h); g.fillStyle = 'rgba(120,70,20,0.18)'; for (let y = 0; y < h; y += 16) g.fillRect(0, y, w, 1); }),
+  concrete: () => canvasTex(256, 256, (g, w, h) => {
+    g.fillStyle = '#535860';
+    g.fillRect(0, 0, w, h);
+    g.fillStyle = 'rgba(255,255,255,0.04)';
+    for (let i = 0; i < 400; i++) g.fillRect((i * 37) % w, (i * 73) % h, 2, 2);
+    g.fillStyle = 'rgba(0,0,0,0.14)';
+    g.fillRect(0, 0, w, 2);
+    g.fillRect(0, 0, 2, h);
+  }),
 };
 
 function boxMesh(w, h, d, material, x, y, z) {
@@ -409,6 +418,53 @@ function furniture(it) {
       add(boxMesh(w, h, d, mat(0x9aa0a6), 0, h / 2, 0));
       for (let i = 0; i < 5; i++) add(boxMesh(w * 0.9, 0.02, d * 0.9, mat(0xe8792b), 0, 0.3 + i * 0.2, 0));
       break;
+    case 'parkingSlot':
+      add(boxMesh(0.08, 0.02, d, mat(0xe8eaed), -w / 2, 0.01, 0), boxMesh(0.08, 0.02, d, mat(0xe8eaed), w / 2, 0.01, 0));
+      add(boxMesh(w, 0.02, 0.08, mat(0xe8eaed), 0, 0.01, -d / 2));
+      add(boxMesh(w * 0.72, 0.1, 0.16, mat(0x26292e), 0, 0.05, -d / 2 + 0.55));
+      add(boxMesh(w * 0.24, 0.11, 0.17, mat(0xf2b705), -w * 0.18, 0.05, -d / 2 + 0.55), boxMesh(w * 0.24, 0.11, 0.17, mat(0xf2b705), w * 0.18, 0.05, -d / 2 + 0.55));
+      break;
+    case 'parkedCar': {
+      const bodyMat = mat(it.color ?? 0x3b6ea5);
+      add(boxMesh(w, h * 0.48, d, bodyMat, 0, h * 0.34, 0));
+      add(boxMesh(w * 0.84, h * 0.38, d * 0.52, mat(0x2a333d), 0, h * 0.74, -0.15));
+      add(boxMesh(w * 0.86, h * 0.06, d * 0.48, bodyMat, 0, h * 0.94, -0.15));
+      for (const sx of [-w / 2 + 0.08, w / 2 - 0.08]) {
+        for (const sz of [-d * 0.3, d * 0.3]) {
+          const tire = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.18, 12), mat(0x1b1d20));
+          tire.rotation.z = Math.PI / 2;
+          tire.position.set(sx, 0.3, sz);
+          add(tire);
+        }
+      }
+      add(boxMesh(0.28, 0.14, 0.04, mat(0xfff3b0), -w * 0.3, h * 0.36, d / 2), boxMesh(0.28, 0.14, 0.04, mat(0xfff3b0), w * 0.3, h * 0.36, d / 2));
+      break;
+    }
+    case 'pillar':
+      add(boxMesh(w, h, d, mat(0x8c929a), 0, h / 2, 0));
+      add(boxMesh(w + 0.02, 0.35, d + 0.02, mat(0xf2b705), 0, 0.65, 0), boxMesh(w + 0.03, 0.14, d + 0.03, mat(0x1d1f24), 0, 0.65, 0));
+      break;
+    case 'parkingKiosk':
+      add(boxMesh(w, h, d, mat(0x1f6b47), 0, h / 2, 0));
+      add(boxMesh(w * 0.65, 0.42, 0.04, mat(0x88e1ff), 0, h * 0.68, d / 2 + 0.01));
+      break;
+    case 'parkingSign': {
+      const tex = canvasTex(512, 112, (g, tw, th) => {
+        g.fillStyle = it.exit ? '#1f7a4c' : '#1b4d89';
+        g.fillRect(0, 0, tw, th);
+        g.strokeStyle = '#ffffff';
+        g.lineWidth = 4;
+        g.strokeRect(4, 4, tw - 8, th - 8);
+        g.fillStyle = '#ffffff';
+        g.font = 'bold 46px "Noto Sans TC", sans-serif';
+        g.textAlign = 'center';
+        g.textBaseline = 'middle';
+        g.fillText(it.label ?? 'B1 地下停車場', tw / 2, th / 2);
+      });
+      const sign = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshBasicMaterial({ map: tex }));
+      add(sign);
+      break;
+    }
     case 'classDoor': {
       // 門框、木門、門上小窗、門牌都用「只有正面」的平面：
       // 靠鏡頭那面牆是剖面（透明），牆上的門從牆外看會自動消失，不會擋住走廊

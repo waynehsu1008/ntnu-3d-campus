@@ -178,6 +178,31 @@ async function modelCharacter(template, person, { ring = false, shadow = false, 
   object.add(model);
   if (ring) object.add(footRing());
 
+  // 在 T-pose 下量測模型實際髖高、大腿與小腿長度，供騎車 2-Bone IK 精準踩踏使用
+  object.updateMatrixWorld(true);
+  const wp = (name) => {
+    const b = bones.get(name);
+    if (!b) return null;
+    const v = new THREE.Vector3();
+    b.getWorldPosition(v);
+    return v;
+  };
+  const vHip = wp('J_Bip_L_UpperLeg') ?? wp('J_Bip_C_Hips');
+  const vKnee = wp('J_Bip_L_LowerLeg');
+  const vFoot = wp('J_Bip_L_Foot');
+  const legMetrics = vHip && vKnee && vFoot
+    ? {
+        hipY: vHip.y,
+        hipZ: vHip.z,
+        thighLen: vHip.distanceTo(vKnee),
+        shinLen: vKnee.distanceTo(vFoot),
+        crankY: 0.36,
+        crankZ: 0.08,
+        crankR: 0.14,
+        footH: Math.max(0.05, vFoot.y),
+      }
+    : null;
+
   const stride = strideOf(person.model);
   let gait = 'idle';
   let smooth = 0;
@@ -186,10 +211,14 @@ async function modelCharacter(template, person, { ring = false, shadow = false, 
   let moveBlend = 0;
   let runBlend = 0;
   let waveBlend = 0;
+  let sitBlend = 0;
+  let rideBlend = 0;
   let waveUntil = 0;
+  let mode = 'normal';
+  let bike = null;
 
   const applyPose = () => {
-    const pose = computeAnimePose({ phase, clock, moveBlend, runBlend, waveBlend, seed });
+    const pose = computeAnimePose({ phase, clock, moveBlend, runBlend, waveBlend, sitBlend, rideBlend, legMetrics, seed });
     for (const [name, [rx, ry, rz]] of Object.entries(pose.bones)) {
       const b = bones.get(name);
       if (b) b.rotation.set(rx, ry, rz, 'XYZ');
@@ -208,6 +237,15 @@ async function modelCharacter(template, person, { ring = false, shadow = false, 
     gesture(name) {
       if (name === 'wave') waveUntil = clock + 2.2;
     },
+    /** 切換互動模式：'normal' | 'sit' | 'ride' */
+    setMode(next) {
+      mode = next;
+      if (next === 'ride' && !bike) {
+        bike = createYouBikeMesh();
+        object.add(bike.group);
+      }
+      if (bike) bike.group.visible = next === 'ride';
+    },
     update(dt, speed) {
       clock += dt;
       smooth += (speed - smooth) * Math.min(1, dt * 12);
@@ -218,19 +256,86 @@ async function modelCharacter(template, person, { ring = false, shadow = false, 
       const targetMove = g.clip === 'idle' ? 0 : 1;
       const targetRun = g.clip === 'run' ? 1 : 0;
       const targetWave = clock < waveUntil ? 1 : 0;
+      const targetSit = mode === 'sit' ? 1 : 0;
+      const targetRide = mode === 'ride' ? 1 : 0;
 
       const k = Math.min(1, dt * 10);
       moveBlend += (targetMove - moveBlend) * k;
       runBlend += (targetRun - runBlend) * k;
       waveBlend += (targetWave - waveBlend) * Math.min(1, dt * 8);
+      sitBlend += (targetSit - sitBlend) * Math.min(1, dt * 20);
+      rideBlend += (targetRide - rideBlend) * Math.min(1, dt * 16);
 
-      if (moveBlend > 0.01) {
+      if (mode === 'ride') {
+        if (smooth > 0.05) {
+          phase += (smooth / 0.36) * dt;
+          if (bike) {
+            for (const w of bike.wheels) w.rotation.x += (smooth / 0.32) * dt;
+            bike.crank.rotation.x = phase;
+            for (const p of bike.pedals) p.rotation.x = -phase;
+          }
+        }
+      } else if (moveBlend > 0.01 && mode !== 'sit') {
         // 依自然步頻（Hz）推進步態相位，路人悠閒漫步、主角步行輕快、按 Shift 衝刺俐落
         phase += Math.PI * 2 * cadenceHz(smooth, runBlend) * dt;
       }
       applyPose();
     },
   };
+}
+
+/** 建立可掛載於玩家身上或停放於路邊的 YouBike 黃色單車模型（車頭朝 +z） */
+export function createYouBikeMesh() {
+  const group = new THREE.Group();
+  const lam = (c) => new THREE.MeshToonMaterial({ color: c, gradientMap: getToonGradient('character') });
+  const frame = lam(0xf2b705);
+  const dark = lam(0x1d1f24);
+  const grey = lam(0x8d939a);
+  const wheels = [];
+  for (const z of [0.58, -0.46]) {
+    const w = new THREE.Group();
+    w.position.set(0, 0.32, z);
+    const tire = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.035, 6, 18), dark);
+    tire.rotation.y = Math.PI / 2;
+    const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.56, 0.02), grey);
+    const spoke2 = spoke.clone();
+    spoke2.rotation.x = Math.PI / 2;
+    w.add(tire, spoke, spoke2);
+    group.add(w);
+    wheels.push(w);
+  }
+  const bar = (len, x, y, z, rx, m = frame) => {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, len), m);
+    mesh.position.set(x, y, z);
+    mesh.rotation.x = rx;
+    mesh.castShadow = true;
+    group.add(mesh);
+    return mesh;
+  };
+  bar(0.7, 0, 0.52, 0.14, 0.45); // 下管
+  bar(0.48, 0, 0.62, -0.18, -1.15); // 座管
+  bar(0.46, 0, 0.64, 0.5, 0.32); // 前叉
+  const handle = bar(0.56, 0, 0.94, 0.46, 0, grey);
+  handle.rotation.y = Math.PI / 2;
+  bar(0.18, 0, 0.86, 0.50, 0, dark); // 車籃支架
+  const basket = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.2, 0.24), lam(0x3a3f44));
+  basket.position.set(0, 0.85, 0.58);
+  const saddle = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.05, 0.26), dark);
+  saddle.position.set(0, 0.83, -0.06);
+  // 中軸曲柄與左右踏板（座標與 pose.js legMetrics crankY/crankZ/crankR 完全對齊）
+  const crank = new THREE.Group();
+  crank.position.set(0, 0.36, 0.08);
+  const pedals = [];
+  for (const [sx, py] of [[-0.14, 0.14], [0.14, -0.14]]) {
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.16, 0.03), grey);
+    arm.position.set(sx * 0.85, py * 0.5, 0);
+    const pedal = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.025, 0.08), dark);
+    pedal.position.set(sx, py, 0);
+    crank.add(arm, pedal);
+    pedals.push(pedal);
+  }
+  group.add(basket, saddle, crank);
+  return { group, wheels, crank, pedals };
 }
 
 function footRing() {
@@ -355,6 +460,7 @@ function proceduralStudent(palette = {}) {
     object: root,
     kind: 'procedural',
     gesture() {},
+    setMode() {},
     update(dt, speed) {
       t += dt;
       const moving = speed > 0.1 ? 1 : 0;
