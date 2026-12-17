@@ -1048,11 +1048,15 @@ async function main() {
       card.hidden = true;
       const place = placeById.get(info.placeId);
       if (!place) return;
-      state.targetRoom = { placeId: info.placeId, floor: info.floor, floorLabel: info.floorLabel, serial: parsed.room.serial, code: info.code, label: info.code };
+      state.targetRoom = { placeId: info.placeId, floor: info.floor, floorLabel: info.floorLabel, serial: parsed.room.serial, code: info.code, label: info.code, autoEnter: true };
+      if (indoor?.place === place && indoor.mode === 'floor') {
+        enterPlace(place, { floor: info.floor, via: indoor.via });
+        return;
+      }
       if (indoor) exitIndoor(true);
       selectPlace(place, true);
       routeToPlace(place, true);
-      toast(`前往 ${place.name}，進門後會直接到 ${info.floorLabel} 樓`);
+      toast(`前往 ${place.name}，進門後會直接帶你走到 ${info.code}`);
     };
   }
   $('roomcard-close').onclick = () => ($('roomcard').hidden = true);
@@ -1074,11 +1078,16 @@ async function main() {
     go.hidden = false;
     go.onclick = () => {
       card.hidden = true;
-      state.targetRoom = { placeId: u.placeId, floor: u.floor, floorLabel: floorLabel(u.floor), label: u.label, code: u.label };
+      const unitCode = u.label.split(/\s+/)[0] ?? u.label;
+      state.targetRoom = { placeId: u.placeId, floor: u.floor, floorLabel: floorLabel(u.floor), label: u.label, code: unitCode, autoEnter: true };
+      if (indoor?.place === place && indoor.mode === 'floor') {
+        enterPlace(place, { floor: u.floor, via: indoor.via });
+        return;
+      }
       if (indoor) exitIndoor(true);
       selectPlace(place, true);
       routeToPlace(place, true);
-      toast(`前往 ${place.name}，進門後會直接到 ${floorName(u.floor)}`);
+      toast(`前往 ${place.name} ${floorName(u.floor)}，進門後會直接帶你走到 ${unitCode}`);
     };
   }
 
@@ -1659,6 +1668,32 @@ async function main() {
       $('room-type').textContent = mode === 'floor' ? layout.notes : `${layout.title}（示意）`;
       $('btn-plan').hidden = !hasFloors(place);
       renderFloorBar();
+      if (state.targetRoom?.placeId === place.id && state.targetRoom.floor === floor && state.targetRoom.autoEnter) {
+        const tr = state.targetRoom;
+        tr.autoEnter = false;
+        let targetPt = null;
+        if (layout.type === 'plan') {
+          const rm = layout.rects.find(
+            (r) =>
+              r.kind === 'R' &&
+              ([r.code, r.name].filter(Boolean).join(' ') === tr.label ||
+                (r.code && (r.code === tr.code || tr.label.startsWith(r.code))))
+          );
+          if (rm) targetPt = [(rm.x0 + rm.x1) / 2, (rm.z0 + rm.z1) / 2];
+        } else if (layout.doors?.length) {
+          const door = layout.doors.find(
+            (d) => d.code === tr.code || d.label === tr.label || (d.code && tr.label.startsWith(d.code))
+          );
+          if (door) targetPt = doorFront(door);
+        }
+        if (targetPt) {
+          const indoorPath = findPath(indoor.grid, playerPos(), targetPt);
+          if (indoorPath) {
+            setRoute(indoorPath, true, true);
+            toast(`已進入 ${place.name}，正在帶你走到 ${tr.code || tr.label}`);
+          }
+        }
+      }
       persist();
     });
   }
@@ -1820,6 +1855,12 @@ async function main() {
         if (!state.route.length) {
           state.autoWalk = false;
           clearRoute(true);
+          if (!indoor && state.targetRoom?.autoEnter && state.targetRoom.placeId) {
+            const tp = placeById.get(state.targetRoom.placeId);
+            if (tp && tp.entrances?.some((e) => Math.hypot(e.pos[0] - player.position.x, e.pos[1] - player.position.z) < 4.5)) {
+              enterPlace(tp);
+            }
+          }
         }
         return;
       }

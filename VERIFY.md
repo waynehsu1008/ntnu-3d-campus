@@ -1,5 +1,21 @@
 # VERIFY
 
+## v0.90 提升教室編號搜尋精準度並支援一鍵從室外走到室內目標教室（2026-12-17）
+
+### 改動
+- `src/logic/floors.js`：`searchUnits()` 改以教室前綴代號精確比對（支援 `TB310`、`TB-310`、`TB 310` 等寫法並將完全相符代號排在最前）
+- `src/main.js`：
+  - `showRoomCard()` 與 `showUnitCard()` 按下「帶我去」時設定 `state.targetRoom.autoEnter = true`
+  - 室外自動尋路抵達目標建築門口後自動進門並切至目標樓層，接著在室內平面圖（`plan`）或走廊（`floor`）自動規劃路徑走到該教室門口／房間中央（例如搜尋 `TB310` 可一路自動走進科技與工程學院大樓並走到 `TB310 科技系 3D列印教育研發中心`）
+- `tests/floors.test.mjs`：新增 `TB310` 與 `TB-310` 精確搜尋排序測試
+
+### 驗證
+- `node --check src/logic/floors.js` 與 `node --check src/main.js`：語法檢查通過
+- `node --test tests/*.test.mjs`：297 項全部通過
+
+### 尚未驗證
+- 尚未於瀏覽器實機搜尋 `TB310` 並點擊「帶我去」完整觀看從校外一路走進樓層到達 `TB310` 的動畫
+
 ## v0.89 修復新手歡迎視窗在矮螢幕／窄視窗被裁切無法點擊的問題（2026-12-17）
 
 ### 改動

@@ -51,13 +51,25 @@ function normalize(text) {
  */
 export function searchUnits(data, query, limit = 6) {
   const q = normalize(query);
-  if (q.length < 2) return [];
+  const qq = q.replace(/[\s\-_]/g, '');
+  if (qq.length < 2) return [];
   const hits = [];
   for (const [placeId, entry] of Object.entries(data.buildings)) {
     for (const [label, f] of Object.entries(entry.floors)) {
       for (const d of floorDoors(entry, floorNum(label))) {
         const k = normalize(d.label);
-        const score = k === q ? 3 : k.startsWith(q) ? 2 : k.includes(q) ? 1 : 0;
+        const kq = k.replace(/[\s\-_]/g, '');
+        const code = normalize(d.label.split(/\s+/)[0] ?? '').replace(/[\s\-_]/g, '');
+        const score =
+          k === q || (code && code === qq)
+            ? 4
+            : code && code.startsWith(qq)
+              ? 3
+              : k.startsWith(q) || kq.startsWith(qq)
+                ? 2
+                : k.includes(q) || kq.includes(qq)
+                  ? 1
+                  : 0;
         if (score) hits.push({ placeId, floor: floorNum(label), label: d.label, kind: d.kind, score });
       }
     }

@@ -28,6 +28,8 @@ test('樓層標籤：B2、B1、1、10 的轉換與排序', () => {
   assert.equal(floorName(-1), 'B1');
   // 平面圖的房間找得到：TC115 在機械大樓 1F、TD101 汽車工場在 TD 區 1F
   assert.deepEqual(searchUnits(merged, 'TC115 機電')[0], { placeId: 'H208', floor: 1, label: 'TC115 機電系 先進CNC工具機實習區', kind: 'unit' });
+  assert.equal(searchUnits(merged, 'TB310')[0]?.placeId, 'H207');
+  assert.equal(searchUnits(merged, 'TB-310')[0]?.label.startsWith('TB310'), true);
   assert.equal(searchUnits(merged, '汽車工場')[0].floor, 1001);
   assert.deepEqual(floorList(data.buildings.H108, 11), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], '誠大樓以分佈圖的 10 層為準');
   assert.deepEqual(floorList(data.buildings.H112, 7), [1, 2, 3, 4, 5, 6, 7], '只列部分樓層的補到推算樓層');
