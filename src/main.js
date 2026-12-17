@@ -1857,7 +1857,7 @@ async function main() {
           clearRoute(true);
           if (!indoor && state.targetRoom?.autoEnter && state.targetRoom.placeId) {
             const tp = placeById.get(state.targetRoom.placeId);
-            if (tp && tp.entrances?.some((e) => Math.hypot(e.pos[0] - player.position.x, e.pos[1] - player.position.z) < 4.5)) {
+            if (tp && tp.entrances?.some((e) => Math.hypot(e.pos[0] - player.position.x, e.pos[1] - player.position.z) < 12)) {
               enterPlace(tp);
             }
           }
@@ -2004,6 +2004,10 @@ async function main() {
       return;
     }
     if (path.length < 2) {
+      if (walk && state.targetRoom?.autoEnter && state.targetRoom.placeId === place.id) {
+        enterPlace(place);
+        return;
+      }
       toast(`你已經在 ${place.name} 附近了`);
       return;
     }
