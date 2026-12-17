@@ -1,5 +1,19 @@
 # VERIFY
 
+## v0.92 修正搜尋教室直接導航至大門口並無條件自動進門（2026-12-17）
+
+### 改動
+- `src/main.js`：
+  - `routeToPlace()` 在 `state.targetRoom.autoEnter` 時優先尋路至 `place.entrance.pos`（大門口 `2.5 m` 內），不再只走到建築另一側外牆
+  - `updateMovement()` 室外導航終點抵達後直接呼叫 `enterPlace(tp)` 自動進門，不再因大樓尺寸導致門口距離檢查失敗而卡在門外
+
+### 驗證
+- `node --check src/main.js`：語法檢查通過
+- `node --test tests/*.test.mjs`：297 項全部通過
+
+### 尚未驗證
+- 尚未於瀏覽器實機搜尋 `TB310` 點擊「帶我去」確認自動走到門口後進門
+
 ## v0.91 修復抵達大樓門口距離判定過嚴導致未自動進樓導航至教室的問題（2026-12-17）
 
 ### 改動

@@ -1857,9 +1857,7 @@ async function main() {
           clearRoute(true);
           if (!indoor && state.targetRoom?.autoEnter && state.targetRoom.placeId) {
             const tp = placeById.get(state.targetRoom.placeId);
-            if (tp && tp.entrances?.some((e) => Math.hypot(e.pos[0] - player.position.x, e.pos[1] - player.position.z) < 12)) {
-              enterPlace(tp);
-            }
+            if (tp) enterPlace(tp);
           }
         }
         return;
@@ -1998,7 +1996,9 @@ async function main() {
   }
 
   function routeToPlace(place, walk) {
-    const path = findPathToPlace(grid, playerPos(), place, findPathTo);
+    const doorPos = walk && state.targetRoom?.autoEnter && state.targetRoom.placeId === place.id ? place.entrance?.pos : null;
+    const path = (doorPos && findPathTo(grid, playerPos(), (p) => Math.hypot(p[0] - doorPos[0], p[1] - doorPos[1]) <= 2.5))
+      || findPathToPlace(grid, playerPos(), place, findPathTo);
     if (!path) {
       toast('找不到可以走過去的路');
       return;
