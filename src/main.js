@@ -16,6 +16,7 @@ import { buildEntrance, buildTower } from './scene/landmarks.js';
 import { windowMask } from './scene/textures.js';
 import { sunState, mixColor, TIME_MODES, nextTimeMode } from './logic/daytime.js';
 import { BGM_TRACK, BGM_STORAGE_KEY, parseBgmMuted, serializeBgmMuted, clampVolume, shouldAutoStartBgm, bgmButtonState } from './logic/bgm.js';
+import { createBgmSynth } from './scene/bgmSynth.js';
 import { BIKE_SPEED_MULTIPLIER, nearestBench, nearestBikeStation, parkedBikeSpot, nearestParkedBike, promptForOutdoor } from './logic/interact.js';
 import { SAFETY_SCORE_INIT, RED_LIGHT_PENALTY, checkRedLightViolation, hitMovingVehicle, pickTrafficScold } from './logic/trafficRule.js';
 import { PLAY_BOUNDS, buildingInPlayArea, clampToPlayArea } from './logic/bounds.js';
@@ -920,7 +921,7 @@ async function main() {
 
   $('help-close').onclick = () => ($('help').hidden = true);
   $('btn-help').onclick = () => ($('help').hidden = false);
-  setupBgm();
+  const bgmCtrl = setupBgm();
   $('btn-view').onclick = () => setFollowCamera(state.overview);
   $('btn-quality').onclick = () => setQuality(!state.highQuality);
   $('btn-reset').onclick = () => {
@@ -2136,6 +2137,7 @@ async function main() {
     for (const m of nightMats) m.emissiveIntensity = night * (m === shopMat ? 0.75 : 0.5);
     lamps.setNight(s.lightsOn ? night : 0);
     setTrafficNight(s.lightsOn ? night : 0); // 車頭燈、車尾燈
+    bgmCtrl?.setDaylight(s.day);
     return s;
   }
 
@@ -2205,18 +2207,15 @@ async function main() {
     writeSave(safeStorage(), { visited: state.visited, player: indoor ? (indoor.via ?? indoor.place.entrance).pos : playerPos() });
   }
 
-  /** 背景音樂播放器：預留 assets/audio/be-the-star.mp3，檔案不存在時靜默不報錯 */
+  /** 背景音樂播放器：使用原創免版權 Web Audio Lo-fi 合成器，依日夜調整氛圍 */
   function setupBgm() {
     const btn = $('btn-bgm');
-    if (!btn) return;
+    if (!btn) return null;
     const storage = safeStorage();
     let muted = parseBgmMuted(storage?.getItem?.(BGM_STORAGE_KEY));
-    let missing = false;
+    const synth = createBgmSynth({ volume: clampVolume(BGM_TRACK.defaultVolume) });
+    const missing = !synth;
     let started = false;
-    const audio = new Audio(BGM_TRACK.src);
-    audio.loop = true;
-    audio.preload = 'metadata';
-    audio.volume = clampVolume(BGM_TRACK.defaultVolume);
 
     const syncButton = () => {
       const ui = bgmButtonState({ muted, missing });
@@ -2227,18 +2226,10 @@ async function main() {
 
     const tryPlay = () => {
       if (muted || missing) return;
-      const res = audio.play();
-      if (res && typeof res.then === 'function') {
-        res.then(() => { started = true; }).catch(() => { /* 等待使用者手動點擊 */ });
-      } else {
-        started = true;
-      }
+      synth.start().then((ok) => {
+        if (ok) started = true;
+      });
     };
-
-    audio.addEventListener('error', () => {
-      missing = true;
-      syncButton();
-    });
 
     const onFirstGesture = () => {
       if (shouldAutoStartBgm({ muted, missing, started })) tryPlay();
@@ -2252,18 +2243,19 @@ async function main() {
 
     btn.onclick = () => {
       if (missing) {
-        toast('尚未放置音檔：assets/audio/be-the-star.mp3');
+        toast('目前瀏覽器不支援背景音樂合成');
         return;
       }
       muted = !muted;
       try { storage?.setItem?.(BGM_STORAGE_KEY, serializeBgmMuted(muted)); } catch { /* 不能存就算了 */ }
-      if (muted) audio.pause();
+      if (muted) synth.pause();
       else tryPlay();
       syncButton();
       toast(muted ? '背景音樂：已關閉' : `背景音樂：${BGM_TRACK.title}`);
     };
 
     syncButton();
+    return synth;
   }
 }
 

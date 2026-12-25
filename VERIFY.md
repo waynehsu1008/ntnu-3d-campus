@@ -1,5 +1,20 @@
 # VERIFY
 
+## v0.93 改用原創免版權 Web Audio Lo-fi 校園 BGM 並移除受版權保護之 MP3 音檔（2026-12-25）
+
+### 改動
+- `src/logic/bgm.js`、`tests/bgm.test.mjs`：新增原創 8 小節 F 大調校園 Lo-fi 和弦進行（`BGM_CHORDS`）與旋律（`BGM_MELODY`）、`midiToFreq()` 與日夜氛圍切換 `bgmMoodForDaylight()`
+- `src/scene/bgmSynth.js`：以純 Web Audio API 實作無縫循環電鋼琴（Rhodes）＋貝斯＋柔和 Lo-fi 輕打擊與空間迴音合成器，不需任何外部音檔
+- `src/main.js`：`setupBgm()` 改接 `createBgmSynth()`，並於日夜切換時同步呼叫 `bgmCtrl?.setDaylight(s.day)` 微調濾波器與節奏氛圍
+- 移除 `assets/audio/be-the-star.mp3`（9.6 MB）並更新 `assets/audio/README.md`
+
+### 驗證
+- `node --check src/logic/bgm.js`、`src/scene/bgmSynth.js`、`src/main.js`：語法檢查通過
+- `node --test tests/*.test.mjs`：298 項全部通過
+
+### 尚未驗證
+- 尚未於瀏覽器實機聆聽白天／黃昏／夜晚三段氛圍下的原創 BGM 音色與音量平衡
+
 ## v0.92 修正搜尋教室直接導航至大門口並無條件自動進門（2026-12-17）
 
 ### 改動
