@@ -917,6 +917,10 @@ async function main() {
   if (status === 'unavailable') toast('瀏覽器不允許儲存，進度不會保留');
   if (status === 'loaded' && state.visited.size) toast(`歡迎回來！已走過 ${state.visited.size} 棟建築`);
   setQuality(state.highQuality);
+  if (new URLSearchParams(location.search).get('photo') === '1') {
+    document.body.classList.add('photo-mode');
+    $('help').hidden = true;
+  }
 
   $('help-close').onclick = () => ($('help').hidden = true);
   $('btn-help').onclick = () => ($('help').hidden = false);
@@ -2089,15 +2093,16 @@ async function main() {
   }
 
   // 日夜：依真實時間；網址加 ?hour=21 可以指定時間（簡報展示用）
+  const isPhotoMode = new URLSearchParams(location.search).get('photo') === '1';
   const hourParam = Number(new URLSearchParams(location.search).get('hour'));
-  let hourOverride = Number.isFinite(hourParam) && new URLSearchParams(location.search).has('hour') ? hourParam : null;
+  let hourOverride = isPhotoMode ? 14 : (Number.isFinite(hourParam) && new URLSearchParams(location.search).has('hour') ? hourParam : null);
   // 時間切換按鈕（現在／白天／黃昏／夜晚），記在這台裝置；網址有 ?hour= 時以網址為準
   let timeMode = (() => { try { return localStorage.getItem('campus.timeMode') ?? 'now'; } catch { return 'now'; } })();
   const applyTimeMode = (key) => {
     const m = TIME_MODES.find((x) => x.key === key) ?? TIME_MODES[0];
     timeMode = m.key;
     $('btn-time').textContent = m.label;
-    if (m.hour !== null || !new URLSearchParams(location.search).has('hour')) hourOverride = m.hour;
+    if (m.hour !== null || (!isPhotoMode && !new URLSearchParams(location.search).has('hour'))) hourOverride = m.hour;
   };
   applyTimeMode(timeMode);
   $('btn-time').onclick = () => {

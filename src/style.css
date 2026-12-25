@@ -331,3 +331,13 @@ kbd {
 @media (max-width: 720px) { .quests.is-collapsed { left: auto; } }
 @media (max-width: 720px) { .joystick { bottom: 150px; left: 16px; width: 110px; height: 110px; } .joystick i { left: 30px; top: 30px; } }
 .planview__filter { margin: 6px 12px 0; padding: 6px 10px; border: 1px solid #d5cfc4; border-radius: 8px; font-size: 13px; }
+body.photo-mode .minimap { visibility: hidden !important; pointer-events: none !important; }
+body.photo-mode .topbar,
+body.photo-mode .quests,
+body.photo-mode .toolbar,
+body.photo-mode .hud-clock,
+body.photo-mode .modal,
+body.photo-mode .label,
+body.photo-mode .credit,
+body.photo-mode #info,
+body.photo-mode #route-hud { display: none !important; }
