@@ -1,5 +1,20 @@
 # VERIFY
 
+## v0.94 補齊說明頁開源與素材授權出處、移除右上角「安全」分數顯示（2026-12-25）
+
+### 改動
+- `index.html`：
+  - 於「說明」視窗補齊完整素材與開源授權出處（OpenStreetMap ODbL、Three.js MIT、VRoid Studio Sample Models CC0 1.0、原創 Web Audio BGM／程式繪製貼圖、店名商標聲明）
+  - 移除右上角 `.hud-clock` 的 `安全 100`（`#hud-score`）顯示
+- `src/style.css`、`src/main.js`：移除 `.hud-clock__score` 樣式與 `safetyScore`／`updateSafetyHud()`，闖紅燈保留退回斑馬線外與語音字幕提醒但不顯示扣分
+
+### 驗證
+- `node --check src/main.js`：語法檢查通過
+- `node --test tests/*.test.mjs`：298 項全部通過
+
+### 尚未驗證
+- 尚未於瀏覽器實機檢視右上角時鐘與「說明」視窗內的授權出處排版
+
 ## v0.93 改用原創免版權 Web Audio Lo-fi 校園 BGM 並移除受版權保護之 MP3 音檔（2026-12-25）
 
 ### 改動

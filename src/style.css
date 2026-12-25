@@ -234,8 +234,6 @@ kbd {
 }
 .hud-clock #hud-time { display: block; font: 800 30px/1 system-ui, sans-serif; letter-spacing: 1px; }
 .hud-clock__place { font-size: 12px; font-weight: 700; color: #ffd23f; }
-.hud-clock__score { display: block; font-size: 12px; font-weight: 700; color: #8be0a4; margin-top: 2px; }
-.hud-clock__score--warn { color: #ff8a7a; }
 @media (min-width: 721px) { .quests { top: 72px; } }
 @media (max-width: 720px) { .hud-clock { top: 110px; } }
 

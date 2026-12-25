@@ -18,7 +18,7 @@ import { sunState, mixColor, TIME_MODES, nextTimeMode } from './logic/daytime.js
 import { BGM_TRACK, BGM_STORAGE_KEY, parseBgmMuted, serializeBgmMuted, clampVolume, shouldAutoStartBgm, bgmButtonState } from './logic/bgm.js';
 import { createBgmSynth } from './scene/bgmSynth.js';
 import { BIKE_SPEED_MULTIPLIER, nearestBench, nearestBikeStation, parkedBikeSpot, nearestParkedBike, promptForOutdoor } from './logic/interact.js';
-import { SAFETY_SCORE_INIT, RED_LIGHT_PENALTY, checkRedLightViolation, hitMovingVehicle, pickTrafficScold } from './logic/trafficRule.js';
+import { checkRedLightViolation, hitMovingVehicle, pickTrafficScold } from './logic/trafficRule.js';
 import { PLAY_BOUNDS, buildingInPlayArea, clampToPlayArea } from './logic/bounds.js';
 import { pickLine } from './logic/dialogue.js';
 import { tidyCrossings, busBays } from './logic/roadmarks.js';
@@ -156,7 +156,6 @@ async function main() {
     keys: new Set(),
     sitting: null,
     riding: false,
-    safetyScore: SAFETY_SCORE_INIT,
   };
 
   // ---------- 場景 ----------
@@ -930,8 +929,6 @@ async function main() {
     standUp();
     clearParkedBike();
     if (state.riding) setRiding(false);
-    state.safetyScore = SAFETY_SCORE_INIT;
-    updateSafetyHud();
     clearSave(safeStorage());
     state.visited.clear();
     player.position.set(campus.meta.spawn[0], OUTDOOR_Y, campus.meta.spawn[1]);
@@ -1205,13 +1202,6 @@ async function main() {
   let vehicleHitCooldownUntil = 0;
   let scoldCount = 0;
   const trafficZones = life.signalZones();
-  function updateSafetyHud() {
-    const el = $('hud-score');
-    if (!el) return;
-    el.textContent = `安全 ${state.safetyScore}`;
-    el.classList.toggle('hud-clock__score--warn', state.safetyScore < 80);
-  }
-  updateSafetyHud();
   // 效能偵測：開場 4 秒平均 FPS 太低就自動改成省電模式
   const perf = { frames: 0, time: 0, checked: false };
   renderer.setAnimationLoop(() => {
@@ -1231,9 +1221,7 @@ async function main() {
         const [rx, rz] = moveCircle(colliders, redHit.retreatPos, [0, 0], PLAYER_RADIUS);
         player.position.set(rx, OUTDOOR_Y, rz);
         prevOutdoorPos = [rx, rz];
-        state.safetyScore = Math.max(0, state.safetyScore - RED_LIGHT_PENALTY);
-        updateSafetyHud();
-        toast(`闖紅燈！安全分 -${RED_LIGHT_PENALTY}`);
+        toast('紅燈停！請退回斑馬線外等候綠燈');
         showSubtitle('交通安全提醒', state.riding ? '騎 YouBike 也要看紅綠燈喔！請先退回斑馬線外等候綠燈。' : '紅燈停、綠燈行！和平東路車很多，請退回斑馬線外等綠燈再過。');
       } else {
         prevOutdoorPos = curPos;
