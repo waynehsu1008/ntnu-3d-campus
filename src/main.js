@@ -920,6 +920,10 @@ async function main() {
   if (new URLSearchParams(location.search).get('photo') === '1') {
     document.body.classList.add('photo-mode');
     $('help').hidden = true;
+    const r = player.rotation.y;
+    camera.position.set(player.position.x - Math.sin(r) * 14.5, 4.2, player.position.z - Math.cos(r) * 14.5);
+    controls.target.set(player.position.x + Math.sin(r) * 5, 4.4, player.position.z + Math.cos(r) * 5);
+    controls.update();
   }
 
   $('help-close').onclick = () => ($('help').hidden = true);
