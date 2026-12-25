@@ -1230,7 +1230,6 @@ async function main() {
         const vHit = hitMovingVehicle(playerPos(), life.movingVehicles());
         if (vHit) {
           vehicleHitCooldownUntil = nowMs + 3500;
-          state.autoWalk = false;
           tryMove(vHit.push[0], vHit.push[1]);
           prevOutdoorPos = playerPos();
           const scold = pickTrafficScold(vHit.vehicle.kind, { riding: state.riding, count: scoldCount++ });
@@ -1872,7 +1871,11 @@ async function main() {
       return;
     }
     stuckT += dt;
-    if (stuckT < 1) return;
+    if (!indoor && life.movingVehicles().some((v) => Math.hypot(v.pos[0] - player.position.x, v.pos[1] - player.position.z) < 5.5)) {
+      stuckT = 0;
+      return;
+    }
+    if (stuckT < 1.5) return;
     stuckT = 0;
     if (state.route.length > 1 && skips < 3) {
       state.route.shift();
@@ -1920,7 +1923,7 @@ async function main() {
       } else {
         toast(`抵達 ${place.name}`);
       }
-      if (state.route && state.selected?.id === place.id) clearRoute();
+      if (state.route && state.selected?.id === place.id && !(state.targetRoom?.autoEnter && state.targetRoom.placeId === place.id)) clearRoute();
       renderQuests();
       persist();
     }
